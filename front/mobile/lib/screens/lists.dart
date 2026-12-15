@@ -25,7 +25,7 @@ class _ListsScreenState extends State<ListsScreen> {
     try {
       await AppScope.of(context).refresh();
     } on ProviderError catch (error) {
-      if (mounted) setState(() => _error = error);
+      if (mounted) setState(() => _error = visible(error));
     }
   }
 

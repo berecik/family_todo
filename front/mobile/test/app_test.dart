@@ -187,6 +187,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Rye bread'), findsOneWidget);
 
+      // the rows take no tap for a moment after a change
+      await tester.pump(const Duration(milliseconds: 450));
       await tester.tap(find.byTooltip('Delete Rye bread'));
       await tester.pumpAndSettle();
       expect(find.text('Rye bread'), findsNothing);
@@ -224,6 +226,111 @@ void main() {
         findsOneWidget,
       );
       expect(started.tokens.token, isNull);
+    });
+  });
+
+  group('a late answer of an earlier session', () {
+    final unauthorized = failure(
+      ErrorKind.unauthorized,
+      'Your session has ended. Please sign in again.',
+    );
+    final superseded = failure(
+      ErrorKind.superseded,
+      'This was asked in an earlier session.',
+    );
+
+    for (final (name, late) in [
+      ('superseded', superseded),
+      ('unauthorized', unauthorized),
+    ]) {
+      testWidgets('leaves the next session in ($name)', (tester) async {
+        final started = await start(tester, kept: token);
+        final release = started.provider.hold('refresh');
+        await tester.tap(find.text('Refresh'));
+        await tester.pump();
+        await started.state.logout();
+        await started.state.login('demo_mom', password);
+        await tester.pumpAndSettle();
+        release(late);
+        await tester.pumpAndSettle();
+        expect(find.text('Lists'), findsOneWidget);
+        expect(find.text('Sign in'), findsNothing);
+        expect(find.text(late.message), findsNothing);
+        expect(started.state.notice, isNull);
+        expect(started.tokens.token, token, reason: 'the kept token stays');
+        expect(find.text('3 open'), findsOneWidget);
+      });
+    }
+
+    testWidgets('shows no notice after a sign-out with a write pending', (
+      tester,
+    ) async {
+      final started = await openGroceries(tester);
+      final release = started.provider.hold('setTodoDone');
+      await tester.tap(checkbox('Milk'));
+      await tester.pump();
+      await started.state.logout();
+      await tester.pumpAndSettle();
+      release(unauthorized);
+      await tester.pumpAndSettle();
+      expect(find.text('Sign in'), findsOneWidget);
+      expect(find.text(unauthorized.message), findsNothing);
+      expect(started.state.notice, isNull);
+    });
+  });
+
+  group('a second tap', () {
+    testWidgets('30 ms later does not reach the todo that moved up', (
+      tester,
+    ) async {
+      final started = await openGroceries(tester);
+      final top = tester.getTopLeft(checkbox('Milk')).dy;
+      await tester.tap(checkbox('Milk'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 30));
+      // Milk is done and moved last: Bread's row is where Milk's was, under the finger
+      expect(find.text('✓ Milk'), findsOneWidget);
+      expect(tester.getTopLeft(checkbox('Bread')).dy, closeTo(top, 12));
+      await tester.tap(checkbox('Bread'));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(started.provider.calls.where((c) => c.startsWith('setTodoDone')), [
+        'setTodoDone 20 true',
+      ]);
+      expect(tester.widget<Checkbox>(checkbox('Bread')).value, isFalse);
+      // Delete of the row under the finger is held back the same way
+      await tester.tap(find.byTooltip('Delete Bread'));
+      await tester.pump();
+      expect(
+        started.provider.calls.where((c) => c.startsWith('deleteTodo')),
+        isEmpty,
+      );
+
+      // once the list has settled, a tap is a tap again
+      await tester.pump(const Duration(milliseconds: 450));
+      await tester.tap(checkbox('Bread'));
+      await tester.pumpAndSettle();
+      expect(find.text('✓ Bread'), findsOneWidget);
+    });
+
+    testWidgets("finds every todo's actions disabled during a write", (
+      tester,
+    ) async {
+      final started = await openGroceries(tester);
+      final release = started.provider.hold('setTodoDone');
+      await tester.tap(checkbox('Milk'));
+      await tester.pump();
+      for (final label in ['Milk', 'Bread', 'Apples']) {
+        expect(
+          tester.widget<Checkbox>(checkbox(label)).onChanged,
+          isNull,
+          reason: label,
+        );
+      }
+      final delete = find.widgetWithIcon(IconButton, Icons.delete_outline);
+      expect(tester.widget<IconButton>(delete.first).onPressed, isNull);
+      release();
+      await tester.pumpAndSettle();
+      expect(find.text('✓ Milk'), findsOneWidget);
     });
   });
 

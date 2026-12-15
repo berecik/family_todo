@@ -24,6 +24,18 @@ ProviderError providerError(Object thrown) {
   );
 }
 
+/// An error as a screen may show it: null for `superseded` (an answer of an earlier session,
+/// which is nobody's to see). Every screen passes what it caught through this.
+ProviderError? visible(ProviderError error) =>
+    error.kind == ErrorKind.superseded ? null : error;
+
+ProviderError _superseded(ProviderError error) => ProviderError(
+  kind: ErrorKind.superseded,
+  message: error.message,
+  retryAfterSecs: error.retryAfterSecs,
+  detail: error.detail,
+);
+
 class AppState extends ChangeNotifier {
   AppState(this.provider, this.tokens);
 
@@ -39,6 +51,10 @@ class AppState extends ChangeNotifier {
   /// Changes after every write and refresh: the reads run again.
   int version = 0;
 
+  /// Counts the sessions of this app: it changes at every login and logout. An answer is acted
+  /// on only in the session it was asked in.
+  int _epoch = 0;
+
   void _set(Phase phase, {SessionUser? user, ProviderError? notice}) {
     this.phase = phase;
     this.user = user;
@@ -47,19 +63,24 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> _ended(ProviderError? notice) async {
+    _epoch++;
     _set(Phase.out, notice: notice);
     await tokens.clear();
   }
 
   /// At start: continues the session of a kept token.
   Future<void> start() async {
+    final asked = ++_epoch;
     _set(Phase.starting);
     final token = await tokens.read();
+    if (asked != _epoch) return;
     if (token == null) return _set(Phase.out);
     try {
-      _set(Phase.in_, user: await provider.resume(token: token));
+      final user = await provider.resume(token: token);
+      if (asked == _epoch) _set(Phase.in_, user: user);
     } catch (thrown) {
       final error = providerError(thrown);
+      if (asked != _epoch || error.kind == ErrorKind.superseded) return;
       if (error.kind == ErrorKind.unauthorized) return _ended(null);
       // not reached: the token may still be good, so it is kept and the start can be retried
       _set(Phase.starting, notice: error);
@@ -68,6 +89,8 @@ class AppState extends ChangeNotifier {
 
   /// Throws a ProviderError, whose `message` is ready to show.
   Future<void> login(String username, String password) async {
+    // a new session: what is still on its way was asked in the one before
+    _epoch++;
     final Session session;
     try {
       session = await provider.login(username: username, password: password);
@@ -89,12 +112,21 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  /// Runs a call of the provider; an ended session shows the login. Throws a ProviderError.
+  /// Runs a call of the provider. Throws a ProviderError.
+  ///
+  /// An answer of an earlier session (the provider says `superseded`; or the session of this
+  /// app changed while it was on its way) says nothing about the session there is now: no
+  /// logout, no notice, the kept token stays. It is passed on as `superseded`, which nobody
+  /// shows. Only a refusal in the session it was asked in ends that session.
   Future<T> run<T>(Future<T> Function(Provider provider) call) async {
+    final asked = _epoch;
     try {
       return await call(provider);
     } catch (thrown) {
       final error = providerError(thrown);
+      if (error.kind == ErrorKind.superseded || asked != _epoch) {
+        throw _superseded(error);
+      }
       if (error.kind == ErrorKind.unauthorized) await _ended(error);
       throw error;
     }
@@ -169,8 +201,10 @@ class _ReadBuilderState<T> extends State<ReadBuilder<T>> {
             if (mounted && asked == _asked) _answered(data, null);
           },
           onError: (Object error) {
-            if (mounted && asked == _asked) {
-              _answered(null, error as ProviderError);
+            // a dropped answer of an earlier session changes nothing of what is shown
+            final shown = visible(error as ProviderError);
+            if (mounted && asked == _asked && shown != null) {
+              _answered(null, shown);
             }
           },
         );

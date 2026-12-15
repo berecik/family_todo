@@ -1,5 +1,7 @@
 // A stand-in for the Rust provider in the widget tests. It implements the GENERATED interface
 // (lib/src/rust/provider.dart): when the Rust provider changes, this stops compiling.
+import 'dart:async';
+
 import 'package:family_todo/src/rust/error.dart';
 import 'package:family_todo/src/rust/provider.dart';
 import 'package:family_todo/src/rust/session.dart';
@@ -55,6 +57,17 @@ class FakeProvider implements Provider {
   ];
   int _nextId = 100;
 
+  Completer<ProviderError?>? _gate;
+  String? _held;
+
+  /// Makes the next call whose name starts with `call` wait; the returned function lets it
+  /// answer, or fail with the error given (what a provider answers late).
+  void Function([ProviderError? error]) hold(String call) {
+    final gate = _gate = Completer<ProviderError?>();
+    _held = call;
+    return ([error]) => gate.complete(error);
+  }
+
   Future<T> _answer<T>(
     String call,
     T Function() work, {
@@ -62,6 +75,12 @@ class FakeProvider implements Provider {
   }) async {
     calls.add(call);
     await Future<void>.value();
+    final held = _held;
+    if (held != null && call.startsWith(held)) {
+      _held = null;
+      final error = await _gate!.future;
+      if (error != null) throw error;
+    }
     final fail = failNext;
     if (fail != null) {
       failNext = null;

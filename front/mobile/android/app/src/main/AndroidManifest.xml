@@ -1,7 +1,10 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- the Rust provider talks to the service -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- no backup: the token lives in encrypted preferences whose key does not travel with a
+         backup, so a restored copy could not be read -->
     <application
+        android:allowBackup="false"
         android:label="family_todo"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
