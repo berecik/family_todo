@@ -4,7 +4,8 @@
 //! **Hand-written per model, and it should not be**: the generated `Model` cannot cross by itself
 //! (the binding generators need their derives on the type, and a member is a method, not data).
 //! Every struct here repeats a model's fields; `tests::a_view_is_its_model_and_its_members` fails
-//! when one drifts from its model. django_orm_bridge 0.6 (`dart` / `typescript` targets) is meant
+//! when one drifts from its model: a field or a decorated member (read from Django's export,
+//! `contract/models.json`) added or removed, or a type that no longer holds the model's values. django_orm_bridge 0.6 (`dart` / `typescript` targets) is meant
 //! to generate these.
 
 // tsify deprecates `into_wasm_abi` for `Ts<T>` in the signatures: its conversion panics instead
@@ -125,28 +126,114 @@ impl Todo {
 mod tests {
     use std::collections::BTreeSet;
 
-    use django_orm_bridge::BridgeModel;
-    use serde_json::json;
+    use django_orm_bridge::{BridgeModel, FieldKind};
+    use serde_json::{Map, json};
 
     use super::*;
 
-    /// The keys of the view's JSON form are the model's fields and the members named: a field
-    /// added to the Django model (and regenerated) fails here until the view has it.
-    fn assert_view_is<M: BridgeModel, V: Serialize>(view: &V, members: &[&str]) {
-        let json = serde_json::to_value(view).unwrap();
-        let keys: BTreeSet<&str> = json
-            .as_object()
-            .unwrap()
-            .keys()
-            .map(String::as_str)
-            .collect();
-        let expected: BTreeSet<&str> = M::FIELDS
+    /// What Django's export says of the models (`make bridge` writes it): the one list of a
+    /// model's `@shared` and `@expression` members with their types. The Rust metadata has the
+    /// `@expression` members only.
+    const CONTRACT: &str = include_str!("../../../contract/models.json");
+
+    /// `(name, the Python type it returns)` of every decorated member of the model.
+    fn members(label: &str) -> Vec<(String, String)> {
+        let contract: Value = serde_json::from_str(CONTRACT).unwrap();
+        let models = contract["models"].as_array().unwrap();
+        let model = models
             .iter()
-            .map(|f| f.name)
-            .chain(M::EXPRESSIONS.iter().map(|e| e.name))
-            .chain(members.iter().copied())
+            .find(|m| {
+                format!(
+                    "{}.{}",
+                    m["app"].as_str().unwrap(),
+                    m["name"].as_str().unwrap()
+                ) == label
+            })
+            .unwrap_or_else(|| panic!("{label} is not in contract/models.json"));
+        let text = |v: &Value| v.as_str().unwrap().to_owned();
+        let members = model["members"].as_array().unwrap();
+        members
+            .iter()
+            .map(|m| (text(&m["name"]), text(&m["returns"])))
+            .collect()
+    }
+
+    /// A row of the model in its JSON form with the widest value of every field (the largest
+    /// integer its width holds), or `null` in every nullable field.
+    fn widest<M: BridgeModel>(nulls: bool) -> Map<String, Value> {
+        let value = |kind: FieldKind| match kind {
+            FieldKind::Int { bits: 16 } => json!(i16::MAX),
+            FieldKind::Int { bits: 32 } => json!(i32::MAX),
+            FieldKind::Int { bits: 64 } => json!(i64::MAX),
+            FieldKind::Bool => json!(true),
+            FieldKind::Text => json!("text"),
+            FieldKind::Date => json!("2026-12-24"),
+            FieldKind::DateTime => json!("2026-12-14T20:23:07.038225+00:00"),
+            other => panic!(
+                "{}: no sample for {other:?} yet: add one here, and the field to the view",
+                M::LABEL
+            ),
+        };
+        let field = |f: &django_orm_bridge::FieldMeta| {
+            let value = if nulls && f.nullable {
+                Value::Null
+            } else {
+                value(f.kind)
+            };
+            (f.name.to_owned(), value)
+        };
+        M::FIELDS.iter().filter(|f| !f.secret).map(field).collect()
+    }
+
+    /// The view is exactly its model: the JSON of a widest row with a value for every decorated
+    /// member reads as the view and is written back the same. It fails when Django's model (once
+    /// regenerated) has a field or a `@shared` / `@expression` member the view lacks, when the
+    /// view has one the model lacks, and when a field or member holds more than the view's type
+    /// (an `i64` key in an `i32`, a text in a number, a `null` in a field that is not optional).
+    ///
+    /// What it cannot see: a view type WIDER than the model's (`i64` for a 32-bit field, an
+    /// `Option` for a field that is never null). Such a view still shows every value right.
+    fn assert_view_is<M: BridgeModel, V: Serialize + DeserializeOwned>() {
+        for nulls in [false, true] {
+            let mut row = widest::<M>(nulls);
+            for (name, returns) in members(M::LABEL) {
+                let value = match returns.as_str() {
+                    "str" => json!("member"),
+                    "bool" => json!(true),
+                    "int" => json!(i64::MAX),
+                    "float" => json!(0.5),
+                    other => panic!(
+                        "{}.{name}: no sample for a member returning {other} yet",
+                        M::LABEL
+                    ),
+                };
+                assert!(
+                    row.insert(name.clone(), value).is_none(),
+                    "{}.{name} is a field too",
+                    M::LABEL
+                );
+            }
+            let row = Value::Object(row);
+            let view: V = serde_json::from_value(row.clone()).unwrap_or_else(|e| {
+                panic!("{}: the view does not read its model's row: {e}", M::LABEL)
+            });
+            assert_eq!(serde_json::to_value(&view).unwrap(), row, "{}", M::LABEL);
+        }
+    }
+
+    fn keys<V: Serialize>(view: &V) -> BTreeSet<String> {
+        let json = serde_json::to_value(view).unwrap();
+        json.as_object().unwrap().keys().cloned().collect()
+    }
+
+    /// `of` gives every decorated member Django's model has: none is left to a default.
+    fn assert_of_attaches_every_member<M: BridgeModel, V: Serialize>(view: &V) {
+        let expected: BTreeSet<String> = M::FIELDS
+            .iter()
+            .map(|f| f.name.to_owned())
+            .chain(members(M::LABEL).into_iter().map(|(name, _)| name))
             .collect();
-        assert_eq!(keys, expected, "{}", M::LABEL);
+        assert_eq!(keys(view), expected, "{}", M::LABEL);
     }
 
     fn todo_row(done: bool, assigned: Option<i32>) -> todo::Model {
@@ -160,19 +247,58 @@ mod tests {
 
     #[test]
     fn a_view_is_its_model_and_its_members() {
+        assert_view_is::<family::Model, Family>();
+        assert_view_is::<todo_list::Model, TodoList>();
+        assert_view_is::<todo::Model, Todo>();
+
         let family: family::Model =
             serde_json::from_value(json!({"id": 1, "name": "Demo"})).unwrap();
-        assert_view_is::<family::Model, _>(&Family::of(&family).unwrap(), &[]);
+        assert_of_attaches_every_member::<family::Model, _>(&Family::of(&family).unwrap());
         let list: todo_list::Model = serde_json::from_value(json!({
             "id": 3, "family_id": 1, "title": "Groceries", "created_by_id": null,
             "created": "2026-12-14T20:23:07+00:00",
         }))
         .unwrap();
-        assert_view_is::<todo_list::Model, _>(&TodoList::of(&list, 2).unwrap(), &[]);
-        assert_view_is::<todo::Model, _>(
+        assert_of_attaches_every_member::<todo_list::Model, _>(&TodoList::of(&list, 2).unwrap());
+        assert_of_attaches_every_member::<todo::Model, _>(
             &Todo::of(&todo_row(false, None)).unwrap(),
-            &["label", "is_assigned"],
         );
+    }
+
+    /// The drift test itself: it must refuse a view that lacks a member, and one too narrow.
+    #[test]
+    fn the_drift_test_sees_a_missing_member_and_a_narrower_type() {
+        #[derive(Serialize, Deserialize)]
+        struct WithoutIsAssigned {
+            id: i64,
+            list_id: i64,
+            title: String,
+            done: bool,
+            due: Option<String>,
+            assigned_to_id: Option<i32>,
+            created_by_id: Option<i32>,
+            created: String,
+            updated: String,
+            label: String,
+        }
+        #[derive(Serialize, Deserialize)]
+        struct NarrowKey {
+            id: i32,
+            name: String,
+        }
+        #[derive(Serialize, Deserialize)]
+        struct NotNullable {
+            id: i64,
+            family_id: i64,
+            title: String,
+            created_by_id: i32,
+            created: String,
+            open_count: i64,
+        }
+        let fails = |check: fn()| std::panic::catch_unwind(check).is_err();
+        assert!(fails(assert_view_is::<todo::Model, WithoutIsAssigned>));
+        assert!(fails(assert_view_is::<family::Model, NarrowKey>));
+        assert!(fails(assert_view_is::<todo_list::Model, NotNullable>));
     }
 
     #[test]

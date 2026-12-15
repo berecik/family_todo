@@ -5,9 +5,25 @@
 //! `MemoryStore` and fills it from the JSON the service's first API answers (`/me`,
 //! `/families/{id}/lists`, `/lists/{id}`) through ONE generic loader ([`load`]); a write goes to
 //! the service's endpoint for the model ([`ROUTES`]) and the row it answers is put in the
-//! memory. With 0.5 this file becomes `pub type AppStore = RemoteStore` (plus `sync` and
-//! `clear`, which then have nothing to do): nothing else in the crate names an endpoint of the
-//! data or the memory.
+//! memory.
+//!
+//! **The contract of this file, for whatever replaces it in 0.5.** Nothing else in the crate
+//! names an endpoint of the data or the memory, so the swap is this one file as long as the new
+//! `AppStore` keeps what `inner` uses of it (a wrapper around `RemoteStore`, not a type alias):
+//!
+//! 1. `AppStore::new(api)`: built on the session's [`Api`] (its token and its generation);
+//! 2. `start(token) -> generation`: another session begins (`None`: logged out) and every row
+//!    of the one before is forgotten at once;
+//! 3. `start_if(generation, token)`: the same, only if the session is still that one;
+//! 4. `end_if_refused() -> bool`: whether the service refused the CURRENT session's token (and
+//!    if so, the session is ended);
+//! 5. `sync() -> SessionUser`: the user the token belongs to, with the store ready to answer
+//!    (for a remote store: who am I, nothing to load);
+//!
+//! and `impl Store`, with the rule below about sessions, and the service's scoping: a store
+//! shows a user only their own families, which is why `app::families` may list "all" of them.
+//! The stand-in service of the tests (`testing.rs`) speaks today's HTTP API and is rewritten
+//! with this file; `provider_tests.rs` keeps its cases.
 //!
 //! What it does not do, and the remote store will: a user or a membership as a row (the service
 //! answers users as `id` and names only, which is no whole row, so `auth.User` and
