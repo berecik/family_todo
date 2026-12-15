@@ -119,3 +119,30 @@ async fn a_service_that_is_not_there_is_unavailable() {
         .unwrap_err();
     assert_eq!(error.kind, ErrorKind::Unavailable);
 }
+
+/// The platform's own rules against clear text (iOS ATS, Android's cleartext policy) do not see
+/// the Rust client, so the provider keeps them: off this machine, https only.
+#[test]
+fn a_password_is_never_sent_in_clear_text_off_this_machine() {
+    for refused in [
+        "http://todo.example",
+        "http://192.168.1.20:8088",
+        "ftp://todo.example",
+        "todo.example",
+    ] {
+        let error = Provider::open(refused.into())
+            .err()
+            .unwrap_or_else(|| panic!("{refused} was taken"));
+        assert_eq!(error.kind, ErrorKind::Internal, "{refused}");
+        assert!(error.detail.contains("https"), "{}", error.detail);
+    }
+    for taken in [
+        "https://todo.example/api",
+        "http://127.0.0.1:8088",
+        "http://localhost:8088",
+        "http://[::1]:8088",
+        "http://10.0.2.2:8088", // an Android emulator's name for its host
+    ] {
+        assert!(Provider::open(taken.into()).is_ok(), "{taken}");
+    }
+}

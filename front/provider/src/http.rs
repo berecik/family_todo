@@ -185,6 +185,28 @@ fn failure(response: Response) -> Failure {
     }
 }
 
+/// Refuses a base URL over which a password would travel in clear text: https, or http to
+/// this machine only (loopback, and `10.0.2.2`, an Android emulator's name for its host). The
+/// platforms' own rules (iOS ATS, Android's cleartext policy) do not see a Rust client, so a
+/// phone would otherwise send it without any warning.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn no_clear_text(base_url: &str) -> Result<(), String> {
+    let refused =
+        || format!("the service's address must be https (or http to this machine): {base_url}");
+    let url = reqwest::Url::parse(base_url).map_err(|_| refused())?;
+    let host = url.host_str().unwrap_or("").trim_matches(['[', ']']);
+    let local = match host.parse::<std::net::IpAddr>() {
+        Ok(std::net::IpAddr::V4(ip)) => ip.is_loopback() || ip.octets() == [10, 0, 2, 2],
+        Ok(std::net::IpAddr::V6(ip)) => ip.is_loopback(),
+        Err(_) => host == "localhost",
+    };
+    match url.scheme() {
+        "https" => Ok(()),
+        "http" if local => Ok(()),
+        _ => Err(refused()),
+    }
+}
+
 /// The real transport: reqwest, which is the browser's `fetch` in WebAssembly.
 pub struct ReqwestTransport {
     client: reqwest::Client,

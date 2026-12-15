@@ -32,7 +32,8 @@ abstract class Provider implements RustOpaqueInterface {
   Future<void> logout();
 
   /// A provider for the service at `base_url` (such as `https://todo.example/api`). The host
-  /// app decides the URL; nothing here reads an environment.
+  /// app decides the URL; nothing here reads an environment. Outside a browser (which has its
+  /// own rules, and says "not secure") the URL must be https, or http to this machine.
   static Future<Provider> open({required String baseUrl}) =>
       RustLib.instance.api.crateProviderProviderOpen(baseUrl: baseUrl);
 

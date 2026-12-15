@@ -24,9 +24,13 @@ pub struct Provider {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
 impl Provider {
     /// A provider for the service at `base_url` (such as `https://todo.example/api`). The host
-    /// app decides the URL; nothing here reads an environment.
+    /// app decides the URL; nothing here reads an environment. Outside a browser (which has its
+    /// own rules, and says "not secure") the URL must be https, or http to this machine.
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen(constructor))]
     pub fn open(base_url: String) -> Result<Provider, ProviderError> {
+        #[cfg(not(target_arch = "wasm32"))]
+        crate::http::no_clear_text(&base_url)
+            .map_err(|why| ProviderError::new(ErrorKind::Internal, why))?;
         let transport =
             ReqwestTransport::new().map_err(|why| ProviderError::new(ErrorKind::Internal, why))?;
         Ok(Provider {
