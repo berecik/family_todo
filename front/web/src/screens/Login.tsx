@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 
-import { useSession } from "../hooks";
+import { shown as visible, useSession } from "../hooks";
 import type { ProviderError } from "../provider";
 
 export function Login() {
@@ -18,7 +18,7 @@ export function Login() {
     try {
       await session.login(username, password);
     } catch (thrown) {
-      setError(thrown as ProviderError);
+      setError(visible(thrown));
       setBusy(false);
     }
   }

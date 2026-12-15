@@ -47,9 +47,28 @@ export class FakeProvider implements DataProvider {
   ];
   private nextId = 100n;
 
+  /**
+   * Makes the next call whose name starts with `call` wait: it answers only on `release()`, or
+   * fails with the error given to `release` (what a provider answers late).
+   */
+  hold(call: string): { release(error?: ProviderError): void } {
+    let release!: (error?: ProviderError) => void;
+    const gate = new Promise<ProviderError | undefined>((resolve) => (release = resolve));
+    this.held = { call, gate };
+    return { release };
+  }
+
+  private held: { call: string; gate: Promise<ProviderError | undefined> } | null = null;
+
   private async answer<T>(call: string, needsSession: boolean, work: () => T): Promise<T> {
     this.calls.push(call);
     await Promise.resolve();
+    if (this.held && call.startsWith(this.held.call)) {
+      const { gate } = this.held;
+      this.held = null;
+      const error = await gate;
+      if (error) throw error;
+    }
     if (this.failNext) {
       const error = this.failNext;
       this.failNext = null;

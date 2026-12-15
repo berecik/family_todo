@@ -59,8 +59,15 @@ export function DataRoot({ provider, children }: { provider: DataProvider; child
   const [version, setVersion] = useState(0);
   const changed = useCallback(() => setVersion((v) => v + 1), []);
 
+  // Counts the sessions of this page: it changes at every login and logout. An answer is acted
+  // on only in the session it was asked in.
+  const epoch = useRef(0);
+
   const ended = useCallback((notice: ProviderError | null) => {
+    epoch.current += 1;
     tokenStore.clear();
+    // the address of the list that was open is not the next user's
+    if (window.location.hash !== "" && window.location.hash !== "#/") window.location.hash = "#/";
     setSession({ phase: "out", user: null, notice });
   }, []);
 
@@ -72,10 +79,12 @@ export function DataRoot({ provider, children }: { provider: DataProvider; child
       return;
     }
     setSession({ phase: "starting", user: null, notice: null });
+    const asked = (epoch.current += 1);
     provider.resume(token).then(
-      (user) => setSession({ phase: "in", user, notice: null }),
+      (user) => asked === epoch.current && setSession({ phase: "in", user, notice: null }),
       (thrown) => {
         const error = providerError(thrown);
+        if (asked !== epoch.current || error.kind === "Superseded") return;
         if (error.kind === "Unauthorized") ended(null);
         // not reached: the token may still be good, so it is kept and the start can be retried
         else setSession({ phase: "starting", user: null, notice: error });
@@ -92,10 +101,18 @@ export function DataRoot({ provider, children }: { provider: DataProvider; child
 
   const run = useCallback(
     async <T,>(call: (provider: DataProvider) => Promise<T>): Promise<T> => {
+      const asked = epoch.current;
       try {
         return await call(provider);
       } catch (thrown) {
         const error = providerError(thrown);
+        // An answer of an earlier session (the provider says `Superseded`; or the session of
+        // this page changed while it was on its way) says nothing about the session there is
+        // now: no logout, no notice. It is passed on as `Superseded`, which nobody shows.
+        if (error.kind === "Superseded" || asked !== epoch.current) {
+          throw { ...error, kind: "Superseded" } satisfies ProviderError;
+        }
+        // only a refusal in the session it was asked in ends that session
         if (error.kind === "Unauthorized") ended(error);
         throw error;
       }
@@ -105,6 +122,8 @@ export function DataRoot({ provider, children }: { provider: DataProvider; child
 
   const login = useCallback(
     async (username: string, password: string) => {
+      // a new session: what is still on its way was asked in the one before
+      epoch.current += 1;
       let session;
       try {
         session = await provider.login(username, password);
@@ -129,6 +148,15 @@ export function DataRoot({ provider, children }: { provider: DataProvider; child
     [provider, session, version, run, changed, login, logout, start],
   );
   return <DataContext.Provider value={data}>{children}</DataContext.Provider>;
+}
+
+/**
+ * An error as a screen may show it: null for `Superseded` (an answer of an earlier session,
+ * which is nobody's to see). Every screen passes what it caught through this.
+ */
+export function shown(thrown: unknown): ProviderError | null {
+  const error = thrown as ProviderError;
+  return error.kind === "Superseded" ? null : error;
 }
 
 /** The session: who is logged in, and logging in and out. */
@@ -156,7 +184,8 @@ function useRead<T>(read: (provider: DataProvider) => Promise<T>, key: string): 
     let current = true;
     run((provider) => latest.current(provider)).then(
       (data) => current && setState({ data, error: null, key }),
-      (error: ProviderError) => current && setState({ data: undefined, error, key }),
+      // a dropped answer of an earlier session changes nothing of what is shown
+      (error: ProviderError) => current && error.kind !== "Superseded" && setState({ data: undefined, error, key }),
     );
     return () => {
       current = false;

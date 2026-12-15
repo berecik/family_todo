@@ -117,3 +117,61 @@ describe("the data", () => {
     expect(tokenStore.read()).toBeNull();
   });
 });
+
+// An answer that comes when its session is over says nothing about the session there is now.
+describe("a late answer of an earlier session", () => {
+  const superseded = failure("Superseded", "This was asked in an earlier session.");
+  const unauthorized = failure("Unauthorized", "Your session has ended. Please sign in again.");
+
+  it.each([
+    ["superseded, as the provider answers", superseded],
+    ["unauthorized, whatever answered it", unauthorized],
+  ])("leaves the next session in: %s", async (_name, late) => {
+    const { provider, now } = await loggedIn();
+    const held = provider.hold("refresh");
+    let refreshed: unknown;
+    act(() => {
+      refreshed = now().actions.refresh().catch((e) => e);
+    });
+    await act(() => now().session.logout());
+    await act(() => now().session.login("demo_mom", PASSWORD));
+    await act(async () => {
+      held.release(late);
+      await refreshed;
+    });
+    expect(now().session.phase).toBe("in");
+    expect(now().session.notice).toBeNull();
+    expect(tokenStore.read()).toBe(TOKEN);
+    // whoever asked learns that it is not to be shown
+    expect(await refreshed).toMatchObject({ kind: "Superseded" });
+    await waitFor(() => expect(now().todos.data).toHaveLength(3));
+  });
+
+  it("shows no notice after a deliberate sign-out with a write pending", async () => {
+    const { provider, now } = await loggedIn();
+    const held = provider.hold("setTodoDone");
+    let written: unknown;
+    act(() => {
+      written = now().actions.setTodoDone(20n, true).catch((e) => e);
+    });
+    await act(() => now().session.logout());
+    await act(async () => {
+      held.release(unauthorized);
+      await written;
+    });
+    expect(now().session.phase).toBe("out");
+    expect(now().session.notice).toBeNull();
+  });
+
+  it("keeps what a read showed when its late answer is dropped", async () => {
+    const { provider, now } = await loggedIn();
+    const held = provider.hold("todos");
+    await act(() => now().actions.addTodo(10n, "Eggs")); // the reads run again; todos is held
+    await act(async () => {
+      held.release(superseded);
+      await Promise.resolve();
+    });
+    expect(now().todos.error).toBeNull();
+    expect(now().todos.data).toHaveLength(3);
+  });
+});

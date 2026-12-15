@@ -1,6 +1,6 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 
-import { useActions, useLists, useTodos } from "../hooks";
+import { shown as visible, useActions, useLists, useTodos } from "../hooks";
 import type { ProviderError, Todo } from "../provider";
 import { openText } from "./Lists";
 
@@ -10,28 +10,39 @@ export function dueText(due: string): string {
   return new Date(year, month - 1, day).toLocaleDateString(undefined, { day: "numeric", month: "short" });
 }
 
-function TodoRow({ todo, failed }: { todo: Todo; failed: (error: ProviderError | null) => void }) {
-  const { setTodoDone, renameTodo, deleteTodo } = useActions();
-  const [busy, setBusy] = useState(false);
-  const [draft, setDraft] = useState<string | null>(null);
+/**
+ * How long the rows stay inert after a change has been drawn. A write can move a row (a done
+ * todo sorts last), so the second tap of a quick double tap would land on ANOTHER todo: no row
+ * takes an action from the start of a write until this long after its result is on the screen.
+ */
+export const SETTLE_MS = 400;
 
-  async function act(work: () => Promise<unknown>) {
-    setBusy(true);
-    failed(null);
-    try {
-      await work();
-      setDraft(null);
-    } catch (thrown) {
-      failed(thrown as ProviderError);
-    } finally {
-      setBusy(false);
-    }
-  }
+/** One gate for every row of a list: see SETTLE_MS. */
+interface Gate {
+  /** A write of some row is on its way: the rows show as disabled. */
+  writing: boolean;
+  /** Whether a tap may act now. */
+  open(): boolean;
+  /** Runs a row's write, alone. */
+  write(work: () => Promise<unknown>): Promise<boolean>;
+}
+
+function TodoRow({ todo, gate }: { todo: Todo; gate: Gate }) {
+  const { setTodoDone, renameTodo, deleteTodo } = useActions();
+  const [draft, setDraft] = useState<string | null>(null);
+  const renameButton = useRef<HTMLButtonElement>(null);
+  const wasEditing = useRef(false);
+
+  // back from the rename form: the keyboard's place is the button that opened it
+  useEffect(() => {
+    if (draft === null && wasEditing.current) renameButton.current?.focus();
+    wasEditing.current = draft !== null;
+  }, [draft]);
 
   if (draft !== null) {
-    const rename = (event: FormEvent) => {
+    const rename = async (event: FormEvent) => {
       event.preventDefault();
-      void act(() => renameTodo(todo.id, draft));
+      if (await gate.write(() => renameTodo(todo.id, draft))) setDraft(null);
     };
     return (
       <li className="card row">
@@ -43,7 +54,7 @@ function TodoRow({ todo, failed }: { todo: Todo; failed: (error: ProviderError |
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={(e) => e.key === "Escape" && setDraft(null)}
           />
-          <button className="button button--primary" type="submit" disabled={busy || draft.trim() === ""}>
+          <button className="button button--primary" type="submit" disabled={gate.writing || draft.trim() === ""}>
             Save
           </button>
           <button className="button button--quiet" type="button" onClick={() => setDraft(null)}>
@@ -55,34 +66,39 @@ function TodoRow({ todo, failed }: { todo: Todo; failed: (error: ProviderError |
   }
 
   return (
-    <li className={todo.done ? "card row row--done" : "card row"} aria-busy={busy}>
+    <li className={todo.done ? "card row row--done" : "card row"}>
       <label className="check">
+        {/* named by the title: "checked" already says it is done, the ✓ of the label is for the eye */}
         <input
           type="checkbox"
+          aria-label={todo.title}
           checked={todo.done}
-          disabled={busy}
-          onChange={(e) => void act(() => setTodoDone(todo.id, e.target.checked))}
+          disabled={gate.writing}
+          onChange={() => void gate.write(() => setTodoDone(todo.id, !todo.done))}
         />
         {/* the text is Django's `label` member, from the generated code */}
-        <span className="row__title">{todo.label}</span>
+        <span className="row__title" aria-hidden="true">
+          {todo.label}
+        </span>
       </label>
       <span className="row__meta">
         {todo.due && <span className="chip">Due {dueText(todo.due)}</span>}
         {todo.is_assigned && <span className="chip chip--accent">Assigned</span>}
       </span>
       <button
+        ref={renameButton}
         className="button button--quiet"
         aria-label={`Rename ${todo.title}`}
-        disabled={busy}
-        onClick={() => setDraft(todo.title)}
+        disabled={gate.writing}
+        onClick={() => gate.open() && setDraft(todo.title)}
       >
         Rename
       </button>
       <button
         className="button button--quiet button--danger"
         aria-label={`Delete ${todo.title}`}
-        disabled={busy}
-        onClick={() => void act(() => deleteTodo(todo.id))}
+        disabled={gate.writing}
+        onClick={() => void gate.write(() => deleteTodo(todo.id))}
       >
         Delete
       </button>
@@ -99,6 +115,41 @@ export function Todos({ familyId, listId }: { familyId: bigint; listId: bigint }
   const [error, setError] = useState<ProviderError | null>(null);
   const list = lists.data?.find((l) => l.id === listId);
 
+  // The rows' gate. `redrawn` is set when a write is done and cleared when its result (the
+  // todos read again) is on the screen; the rows open SETTLE_MS after that.
+  const [writing, setWriting] = useState(false);
+  const acting = useRef(false);
+  const redrawn = useRef(true);
+  const settledAt = useRef(0);
+  useEffect(() => {
+    if (!redrawn.current) {
+      redrawn.current = true;
+      settledAt.current = performance.now() + SETTLE_MS;
+    }
+  }, [todos.data, todos.error]);
+  const gate: Gate = {
+    writing,
+    open: () => !acting.current && redrawn.current && performance.now() >= settledAt.current,
+    async write(work) {
+      if (!gate.open()) return false;
+      acting.current = true;
+      setWriting(true);
+      setError(null);
+      try {
+        await work();
+        return true;
+      } catch (thrown) {
+        setError(visible(thrown));
+        return false;
+      } finally {
+        // the reads have been told (also after a failure: a row may be gone)
+        redrawn.current = false;
+        acting.current = false;
+        setWriting(false);
+      }
+    },
+  };
+
   async function add(event: FormEvent) {
     event.preventDefault();
     setBusy(true);
@@ -107,7 +158,7 @@ export function Todos({ familyId, listId }: { familyId: bigint; listId: bigint }
       await addTodo(listId, title);
       setTitle("");
     } catch (thrown) {
-      setError(thrown as ProviderError);
+      setError(visible(thrown));
     } finally {
       setBusy(false);
     }
@@ -128,12 +179,7 @@ export function Todos({ familyId, listId }: { familyId: bigint; listId: bigint }
         )}
       </div>
       <form className="add" onSubmit={add} aria-label="Add a todo">
-        <input
-          aria-label="New todo"
-          placeholder="Add a todo…"
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
-        />
+        <input aria-label="New todo" placeholder="Add a todo…" value={title} onChange={(e) => setTitle(e.target.value)} />
         <button className="button button--primary" type="submit" disabled={busy || title.trim() === ""}>
           Add
         </button>
@@ -142,9 +188,10 @@ export function Todos({ familyId, listId }: { familyId: bigint; listId: bigint }
         {shown && <p className="notice notice--error">{shown.message}</p>}
       </div>
       {todos.data?.length === 0 && <p className="quiet card">Nothing here yet. Add the first todo above.</p>}
-      <ul className="stack" aria-label="Todos">
+      <ul className="stack" aria-label="Todos" aria-busy={writing}>
+        {/* keyed by the todo: a row that moves keeps its own state and focus */}
         {todos.data?.map((todo) => (
-          <TodoRow key={String(todo.id)} todo={todo} failed={setError} />
+          <TodoRow key={String(todo.id)} todo={todo} gate={gate} />
         ))}
       </ul>
     </main>

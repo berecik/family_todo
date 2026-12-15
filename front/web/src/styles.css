@@ -163,10 +163,6 @@ ul {
   padding: 0.4rem 0;
 }
 
-.back:hover {
-  text-decoration: underline;
-}
-
 /* surfaces */
 .card {
   background: var(--surface);
@@ -191,10 +187,6 @@ ul {
   color: inherit;
   text-decoration: none;
   transition: border-color 0.15s;
-}
-
-.row--link:hover {
-  border-color: var(--accent);
 }
 
 .row__title {
@@ -298,16 +290,8 @@ input:not([type="checkbox"]):focus-visible {
   padding: 0 0.6rem;
 }
 
-.button--quiet:hover:not(:disabled) {
-  background: var(--accent-soft);
-}
-
 .button--danger {
   color: var(--danger);
-}
-
-.button--danger:hover:not(:disabled) {
-  background: var(--danger-soft);
 }
 
 .form {
@@ -376,6 +360,25 @@ input:not([type="checkbox"]):focus-visible {
   background: var(--danger-soft);
   color: var(--danger);
   font-weight: 550;
+}
+
+/* hover fills only for a pointer that hovers: a finger would leave them stuck after a tap */
+@media (hover: hover) {
+  .back:hover {
+    text-decoration: underline;
+  }
+
+  .row--link:hover {
+    border-color: var(--accent);
+  }
+
+  .button--quiet:hover:not(:disabled) {
+    background: var(--accent-soft);
+  }
+
+  .button--danger:hover:not(:disabled) {
+    background: var(--danger-soft);
+  }
 }
 
 @media (max-width: 34rem) {

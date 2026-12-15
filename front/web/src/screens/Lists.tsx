@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import { useActions, useFamilies, useLists } from "../hooks";
+import { shown as visible, useActions, useFamilies, useLists } from "../hooks";
 import type { Family, ProviderError } from "../provider";
 import { todosHref } from "../route";
 
@@ -48,7 +48,7 @@ export function Lists() {
     try {
       await refresh();
     } catch (thrown) {
-      setError(thrown as ProviderError);
+      setError(visible(thrown));
     } finally {
       setBusy(false);
     }
