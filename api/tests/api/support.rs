@@ -401,6 +401,11 @@ impl TestApp {
 
     pub async fn send_from(&self, from: SocketAddr, mut request: Request<Body>) -> Response {
         request.extensions_mut().insert(ConnectInfo(from));
+        self.send_unaddressed(request).await
+    }
+
+    /// Without a client address, as a server that does not know it.
+    pub async fn send_unaddressed(&self, request: Request<Body>) -> Response {
         let response = self.router.clone().oneshot(request).await.unwrap();
         let status = response.status();
         let headers = response.headers().clone();

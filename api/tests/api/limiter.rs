@@ -1,24 +1,21 @@
-//! The login limiter: 429 with `Retry-After` after the limit, per user name and per address.
+//! The login limiter: failed logins per (user name, address) and per address; never per user
+//! name alone, so nobody can lock a user out from elsewhere.
 
 use std::net::SocketAddr;
 use std::time::Duration;
 
-use axum::http::{Method, StatusCode, header};
-use family_todo_api::config::{LOGIN_ATTEMPTS, RateLimit};
+use axum::body::Body;
+use axum::http::{Method, Request, StatusCode, header};
+use family_todo_api::config::{LOGIN_FAILURES_PER_ADDRESS, LOGIN_FAILURES_PER_PAIR, RateLimit};
 use serde_json::json;
 
-use crate::support::TestApp;
+use crate::support::{Response, TestApp};
 
 fn addr(last: u8) -> SocketAddr {
     SocketAddr::from(([198, 51, 100, last], 40000))
 }
 
-async fn login_from(
-    app: &TestApp,
-    from: SocketAddr,
-    username: &str,
-    password: &str,
-) -> crate::support::Response {
+async fn login_from(app: &TestApp, from: SocketAddr, username: &str, password: &str) -> Response {
     app.call_from(
         from,
         Method::POST,
@@ -30,14 +27,17 @@ async fn login_from(
 }
 
 #[tokio::test]
-async fn a_user_name_is_limited_from_any_address() {
+async fn failures_from_one_address_do_not_lock_the_user_out_elsewhere() {
     let app = TestApp::start().await;
-    for i in 0..LOGIN_ATTEMPTS {
-        let r = login_from(&app, addr(i as u8), "anna", "wrong").await;
-        assert_eq!(r.status, StatusCode::UNAUTHORIZED);
+    let (a, b) = (addr(1), addr(2));
+    for _ in 0..LOGIN_FAILURES_PER_PAIR {
+        assert_eq!(
+            login_from(&app, a, "anna", "wrong").await.status,
+            StatusCode::UNAUTHORIZED
+        );
     }
-    // even the right password, from a new address
-    let r = login_from(&app, addr(200), "anna", &app.world.passwords["anna"]).await;
+    // from A, anna is limited, even with the right password
+    let r = login_from(&app, a, "anna", &app.world.passwords["anna"]).await;
     assert_eq!(
         (r.status, r.code()),
         (StatusCode::TOO_MANY_REQUESTS, "rate_limited")
@@ -47,10 +47,13 @@ async fn a_user_name_is_limited_from_any_address() {
         .unwrap()
         .parse()
         .unwrap();
-    assert!((295..=300).contains(&retry), "{retry}");
-    // another user is not limited
+    assert!((280..=300).contains(&retry), "{retry}");
+    // from B she logs in
+    let r = login_from(&app, b, "anna", &app.world.passwords["anna"]).await;
+    assert_eq!(r.status, StatusCode::OK);
+    // and from A another user still may (the address allows more failures than one pair)
     assert_eq!(
-        login_from(&app, addr(201), "ben", &app.world.passwords["ben"])
+        login_from(&app, a, "ben", &app.world.passwords["ben"])
             .await
             .status,
         StatusCode::OK
@@ -58,9 +61,9 @@ async fn a_user_name_is_limited_from_any_address() {
 }
 
 #[tokio::test]
-async fn an_address_is_limited_for_any_user_name() {
+async fn an_address_is_limited_for_every_user_name() {
     let app = TestApp::start().await;
-    for i in 0..LOGIN_ATTEMPTS {
+    for i in 0..LOGIN_FAILURES_PER_ADDRESS {
         let r = login_from(&app, addr(7), &format!("guess{i}"), "wrong").await;
         assert_eq!(r.status, StatusCode::UNAUTHORIZED);
     }
@@ -76,10 +79,42 @@ async fn an_address_is_limited_for_any_user_name() {
 }
 
 #[tokio::test]
+async fn a_success_resets_the_pair() {
+    let app = TestApp::start_with(RateLimit {
+        per_pair: 3,
+        ..RateLimit::default()
+    })
+    .await;
+    let password = app.world.passwords["anna"].clone();
+    for _ in 0..2 {
+        assert_eq!(
+            login_from(&app, addr(1), "anna", "wrong").await.status,
+            StatusCode::UNAUTHORIZED
+        );
+    }
+    assert_eq!(
+        login_from(&app, addr(1), "anna", &password).await.status,
+        StatusCode::OK
+    );
+    // three more failures are allowed again before the limit
+    for _ in 0..3 {
+        assert_eq!(
+            login_from(&app, addr(1), "anna", "wrong").await.status,
+            StatusCode::UNAUTHORIZED
+        );
+    }
+    assert_eq!(
+        login_from(&app, addr(1), "anna", &password).await.status,
+        StatusCode::TOO_MANY_REQUESTS
+    );
+}
+
+#[tokio::test]
 async fn the_limit_recovers_after_its_window() {
     let app = TestApp::start_with(RateLimit {
-        attempts: 2,
-        window: Duration::from_secs(1),
+        per_pair: 2,
+        window: Duration::from_secs(3),
+        ..RateLimit::default()
     })
     .await;
     let password = app.world.passwords["anna"].clone();
@@ -91,10 +126,52 @@ async fn the_limit_recovers_after_its_window() {
     }
     let r = login_from(&app, addr(1), "anna", &password).await;
     assert_eq!(r.status, StatusCode::TOO_MANY_REQUESTS);
-    assert_eq!(r.headers[header::RETRY_AFTER], "1");
-    tokio::time::sleep(Duration::from_millis(1100)).await;
+    let retry: u64 = r.headers[header::RETRY_AFTER]
+        .to_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert!((1..=3).contains(&retry), "{retry}");
+    tokio::time::sleep(Duration::from_secs(3)).await;
     assert_eq!(
         login_from(&app, addr(1), "anna", &password).await.status,
+        StatusCode::OK
+    );
+}
+
+#[tokio::test]
+async fn without_a_client_address_one_global_bucket_counts() {
+    let app = TestApp::start_with(RateLimit {
+        unknown_address: 2,
+        ..RateLimit::default()
+    })
+    .await;
+    let login = |username: &str, password: &str| {
+        // no ConnectInfo: the server does not know the address
+        Request::builder()
+            .method(Method::POST)
+            .uri("/auth/login")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({"username": username, "password": password}).to_string(),
+            ))
+            .unwrap()
+    };
+    for name in ["x", "y"] {
+        assert_eq!(
+            app.send_unaddressed(login(name, "wrong")).await.status,
+            StatusCode::UNAUTHORIZED
+        );
+    }
+    let r = app
+        .send_unaddressed(login("ben", &app.world.passwords["ben"]))
+        .await;
+    assert_eq!(r.status, StatusCode::TOO_MANY_REQUESTS);
+    // a known address is not in that bucket
+    assert_eq!(
+        login_from(&app, addr(3), "ben", &app.world.passwords["ben"])
+            .await
+            .status,
         StatusCode::OK
     );
 }

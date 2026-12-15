@@ -2,8 +2,8 @@
 //! out (docs/design.md, "Authentication").
 //!
 //! - `authenticate`: the user by name, refused when unknown or inactive, the password verified
-//!   against `auth_user.password`; every outcome costs exactly one PBKDF2 computation, so a wrong
-//!   name and a wrong password take the same time.
+//!   against `auth_user.password`; every attempt does the same PBKDF2 work (at least Django's
+//!   current count), so a wrong name and a wrong password take the same time.
 //! - `issue_token`: a random token, stored as its SHA-256 with the fingerprint of the password.
 //! - [`AuthUser`]: the extractor every other route uses, checking the bearer token.
 
@@ -31,12 +31,13 @@ const MAX_USERNAME_CHARS: usize = 150;
 /// `last_used` is written at most this often per token.
 pub const LAST_USED_RESOLUTION: TimeDelta = TimeDelta::seconds(60);
 
-/// How many PBKDF2 computations logins have run, real and dummy. Read by the tests to prove that
-/// a login for an unknown user does the same work as one with a wrong password.
+/// The PBKDF2 rounds logins have run, on stored hashes and thrown away. Read by the tests to
+/// prove that every attempt does the same work, whoever it names.
 #[derive(Debug, Default)]
 pub struct AuthCounters {
-    pub verifications: AtomicU64,
-    pub dummy_verifications: AtomicU64,
+    pub attempts: AtomicU64,
+    pub real_iterations: AtomicU64,
+    pub dummy_iterations: AtomicU64,
 }
 
 /// Why a login was refused: logged, never told to the client.
@@ -49,7 +50,8 @@ enum Refusal {
     WrongPassword,
 }
 
-/// The user `username` if `password` is theirs. Every refusal is [`ApiError::InvalidCredentials`].
+/// The user `username` if `password` is theirs. Every refusal is [`ApiError::InvalidCredentials`],
+/// after the same PBKDF2 work as any other attempt ([`password::verify_with_equal_work`]).
 pub async fn authenticate(
     state: &AppState,
     username: &str,
@@ -79,26 +81,23 @@ pub async fn authenticate(
         .await
         .map_err(|_| ApiError::Internal)?;
     let outcome = tokio::task::spawn_blocking(move || {
-        let hash = match stored {
-            Err(refusal) => Err(refusal),
+        let parsed = match &stored {
+            Err(refusal) => Err(*refusal),
             Ok(_) if password.len() > MAX_PASSWORD_BYTES => Err(Refusal::PasswordTooLong),
-            Ok(ref encoded) => DjangoHash::parse(encoded).map_err(Refusal::Unverifiable),
+            Ok(encoded) => DjangoHash::parse(encoded).map_err(Refusal::Unverifiable),
         };
-        match hash {
-            Ok(hash) => {
-                counters.verifications.fetch_add(1, Ordering::Relaxed);
-                if hash.verify(&password) {
-                    Ok(())
-                } else {
-                    Err(Refusal::WrongPassword)
-                }
-            }
-            Err(refusal) => {
-                // The same work as a real verification, so the answer takes as long.
-                password::dummy_verify(&password);
-                counters.dummy_verifications.fetch_add(1, Ordering::Relaxed);
-                Err(refusal)
-            }
+        let (ok, work) = password::verify_with_equal_work(&password, parsed.as_ref().ok());
+        counters.attempts.fetch_add(1, Ordering::Relaxed);
+        counters
+            .real_iterations
+            .fetch_add(work.real.into(), Ordering::Relaxed);
+        counters
+            .dummy_iterations
+            .fetch_add(work.dummy.into(), Ordering::Relaxed);
+        match parsed {
+            Err(refusal) => Err(refusal),
+            Ok(_) if ok => Ok(()),
+            Ok(_) => Err(Refusal::WrongPassword),
         }
     })
     .await

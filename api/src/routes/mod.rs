@@ -11,11 +11,13 @@ use std::convert::Infallible;
 use std::net::{IpAddr, SocketAddr};
 
 use axum::extract::{ConnectInfo, FromRequest, FromRequestParts};
+use axum::http::HeaderName;
 use axum::http::request::Parts;
 use chrono::{Datelike, NaiveDate};
 use family_todo_models::auth::user;
 use serde::{Deserialize, Deserializer, Serialize};
 
+use crate::AppState;
 use crate::error::ApiError;
 
 /// A JSON body; a body that does not fit answers with [`ApiError`] (400, 413, 415 or 422).
@@ -28,19 +30,43 @@ pub struct ApiJson<T>(pub T);
 #[from_request(via(axum::extract::Path), rejection(ApiError))]
 pub struct ApiPath<T>(pub T);
 
-/// The address of the connection's peer (not a forwarded header), when the server knows it.
+/// The client's address: the connection's peer, or, only when `TRUSTED_PROXY_HEADER` names a
+/// header, the address the trusted proxy wrote there (its last entry, the one the proxy added).
+/// None when it is not known or does not parse.
 pub struct ClientAddr(pub Option<IpAddr>);
 
-impl<S: Send + Sync> FromRequestParts<S> for ClientAddr {
+impl FromRequestParts<AppState> for ClientAddr {
     type Rejection = Infallible;
 
-    async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<ClientAddr, Infallible> {
-        Ok(ClientAddr(
-            parts
-                .extensions
-                .get::<ConnectInfo<SocketAddr>>()
-                .map(|info| info.0.ip()),
-        ))
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &AppState,
+    ) -> Result<ClientAddr, Infallible> {
+        Ok(ClientAddr(client_addr(
+            parts,
+            state.config.trusted_proxy_header.as_ref(),
+        )))
+    }
+}
+
+fn client_addr(parts: &Parts, trusted_header: Option<&HeaderName>) -> Option<IpAddr> {
+    match trusted_header {
+        None => parts
+            .extensions
+            .get::<ConnectInfo<SocketAddr>>()
+            .map(|info| info.0.ip()),
+        Some(name) => parts
+            .headers
+            .get_all(name)
+            .iter()
+            .next_back()?
+            .to_str()
+            .ok()?
+            .rsplit(',')
+            .next()?
+            .trim()
+            .parse()
+            .ok(),
     }
 }
 
@@ -106,6 +132,46 @@ pub fn present<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn parts(peer: Option<[u8; 4]>, headers: &[(&str, &str)]) -> Parts {
+        let mut request = axum::http::Request::builder();
+        for (k, v) in headers {
+            request = request.header(*k, *v);
+        }
+        let (mut parts, ()) = request.body(()).unwrap().into_parts();
+        if let Some(ip) = peer {
+            parts
+                .extensions
+                .insert(ConnectInfo(SocketAddr::from((ip, 1234))));
+        }
+        parts
+    }
+
+    #[test]
+    fn client_addresses() {
+        let forwarded = [("x-forwarded-for", "203.0.113.9, 198.51.100.7")];
+        let peer = Some(IpAddr::from([192, 0, 2, 1]));
+        // by default the peer, and a forwarded header is ignored
+        assert_eq!(
+            client_addr(&parts(Some([192, 0, 2, 1]), &forwarded), None),
+            peer
+        );
+        assert_eq!(client_addr(&parts(None, &forwarded), None), None);
+        // with a trusted proxy header: its last entry
+        let name = HeaderName::from_static("x-forwarded-for");
+        assert_eq!(
+            client_addr(&parts(Some([192, 0, 2, 1]), &forwarded), Some(&name)),
+            Some(IpAddr::from([198, 51, 100, 7]))
+        );
+        assert_eq!(
+            client_addr(&parts(Some([192, 0, 2, 1]), &[]), Some(&name)),
+            None
+        );
+        assert_eq!(
+            client_addr(&parts(None, &[("x-forwarded-for", "junk")]), Some(&name)),
+            None
+        );
+    }
 
     #[test]
     fn titles() {

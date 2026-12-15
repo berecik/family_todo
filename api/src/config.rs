@@ -4,7 +4,7 @@ use std::fmt;
 use std::net::SocketAddr;
 use std::time::Duration;
 
-use axum::http::HeaderValue;
+use axum::http::{HeaderName, HeaderValue};
 
 /// The throw-away database of the repository's `docker-compose.yml`.
 pub const DEFAULT_DATABASE_URL: &str = "postgres://postgres:postgres@127.0.0.1:5455/family_todo";
@@ -13,8 +13,11 @@ pub const DEFAULT_BIND: &str = "127.0.0.1:8088";
 pub const DEFAULT_TOKEN_TTL_DAYS: i64 = 30;
 const MAX_TOKEN_TTL_DAYS: i64 = 365;
 
-/// Login attempts allowed per user name and, separately, per client address, in one window.
-pub const LOGIN_ATTEMPTS: u32 = 10;
+/// Failed logins allowed in one window: for one user name from one client address, for one
+/// address whatever the names, and for all requests whose address is unknown together.
+pub const LOGIN_FAILURES_PER_PAIR: u32 = 10;
+pub const LOGIN_FAILURES_PER_ADDRESS: u32 = 30;
+pub const LOGIN_FAILURES_UNKNOWN_ADDRESS: u32 = 30;
 pub const LOGIN_WINDOW: Duration = Duration::from_secs(5 * 60);
 
 #[derive(Clone)]
@@ -26,19 +29,27 @@ pub struct Config {
     /// CORS origins; empty: no CORS headers at all (the default).
     pub allowed_origins: Vec<HeaderValue>,
     pub login_limit: RateLimit,
+    /// The header a trusted reverse proxy puts the client address in (`TRUSTED_PROXY_HEADER`,
+    /// such as `X-Real-IP`). None (the default): the connection's peer address, and no
+    /// forwarded header is ever read.
+    pub trusted_proxy_header: Option<HeaderName>,
 }
 
-/// `attempts` per `window`, for each key.
+/// Failed logins allowed per `window`, for each key of the limiter.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RateLimit {
-    pub attempts: u32,
+    pub per_pair: u32,
+    pub per_address: u32,
+    pub unknown_address: u32,
     pub window: Duration,
 }
 
 impl Default for RateLimit {
     fn default() -> Self {
         RateLimit {
-            attempts: LOGIN_ATTEMPTS,
+            per_pair: LOGIN_FAILURES_PER_PAIR,
+            per_address: LOGIN_FAILURES_PER_ADDRESS,
+            unknown_address: LOGIN_FAILURES_UNKNOWN_ADDRESS,
             window: LOGIN_WINDOW,
         }
     }
@@ -58,7 +69,8 @@ fn invalid(name: &'static str, problem: impl Into<String>) -> ConfigError {
 }
 
 impl Config {
-    /// `DATABASE_URL`, `BIND`, `TOKEN_TTL_DAYS`, `ALLOWED_ORIGINS` (comma separated).
+    /// `DATABASE_URL`, `BIND`, `TOKEN_TTL_DAYS`, `ALLOWED_ORIGINS` (comma separated),
+    /// `TRUSTED_PROXY_HEADER`.
     pub fn from_env() -> Result<Config, ConfigError> {
         Config::from_lookup(|name| std::env::var(name).ok())
     }
@@ -109,12 +121,19 @@ impl Config {
                 })
                 .collect::<Result<_, _>>()?,
         };
+        let trusted_proxy_header = get("TRUSTED_PROXY_HEADER")
+            .map(|name| {
+                HeaderName::from_bytes(name.trim().as_bytes())
+                    .map_err(|_| invalid("TRUSTED_PROXY_HEADER", "not a header name"))
+            })
+            .transpose()?;
         Ok(Config {
             database_url,
             bind,
             token_ttl: chrono::TimeDelta::days(days),
             allowed_origins,
             login_limit: RateLimit::default(),
+            trusted_proxy_header,
         })
     }
 }
@@ -127,6 +146,7 @@ impl fmt::Debug for Config {
             .field("token_ttl", &self.token_ttl)
             .field("allowed_origins", &self.allowed_origins)
             .field("login_limit", &self.login_limit)
+            .field("trusted_proxy_header", &self.trusted_proxy_header)
             .finish()
     }
 }
@@ -154,10 +174,13 @@ mod tests {
         assert_eq!(
             c.login_limit,
             RateLimit {
-                attempts: 10,
+                per_pair: 10,
+                per_address: 30,
+                unknown_address: 30,
                 window: Duration::from_secs(300)
             }
         );
+        assert!(c.trusted_proxy_header.is_none());
     }
 
     #[test]
@@ -180,6 +203,9 @@ mod tests {
         assert!(config(&[("TOKEN_TTL_DAYS", "many")]).is_err());
         assert!(config(&[("BIND", "localhost")]).is_err());
         assert!(config(&[("ALLOWED_ORIGINS", "*")]).is_err());
+        let c = config(&[("TRUSTED_PROXY_HEADER", "X-Real-IP")]).unwrap();
+        assert_eq!(c.trusted_proxy_header.unwrap(), "x-real-ip");
+        assert!(config(&[("TRUSTED_PROXY_HEADER", "bad header")]).is_err());
     }
 
     #[test]

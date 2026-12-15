@@ -47,3 +47,7 @@ opt-level = 3
 opt-level = 3
 [profile.dev.package.digest]
 opt-level = 3
+# The PBKDF2 loop is generic, so it is compiled in this crate: optimise it too (the tests log in
+# often, each login doing Django's full count of rounds).
+[profile.dev.package.family-todo-api]
+opt-level = 3

@@ -45,17 +45,26 @@ pub async fn login(
     ClientAddr(addr): ClientAddr,
     ApiJson(request): ApiJson<LoginRequest>,
 ) -> Result<impl IntoResponse, ApiError> {
-    if let Err(wait) = state
-        .limiter
-        .attempt(&request.username, addr, Instant::now())
-    {
+    let now = Instant::now();
+    if let Err(wait) = state.limiter.check(&request.username, addr, now) {
         tracing::warn!(client = ?addr, "login attempts limited");
         return Err(ApiError::RateLimited {
             retry_after_secs: limiter::retry_after_secs(wait),
         });
     }
     let LoginRequest { username, password } = request;
-    let user = auth::authenticate(&state, &username, password).await?;
+    let user = match auth::authenticate(&state, &username, password).await {
+        Ok(user) => {
+            state.limiter.succeeded(&username, addr);
+            user
+        }
+        Err(error) => {
+            if matches!(error, ApiError::InvalidCredentials) {
+                state.limiter.failed(&username, addr, now);
+            }
+            return Err(error);
+        }
+    };
     let (token, expires) = auth::issue_token(&state, &user).await?;
     Ok((
         [(header::CACHE_CONTROL, "no-store")],

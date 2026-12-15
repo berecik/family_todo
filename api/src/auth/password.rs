@@ -9,9 +9,12 @@ use sha2::Sha256;
 use subtle::ConstantTimeEq;
 
 const ALGORITHM: &str = "pbkdf2_sha256";
-/// What Django's `PBKDF2PasswordHasher.iterations` is in the Django release the project runs
-/// (6.1). The dummy verification uses it; a test compares it with Django's value.
-pub const DJANGO_ITERATIONS: u32 = 1_500_000;
+/// Django's default PBKDF2 count (`PBKDF2PasswordHasher.iterations`) in the Django version the
+/// backend installs (6.1). Every login attempt does at least this much PBKDF2 work (see
+/// [`verify_with_equal_work`]). It must follow Django: the API tests compare it with the count of a
+/// hash Django makes, so a Django upgrade that raises it fails a test instead of silently letting
+/// response times tell existing users from missing ones.
+pub const CURRENT_DJANGO_ITERATIONS: u32 = 1_500_000;
 /// Stored values asking for more are refused, so a hash cannot be turned into a denial of
 /// service. Django raises its count by about a fifth per release; this leaves room for years.
 pub const MAX_ITERATIONS: u32 = 20_000_000;
@@ -103,16 +106,55 @@ pub fn encode(password: &str, salt: &str, iterations: u32) -> String {
     format!("{ALGORITHM}${iterations}${salt}${}", STANDARD.encode(hash))
 }
 
-/// The work of one verification at Django's current count, against a fixed value no password
-/// matches in practice: for a login whose user does not exist, is inactive, or has a hash that
-/// cannot be verified, so that it takes as long as a wrong password.
-pub fn dummy_verify(password: &str) {
-    let dummy = DjangoHash {
-        iterations: DJANGO_ITERATIONS,
-        salt: "familytodo0dummy0salt0",
-        hash: [0; HASH_BYTES],
-    };
-    std::hint::black_box(dummy.verify(password));
+/// PBKDF2 work whose result is thrown away: `iterations` rounds of `password` against a fixed
+/// salt.
+fn dummy_work(password: &str, iterations: u32) {
+    if iterations > 0 {
+        std::hint::black_box(derive(password, "familytodo0dummy0salt0", iterations));
+    }
+}
+
+/// The PBKDF2 rounds a login attempt ran: on the stored hash, and thrown away.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Work {
+    pub real: u32,
+    pub dummy: u32,
+}
+
+/// Verifies `password` against `stored` (None: no user, an inactive user, or a value that cannot
+/// be verified) doing the same PBKDF2 work for every attempt, `max(stored count,
+/// CURRENT_DJANGO_ITERATIONS)` rounds, so the time of the answer does not tell which case it was:
+///
+/// - nothing to verify: a dummy run at the current count;
+/// - a hash with fewer rounds (an older Django, or tests): it, then a dummy run for the rest;
+/// - a hash with more rounds (up to [`MAX_ITERATIONS`]; beyond that it does not parse): it alone.
+///
+/// Slow on purpose: call it on a blocking thread.
+pub fn verify_with_equal_work(password: &str, stored: Option<&DjangoHash<'_>>) -> (bool, Work) {
+    match stored {
+        None => {
+            dummy_work(password, CURRENT_DJANGO_ITERATIONS);
+            (
+                false,
+                Work {
+                    real: 0,
+                    dummy: CURRENT_DJANGO_ITERATIONS,
+                },
+            )
+        }
+        Some(hash) => {
+            let ok = hash.verify(password);
+            let rest = CURRENT_DJANGO_ITERATIONS.saturating_sub(hash.iterations);
+            dummy_work(password, rest);
+            (
+                ok,
+                Work {
+                    real: hash.iterations,
+                    dummy: rest,
+                },
+            )
+        }
+    }
 }
 
 #[cfg(test)]
@@ -196,6 +238,40 @@ mod tests {
         for (value, expected) in cases {
             assert_eq!(DjangoHash::parse(value).err(), Some(expected), "{value}");
         }
+    }
+
+    #[test]
+    fn every_attempt_does_the_same_work() {
+        let low = DjangoHash::parse(DJANGO_1000).unwrap();
+        let (ok, work) = verify_with_equal_work("correct horse", Some(&low));
+        assert!(ok);
+        assert_eq!(
+            work,
+            Work {
+                real: 1000,
+                dummy: CURRENT_DJANGO_ITERATIONS - 1000
+            }
+        );
+        let (ok, work) = verify_with_equal_work("correct horse", None);
+        assert!(!ok);
+        assert_eq!(
+            work,
+            Work {
+                real: 0,
+                dummy: CURRENT_DJANGO_ITERATIONS
+            }
+        );
+        // more rounds than Django's current count: those, nothing added
+        let high = encode("pw", "salt", CURRENT_DJANGO_ITERATIONS + 1);
+        let (ok, work) = verify_with_equal_work("pw", Some(&DjangoHash::parse(&high).unwrap()));
+        assert!(ok);
+        assert_eq!(
+            work,
+            Work {
+                real: CURRENT_DJANGO_ITERATIONS + 1,
+                dummy: 0
+            }
+        );
     }
 
     #[test]
