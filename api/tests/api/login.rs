@@ -50,7 +50,10 @@ async fn login_gives_a_token_stored_only_as_its_hash_and_bound_to_the_password()
     let django = &made.values[0];
     assert_eq!(django["tokens"][0]["fingerprint"], django["fingerprint"]);
     assert_eq!(django["tokens"][0]["valid"], true);
-    assert!(row.password_fingerprint.is_some(), "the store read the secret");
+    assert!(
+        row.password_fingerprint.is_some(),
+        "the store read the secret"
+    );
     assert_eq!(
         row.password_fingerprint.as_deref(),
         django["fingerprint"].as_str()
