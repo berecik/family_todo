@@ -355,7 +355,7 @@ async fn a_sync_answered_after_logout_puts_nothing_in_the_store() {
         assert!(held(&provider).is_empty());
         hold.release.notify_one();
     });
-    assert_eq!(synced.unwrap_err().kind, ErrorKind::Unauthorized);
+    assert_eq!(synced.unwrap_err().kind, ErrorKind::Superseded);
     assert!(held(&provider).is_empty(), "{:?}", held(&provider));
 }
 
@@ -369,7 +369,7 @@ async fn a_sync_of_the_previous_user_answered_after_the_next_login_is_dropped() 
         hold.release.notify_one();
     });
     // no row and no user of the first session comes back
-    assert_eq!(synced.unwrap_err().kind, ErrorKind::Unauthorized);
+    assert_eq!(synced.unwrap_err().kind, ErrorKind::Superseded);
     assert_eq!(held(&provider), OTHERS);
     // and the new session goes on
     let families = provider.data(app::families(&provider.store)).await.unwrap();
@@ -389,7 +389,7 @@ async fn a_write_answered_after_the_next_login_returns_nothing_and_stores_nothin
             hold.release.notify_one();
         }
     );
-    assert_eq!(made.unwrap_err().kind, ErrorKind::Unauthorized);
+    assert_eq!(made.unwrap_err().kind, ErrorKind::Superseded);
     assert_eq!(held(&provider), OTHERS);
 
     // the re-read after the write is late
@@ -403,7 +403,7 @@ async fn a_write_answered_after_the_next_login_returns_nothing_and_stores_nothin
             hold.release.notify_one();
         }
     );
-    assert_eq!(done.unwrap_err().kind, ErrorKind::Unauthorized);
+    assert_eq!(done.unwrap_err().kind, ErrorKind::Superseded);
     assert_eq!(held(&provider), OTHERS);
 
     // a delete, whose memory follows only after the answer
@@ -417,7 +417,7 @@ async fn a_write_answered_after_the_next_login_returns_nothing_and_stores_nothin
             hold.release.notify_one();
         }
     );
-    assert_eq!(deleted.unwrap_err().kind, ErrorKind::Unauthorized);
+    assert_eq!(deleted.unwrap_err().kind, ErrorKind::Superseded);
     assert_eq!(held(&provider), OTHERS);
 }
 
@@ -432,7 +432,7 @@ async fn a_refusal_of_the_previous_sessions_token_does_not_end_the_next_session(
         provider.login("other_mom", PASSWORD).await.unwrap();
         hold.release.notify_one();
     });
-    assert_eq!(synced.unwrap_err().kind, ErrorKind::Unauthorized);
+    assert_eq!(synced.unwrap_err().kind, ErrorKind::Superseded);
     // the 401 was the old session's: the new one still reads and writes
     assert_eq!(held(&provider), OTHERS);
     provider
@@ -451,7 +451,7 @@ async fn a_login_answered_after_another_login_does_not_take_the_session_over() {
         provider.login("other_mom", PASSWORD).await.unwrap();
         hold.release.notify_one();
     });
-    assert_eq!(first.unwrap_err().kind, ErrorKind::Unauthorized);
+    assert_eq!(first.unwrap_err().kind, ErrorKind::Superseded);
     assert_eq!(held(&provider), OTHERS);
     let families = provider.data(app::families(&provider.store)).await.unwrap();
     assert_eq!(families[0].name, "Other family");
@@ -463,4 +463,15 @@ async fn a_login_answered_after_another_login_does_not_take_the_session_over() {
         .map(|(_, user)| *user)
         .collect();
     assert_eq!(left, [2]);
+}
+
+#[tokio::test]
+async fn only_a_refusal_of_the_current_sessions_token_is_unauthorized() {
+    let (provider, service) = logged_in().await;
+    service.state().tokens.clear();
+    let error = provider.refresh().await.unwrap_err();
+    assert_eq!(error.kind, ErrorKind::Unauthorized);
+    // not logged in at all is unauthorized too: there is no session to be superseded
+    let error = provider.refresh().await.unwrap_err();
+    assert_eq!(error.kind, ErrorKind::Unauthorized);
 }

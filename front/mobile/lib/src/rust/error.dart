@@ -29,6 +29,11 @@ enum ErrorKind {
 
   /// A fault of the app or the service; `detail` is for a bug report.
   internal,
+
+  /// The answer belongs to a session that is over (the user logged out, or another logged in,
+  /// while the service answered) and was dropped. It says nothing about the session there is
+  /// now: **ignore it** (no notice, no logout, the kept token stays).
+  superseded,
 }
 
 /// An error of the provider. `message` is written for the person using the app.

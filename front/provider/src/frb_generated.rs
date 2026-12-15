@@ -780,6 +780,7 @@ impl SseDecode for crate::error::ErrorKind {
             4 => crate::error::ErrorKind::NotFound,
             5 => crate::error::ErrorKind::Refused,
             6 => crate::error::ErrorKind::Internal,
+            7 => crate::error::ErrorKind::Superseded,
             _ => unreachable!("Invalid variant for ErrorKind: {}", inner),
         };
     }
@@ -1079,6 +1080,7 @@ impl flutter_rust_bridge::IntoDart for crate::error::ErrorKind {
             Self::NotFound => 4.into_dart(),
             Self::Refused => 5.into_dart(),
             Self::Internal => 6.into_dart(),
+            Self::Superseded => 7.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -1250,6 +1252,7 @@ impl SseEncode for crate::error::ErrorKind {
                 crate::error::ErrorKind::NotFound => 4,
                 crate::error::ErrorKind::Refused => 5,
                 crate::error::ErrorKind::Internal => 6,
+                crate::error::ErrorKind::Superseded => 7,
                 _ => {
                     unimplemented!("");
                 }

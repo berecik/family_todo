@@ -43,7 +43,9 @@ impl<T: Transport> Inner<T> {
 
     /// Runs one of the app's functions for a logged-in user. What it answers belongs to the
     /// session it began in: when that session is over by the end (a logout, another login),
-    /// nothing of it is returned.
+    /// nothing of it is returned and the outcome is `Superseded`, which the fronts ignore.
+    /// `Unauthorized` is only for the session there is now: no token, or the service refused
+    /// this session's token.
     pub async fn data<V>(
         &self,
         work: impl Future<Output = Result<V, StoreError>>,
@@ -55,7 +57,7 @@ impl<T: Transport> Inner<T> {
         let done = work.await;
         if self.api.generation() != generation {
             return Err(ProviderError::new(
-                ErrorKind::Unauthorized,
+                ErrorKind::Superseded,
                 "the session ended while the service answered",
             ));
         }
@@ -71,7 +73,7 @@ impl<T: Transport> Inner<T> {
         let Some(generation) = self.store.start_if(asked, Some(token.clone())) else {
             let _ = session::logout(&self.api, token).await;
             return Err(ProviderError::new(
-                ErrorKind::Unauthorized,
+                ErrorKind::Superseded,
                 "another session began during the login",
             ));
         };
