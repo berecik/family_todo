@@ -132,3 +132,121 @@ rust_minimum:
   script:
     - (cd api && cargo check --locked --all-targets)
     - (cd models_rs && cargo check --locked --all-targets --features seaorm)
+    - (cd front/provider && cargo check --locked --all-targets)
+
+# --- The front layer (front/) ---
+
+# The provider: its tests on the host, and the build the web app uses (wasm32).
+front_provider:
+  stage: test
+  image: rust:1.96-trixie
+  variables:
+    CARGO_HOME: $CI_PROJECT_DIR/.cache/cargo
+    CARGO_INCREMENTAL: "0"
+    CACHE_POLICY: pull
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      variables:
+        CACHE_POLICY: pull-push
+    - when: on_success
+  cache:
+    key:
+      files: [front/provider/Cargo.lock]
+      prefix: front-provider
+    paths: [front/provider/target, .cache/cargo]
+    policy: $CACHE_POLICY
+  script:
+    - rustup component add rustfmt clippy
+    - rustup target add wasm32-unknown-unknown
+    - cd front/provider
+    - cargo fmt --check
+    - cargo clippy --locked --all-targets -- -D warnings
+    - cargo test --locked
+    - cargo clippy --locked --target wasm32-unknown-unknown -- -D warnings
+
+# Node and wasm-pack on the Rust image (the web app is built from the provider).
+.front_web_tools: &front_web_tools
+  - curl -fsSL https://deb.nodesource.com/setup_22.x | bash -
+  - apt-get install -y --no-install-recommends nodejs
+  - rustup target add wasm32-unknown-unknown
+  - curl -sSf https://rustwasm.github.io/wasm-pack/installer/init.sh | sh
+
+# The web app: the provider as WebAssembly with its generated types, then types, unit tests, build.
+front_web:
+  stage: test
+  image: rust:1.96-trixie
+  variables:
+    CARGO_HOME: $CI_PROJECT_DIR/.cache/cargo
+    CARGO_INCREMENTAL: "0"
+    npm_config_cache: $CI_PROJECT_DIR/.cache/npm
+    CACHE_POLICY: pull
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      variables:
+        CACHE_POLICY: pull-push
+    - when: on_success
+  cache:
+    key:
+      files: [front/provider/Cargo.lock, front/web/package-lock.json]
+      prefix: front-web
+    paths: [front/provider/target, .cache/cargo, .cache/npm]
+    policy: $CACHE_POLICY
+  script:
+    - *front_web_tools
+    - cd front/web
+    - npm ci
+    - npm run wasm
+    - npm run typecheck
+    - npm test
+    - npx vite build
+
+# The provider and the web app (a headless Chromium) against the real stack: PostgreSQL, Django's
+# migrations and seed, the Rust service (front/scripts/with-stack.sh starts them).
+front_web_e2e:
+  extends: .rust_and_django
+  variables:
+    TEST_POSTGRES_HOST: db
+    TEST_POSTGRES_PORT: "5432"
+    TEST_POSTGRES_USER: postgres
+    TEST_POSTGRES_PASSWORD: postgres
+    npm_config_cache: $CI_PROJECT_DIR/.cache/npm
+  cache:
+    key:
+      files: [api/Cargo.lock, front/provider/Cargo.lock, front/web/package-lock.json]
+      prefix: front-e2e
+    paths: [api/target, front/provider/target, .cache/cargo, .cache/uv, .cache/python, .cache/npm]
+    policy: $CACHE_POLICY
+  script:
+    - *front_web_tools
+    - front/scripts/with-stack.sh sh -c 'cd front/provider && cargo test --locked --test stack -- --include-ignored'
+    - cd front/web
+    - npm ci
+    - npm run e2e:install -- --with-deps
+    - npm run wasm
+    - npx vite build
+    - ../scripts/with-stack.sh npm run e2e
+  artifacts:
+    when: on_failure
+    paths: [front/web/test-results]
+    expire_in: 1 week
+
+# The Flutter app: analysis and widget tests (they run on the Dart VM, against a stand-in that
+# implements the generated provider interface). NOT covered here, because the runner is a Linux
+# container without a macOS host or an emulator: the iOS and Android builds of the app with the
+# Rust provider, the integration test on a device (`make front-mobile-e2e`), and that the
+# committed bindings are what the codegen writes (`make front-mobile-bindings`).
+front_mobile:
+  stage: test
+  image: ghcr.io/cirruslabs/flutter:3.50.1
+  variables:
+    PUB_CACHE: $CI_PROJECT_DIR/.cache/pub
+  cache:
+    key:
+      files: [front/mobile/pubspec.lock]
+      prefix: front-mobile
+    paths: [.cache/pub]
+  script:
+    - cd front/mobile
+    - flutter pub get --enforce-lockfile
+    - flutter analyze
+    - flutter test

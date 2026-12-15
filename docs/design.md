@@ -16,8 +16,9 @@ by itself: a family shares todo lists.
 ## The layers
 
 ```
-front   app/        Flutter: login, the family's lists, todos            (after bridge phases 6-7)
-           |  the bridge's remote store (WebSocket), Rust inside Flutter
+front   front/      one Rust provider for a React web app (WebAssembly) and a Flutter app:
+                    login, the family's lists, todos           (README, "The front layer")
+           |  until bridge 0.5: the first API below; then the bridge's remote store (WebSocket)
 API     api/        Rust (axum): authentication, the todo API, policy
            |  generated models (models_rs/), SeaOrmStore
 data    backend/    Django: users, families, lists, todos, tokens; migrations; admin
@@ -117,7 +118,7 @@ against another store.
 | 2 | `models_rs/` generated; `api/`: authentication and the todo API on `SeaOrmStore`, tests against a throw-away PostgreSQL; `make` targets; CI | bridge 0.3 released |
 | 3 | The models become `SharedModel`s; logic that the API duplicates moves into shared members | bridge 0.4 |
 | 4 | The API serves the bridge's remote store with the policy above | bridge remote store |
-| 5 | `app/`: the Flutter app (login, lists, todos) on the bridge's Flutter data provider; offline later | bridge Flutter provider |
+| 5 | `front/`: one Rust provider crate, the React web app (WebAssembly) and the Flutter app (login, lists, todos). Its foundation is built on the first API, behind one file (`front/provider/src/source.rs`) that the remote store of step 4 replaces; offline later | bridge 0.4; remote store for the swap |
 
 ## Not in it
 
