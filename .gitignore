@@ -1,0 +1,10 @@
+.venv/
+target/
+__pycache__/
+*.pyc
+.env
+.env.*
+!.env.example
+*.sqlite3
+.pytest_cache/
+.superpowers/
