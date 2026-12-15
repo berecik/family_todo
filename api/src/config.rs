@@ -6,6 +6,8 @@ use std::time::Duration;
 
 use axum::http::{HeaderName, HeaderValue};
 
+use crate::auth::identity::Providers;
+
 /// The throw-away database of the repository's `docker-compose.yml`.
 pub const DEFAULT_DATABASE_URL: &str = "postgres://postgres:postgres@127.0.0.1:5455/family_todo";
 pub const DEFAULT_BIND: &str = "127.0.0.1:8088";
@@ -58,6 +60,9 @@ pub struct Config {
     /// such as `X-Real-IP`). None (the default): the connection's peer address, and no
     /// forwarded header is ever read.
     pub trusted_proxy_header: Option<HeaderName>,
+    /// Sign-in with Google, Apple and Facebook: the client ids (and Facebook's app secret, which
+    /// its `Debug` hides). A provider without its variables is not configured, and refused.
+    pub providers: Providers,
 }
 
 /// Failed logins allowed per `window`, for each key of the limiter.
@@ -105,7 +110,7 @@ fn invalid(name: &'static str, problem: impl Into<String>) -> ConfigError {
 
 impl Config {
     /// `DATABASE_URL`, `BIND`, `TOKEN_TTL_DAYS`, `ALLOWED_ORIGINS` (comma separated),
-    /// `TRUSTED_PROXY_HEADER`.
+    /// `TRUSTED_PROXY_HEADER`, and the providers' ids ([`Providers::from_lookup`]).
     pub fn from_env() -> Result<Config, ConfigError> {
         Config::from_lookup(|name| std::env::var(name).ok())
     }
@@ -169,6 +174,7 @@ impl Config {
             allowed_origins,
             login_limit: RateLimit::default(),
             trusted_proxy_header,
+            providers: Providers::from_lookup(get)?,
         })
     }
 }
@@ -182,6 +188,7 @@ impl fmt::Debug for Config {
             .field("allowed_origins", &self.allowed_origins)
             .field("login_limit", &self.login_limit)
             .field("trusted_proxy_header", &self.trusted_proxy_header)
+            .field("providers", &self.providers)
             .finish()
     }
 }
@@ -210,6 +217,7 @@ mod tests {
         assert_eq!(c.login_limit.per_pair, 10);
         assert_eq!(c.login_limit.window, Duration::from_secs(300));
         assert!(c.trusted_proxy_header.is_none());
+        assert_eq!(c.providers, Providers::default());
     }
 
     #[test]
@@ -238,8 +246,18 @@ mod tests {
     }
 
     #[test]
-    fn debug_hides_the_database_url() {
-        let c = config(&[("DATABASE_URL", "postgres://u:hunter2@db/x")]).unwrap();
-        assert!(!format!("{c:?}").contains("hunter2"));
+    fn debug_hides_the_database_url_and_the_app_secret() {
+        let c = config(&[
+            ("DATABASE_URL", "postgres://u:hunter2@db/x"),
+            ("FACEBOOK_APP_ID", "123"),
+            ("FACEBOOK_APP_SECRET", "app-s3cret"),
+        ])
+        .unwrap();
+        let text = format!("{c:?}");
+        assert!(
+            !text.contains("hunter2") && !text.contains("app-s3cret"),
+            "{text}"
+        );
+        assert!(config(&[("FACEBOOK_APP_ID", "123")]).is_err());
     }
 }

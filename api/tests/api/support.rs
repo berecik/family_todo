@@ -9,6 +9,7 @@
 use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 
 use axum::Router;
@@ -307,6 +308,7 @@ impl World {
 pub struct TestApp {
     pub state: AppState,
     router: Router,
+    net: Arc<crate::idp::FakeNet>,
     pub world: World,
     // last: dropped after the pool of `state` is no longer used
     pub db: TestDb,
@@ -340,6 +342,22 @@ impl TestApp {
 
     /// With `permits` hashing permits (and the queue that goes with them) instead of one per CPU.
     pub async fn start_custom(limit: RateLimit, permits: Option<usize>) -> TestApp {
+        TestApp::start_configured(limit, permits, None).await
+    }
+
+    /// With the providers of `idp.rs` configured, on its fake network: no request leaves the
+    /// process. The second value is that network, to change what the providers answer.
+    pub async fn start_with_providers(limit: RateLimit) -> (TestApp, Arc<crate::idp::FakeNet>) {
+        let (_, net) = crate::idp::verifier();
+        let app = TestApp::start_configured(limit, None, Some(net.clone())).await;
+        (app, net)
+    }
+
+    async fn start_configured(
+        limit: RateLimit,
+        permits: Option<usize>,
+        providers: Option<Arc<crate::idp::FakeNet>>,
+    ) -> TestApp {
         let db = TestDb::migrated().await;
         let names = ["anna", "ben", "carl", "dora"];
         let passwords: HashMap<&'static str, String> =
@@ -348,7 +366,7 @@ impl TestApp {
             .iter()
             .map(|n| {
                 json!({"op": "user", "username": n, "password": passwords[n], "iterations": TEST_ITERATIONS,
-                       "first_name": n.to_uppercase()})
+                       "first_name": n.to_uppercase(), "email": format!("{n}@example.org")})
             })
             .collect();
         ops.extend([
@@ -370,7 +388,13 @@ impl TestApp {
         let store = family_todo_api::connect(&config.database_url)
             .await
             .unwrap();
-        let mut state = AppState::new(store, config);
+        // Without providers the network is still a fake: one that never answers, and that a
+        // test can ask whether anything was fetched.
+        let net = providers.clone().unwrap_or_default();
+        if providers.is_some() {
+            config.providers = crate::idp::providers();
+        }
+        let mut state = AppState::with_fetch(store, config, net.clone());
         if let Some(permits) = permits {
             state.hashing = std::sync::Arc::new(tokio::sync::Semaphore::new(permits));
             state.login_queue = std::sync::Arc::new(tokio::sync::Semaphore::new(
@@ -379,6 +403,7 @@ impl TestApp {
         }
         TestApp {
             router: app(state.clone()),
+            net,
             state,
             world: World { passwords, made },
             db,
@@ -491,6 +516,36 @@ impl TestApp {
     /// The router, for requests sent from tasks of their own.
     pub fn router(&self) -> Router {
         self.router.clone()
+    }
+
+    /// The same service with other providers configured (on the same fake network).
+    pub fn replace_providers(&mut self, providers: family_todo_api::auth::identity::Providers) {
+        self.state.verifier = Arc::new(family_todo_api::auth::identity::Verifier::new(
+            providers,
+            self.net.clone(),
+        ));
+        self.router = app(self.state.clone());
+    }
+
+    /// Signs in with a provider's ID token (and the nonce of `idp.rs`).
+    pub async fn sign_in_with(&self, provider: &str, id_token: &str) -> Response {
+        self.call(
+            Method::POST,
+            "/auth/provider",
+            None,
+            Some(json!({"provider": provider, "id_token": id_token, "nonce": crate::idp::NONCE})),
+        )
+        .await
+    }
+
+    /// A token of the service for the Google user `sub` (a new user at their first sign-in).
+    pub async fn google_token(&self, sub: &str) -> String {
+        let claims = crate::idp::google_claims(sub, chrono::Utc::now().timestamp());
+        let r = self
+            .sign_in_with("google", &crate::idp::keys().current.sign(&claims))
+            .await;
+        assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+        r.body["token"].as_str().unwrap().to_owned()
     }
 
     pub fn store(&self) -> &django_orm_bridge::SeaOrmStore {

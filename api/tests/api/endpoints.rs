@@ -44,6 +44,22 @@ fn routes(app: &TestApp) -> Vec<(Method, String, Option<Value>)> {
             Some(json!({"done": true})),
         ),
         (Method::DELETE, format!("/todos/{todo}"), None),
+        (Method::GET, format!("/families/{family}/invitations"), None),
+        (
+            Method::POST,
+            format!("/families/{family}/invitations"),
+            Some(json!({"email": "guest@example.org"})),
+        ),
+        (
+            Method::DELETE,
+            format!("/families/{family}/invitations/1"),
+            None,
+        ),
+        (
+            Method::POST,
+            "/invitations/accept".into(),
+            Some(json!({"token": "A".repeat(43)})),
+        ),
     ]
 }
 

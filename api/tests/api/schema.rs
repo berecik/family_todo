@@ -58,3 +58,30 @@ async fn refuses_a_database_django_never_migrated() {
         Err(StartupError::Schema(BridgeError::NoMigrationsTable))
     ));
 }
+
+/// What the Rust side repeats of Django by hand (bridge 0.4 does not carry it): the lifetime of
+/// an invitation, the roles, the organiser's role, the outbox's kind, the shape of a link token.
+#[tokio::test]
+async fn the_constants_repeated_by_hand_are_djangos() {
+    use family_todo_models::families::invitation::custom::LIFETIME_DAYS;
+
+    let db = TestDb::migrated().await;
+    let made = crate::support::django(&db.name, serde_json::json!([{"op": "contract"}])).await;
+    let django = &made.values[0];
+    assert_eq!(django["invitation_lifetime_days"], LIFETIME_DAYS as f64);
+    let mut roles = family_todo_api::policy::ROLES.to_vec();
+    roles.sort_unstable();
+    assert_eq!(django["roles"], serde_json::json!(roles));
+    assert_eq!(
+        django["organiser_role"],
+        family_todo_api::policy::ORGANISER_ROLE
+    );
+    assert_eq!(
+        django["email_kind"],
+        family_todo_api::routes::invitations::EMAIL_KIND
+    );
+    assert_eq!(
+        django["token_chars"],
+        family_todo_api::auth::token::TOKEN_CHARS
+    );
+}

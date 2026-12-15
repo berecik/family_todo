@@ -22,6 +22,18 @@ pub enum ApiError {
     /// hash. Always the same answer.
     #[error("invalid username or password")]
     InvalidCredentials,
+    /// A refused sign-in with a provider's token, whatever the reason. Always the same answer.
+    #[error("the sign-in was refused")]
+    ProviderRefused,
+    /// Sign-in with a provider that has no configuration here.
+    #[error("sign-in with this provider is not configured")]
+    ProviderNotConfigured,
+    /// An invitation that cannot be used: unknown, used, revoked or expired. Always the same answer.
+    #[error("this invitation cannot be used")]
+    InvitationRefused,
+    /// A member of the family, but not one who may do this (only an organiser invites).
+    #[error("only an organiser of the family may do this")]
+    Forbidden,
     #[error("too many login attempts")]
     RateLimited { retry_after_secs: u64 },
     /// Too many logins are waiting for the password hashing: try again shortly.
@@ -60,6 +72,12 @@ impl ApiError {
         match self {
             ApiError::Unauthorized => (StatusCode::UNAUTHORIZED, "unauthorized"),
             ApiError::InvalidCredentials => (StatusCode::UNAUTHORIZED, "invalid_credentials"),
+            ApiError::ProviderRefused => (StatusCode::UNAUTHORIZED, "provider_refused"),
+            ApiError::ProviderNotConfigured => {
+                (StatusCode::UNPROCESSABLE_ENTITY, "provider_not_configured")
+            }
+            ApiError::InvitationRefused => (StatusCode::UNPROCESSABLE_ENTITY, "invitation_refused"),
+            ApiError::Forbidden => (StatusCode::FORBIDDEN, "forbidden"),
             ApiError::RateLimited { .. } => (StatusCode::TOO_MANY_REQUESTS, "rate_limited"),
             ApiError::Busy { .. } => (StatusCode::SERVICE_UNAVAILABLE, "busy"),
             ApiError::Timeout => (StatusCode::SERVICE_UNAVAILABLE, "timeout"),

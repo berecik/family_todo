@@ -5,10 +5,14 @@
 //!   against `auth_user.password`; every attempt does the same PBKDF2 work (at least Django's
 //!   current count), so a wrong name and a wrong password take the same time.
 //! - `issue_token`: a random token, stored as its SHA-256 with the fingerprint of the password.
+//! - [`identity`]: a provider's token (Google, Apple, Facebook) verified; [`social`]: the user
+//!   of that identity, found in allauth's tables or created with it.
 //! - [`AuthUser`]: the extractor every other route uses, checking the bearer token.
 
+pub mod identity;
 pub mod limiter;
 pub mod password;
+pub mod social;
 pub mod token;
 
 use std::sync::Arc;

@@ -5,9 +5,11 @@
 //! what exists elsewhere. A user id that a client sends (`assigned_to_id`) must belong to a member
 //! of the same family, else 422.
 //!
-//! In this version a child has the same rights as a parent: any member may add, change, complete
-//! and delete the lists and todos of the family. The role is stored by Django and returned by
-//! `/me`, ready for a later version that tells them apart; this module is where it would.
+//! For lists and todos a child has the same rights as a parent: any member may add, change,
+//! complete and delete them. Invitations are the organisers' alone: an organiser of a family is a
+//! member whose role is `parent` ([`organised_family`]); another member is answered 403, and
+//! somebody outside the family 404 as for everything else. The role is stored by Django and
+//! returned by `/me`.
 //!
 //! The functions are generic over the store, so the same rules run on any store of the bridge.
 
@@ -73,7 +75,40 @@ pub async fn todo<S: Store>(
         .ok_or(ApiError::NotFound)
 }
 
-async fn is_member<S: Store>(store: &S, family_id: i64, user_id: i32) -> Result<bool, ApiError> {
+/// The role an organiser of a family has (`Membership.Role.PARENT` in Django).
+pub const ORGANISER_ROLE: &str = "parent";
+/// The roles of `Membership.Role`; `api/tests/api/schema.rs` compares them with Django's.
+pub const ROLES: [&str; 2] = ["parent", "child"];
+
+/// The family `family_id`, if `user` is an organiser of it. Not a member: `NotFound`, as for a
+/// family that does not exist. A member who is not an organiser: `Forbidden`.
+pub async fn organised_family<S: Store>(
+    store: &S,
+    user: &user::Model,
+    family_id: i64,
+) -> Result<family::Model, ApiError> {
+    let role = membership::Model::objects(store)
+        .filter(
+            membership::fields::FAMILY_ID.exact(family_id)
+                & membership::fields::USER_ID.exact(user.id),
+        )
+        .values_list(membership::fields::ROLE)
+        .await?;
+    match role.first().map(String::as_str) {
+        None => Err(ApiError::NotFound),
+        Some(ORGANISER_ROLE) => Ok(family::Model::objects(store)
+            .get(family::fields::ID.exact(family_id))
+            .await?),
+        Some(_) => Err(ApiError::Forbidden),
+    }
+}
+
+/// Whether `user_id` is a member of `family_id`.
+pub async fn is_member<S: Store>(
+    store: &S,
+    family_id: i64,
+    user_id: i32,
+) -> Result<bool, ApiError> {
     Ok(membership::Model::objects(store)
         .filter(
             membership::fields::FAMILY_ID.exact(family_id)

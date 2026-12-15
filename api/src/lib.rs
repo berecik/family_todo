@@ -20,7 +20,7 @@ use axum::extract::{DefaultBodyLimit, Request};
 use axum::http::{HeaderValue, Method, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, patch, post};
+use axum::routing::{delete, get, patch, post};
 use django_orm_bridge::SeaOrmStore;
 use tokio::sync::Semaphore;
 use tower_http::cors::CorsLayer;
@@ -44,6 +44,13 @@ pub struct AppState {
     pub store: Arc<SeaOrmStore>,
     pub config: Arc<Config>,
     pub limiter: Arc<auth::limiter::LoginLimiter>,
+    /// Refused sign-ins with a provider's token, per client address (and per provider and
+    /// address): the login limiter's rules, on a map of its own.
+    pub provider_limiter: Arc<auth::limiter::LoginLimiter>,
+    /// Refused invitation tokens, per client address and per user and address.
+    pub accept_limiter: Arc<auth::limiter::LoginLimiter>,
+    /// The providers' tokens are verified here; its network is the only one the service has.
+    pub verifier: Arc<auth::identity::Verifier>,
     pub counters: Arc<auth::AuthCounters>,
     /// One permit per CPU: a PBKDF2 run holds one until it finishes, also when its request was
     /// dropped, so at most this many run at once.
@@ -53,16 +60,58 @@ pub struct AppState {
 }
 
 impl AppState {
+    /// With the service's own network for the providers' keys: HTTPS.
     pub fn new(store: SeaOrmStore, config: Config) -> AppState {
+        let fetch: Arc<dyn auth::identity::Fetch> = match auth::identity::HttpsFetch::new() {
+            Ok(fetch) => Arc::new(fetch),
+            Err(_) => {
+                tracing::error!("no HTTPS client: sign-in with a provider will answer 503");
+                Arc::new(NoNetwork)
+            }
+        };
+        AppState::with_fetch(store, config, fetch)
+    }
+
+    /// With `fetch` as the network of the providers' verifier (the tests give a fake).
+    pub fn with_fetch(
+        store: SeaOrmStore,
+        config: Config,
+        fetch: Arc<dyn auth::identity::Fetch>,
+    ) -> AppState {
         let cpus = std::thread::available_parallelism().map_or(2, |n| n.get());
         AppState {
             store: Arc::new(store),
             limiter: Arc::new(auth::limiter::LoginLimiter::new(config.login_limit)),
+            provider_limiter: Arc::new(auth::limiter::LoginLimiter::new(config.login_limit)),
+            accept_limiter: Arc::new(auth::limiter::LoginLimiter::new(config.login_limit)),
+            verifier: Arc::new(auth::identity::Verifier::new(
+                config.providers.clone(),
+                fetch,
+            )),
             config: Arc::new(config),
             counters: Arc::default(),
             hashing: Arc::new(Semaphore::new(cpus)),
             login_queue: Arc::new(Semaphore::new(cpus * MAX_QUEUED_LOGINS_PER_PERMIT)),
         }
+    }
+}
+
+/// The network of a service whose HTTPS client could not be made: nothing answers.
+struct NoNetwork;
+
+impl auth::identity::Fetch for NoNetwork {
+    fn get<'a>(
+        &'a self,
+        _url: &'a str,
+    ) -> std::pin::Pin<
+        Box<
+            dyn std::future::Future<
+                    Output = Result<auth::identity::Fetched, auth::identity::FetchFailed>,
+                > + Send
+                + 'a,
+        >,
+    > {
+        Box::pin(async { Err(auth::identity::FetchFailed) })
     }
 }
 
@@ -72,6 +121,17 @@ pub fn app(state: AppState) -> Router {
     let router = Router::new()
         .route("/auth/login", post(routes::auth::login))
         .route("/auth/logout", post(routes::auth::logout))
+        .route("/auth/config", get(routes::auth::config))
+        .route("/auth/provider", post(routes::auth::provider))
+        .route(
+            "/families/{id}/invitations",
+            get(routes::invitations::index).post(routes::invitations::create),
+        )
+        .route(
+            "/families/{id}/invitations/{invitation_id}",
+            delete(routes::invitations::revoke),
+        )
+        .route("/invitations/accept", post(routes::invitations::accept))
         .route("/me", get(routes::me::me))
         .route(
             "/families/{id}/lists",

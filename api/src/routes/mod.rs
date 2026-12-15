@@ -3,6 +3,7 @@
 //! it, and the title and date rules.
 
 pub mod auth;
+pub mod invitations;
 pub mod lists;
 pub mod me;
 pub mod todos;
