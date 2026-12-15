@@ -92,14 +92,11 @@ impl From<&user::Model> for UserOut {
     }
 }
 
-/// A name fit to show to somebody who does not know the person (the question "Join the family?
-/// Invited by ..."): the full name, else the user name unless the service made it up for a
-/// provider's user; at most 60 characters; only letters, digits, spaces and `.'’-_`; nothing
-/// shaped like a host or an address. Names come from the providers' accounts, which anybody
-/// names as they like. `None`: say "somebody" instead.
-///
-/// The same rule as Django's `accounts.outbox.display_name` (the email's);
-/// `api/tests/api/invitations.rs` compares the two on the same names.
+/// A user's name for the question "Join the family? ... invited you", which the app shows as
+/// plain text: the full name, else the user name unless the service made it up for a provider's
+/// user. One line, without control characters, at most 60 characters. `None`: say "someone".
+/// It is whatever the person typed at their provider, and is shown as such: inside the app,
+/// next to the family's name, to somebody who is about to decide. It is never mailed.
 pub fn display_name(first_name: &str, last_name: &str, username: &str) -> Option<String> {
     const MAX_NAME_CHARS: usize = 60;
     let one_line = |text: &str| {
@@ -109,24 +106,13 @@ pub fn display_name(first_name: &str, last_name: &str, username: &str) -> Option
             .collect();
         kept.split_whitespace().collect::<Vec<_>>().join(" ")
     };
-    let cut = |text: &str| text.chars().take(MAX_NAME_CHARS).collect::<String>();
-    let mut name = cut(&one_line(&format!("{first_name} {last_name}")))
-        .trim()
-        .to_owned();
+    let cut = |text: String| text.chars().take(MAX_NAME_CHARS).collect::<String>();
+    let mut name = cut(one_line(&format!("{first_name} {last_name}")));
     if name.is_empty() && !made_for_a_provider(username) {
-        name = cut(username);
+        name = cut(one_line(username));
     }
-    let word = |c: char| c.is_alphanumeric() || c == '_';
-    let only_a_name = name.chars().all(|c| word(c) || " .'’-".contains(c));
-    let lower = name.to_lowercase();
-    let chars: Vec<char> = name.chars().collect();
-    let like_a_host = lower.contains("www.")
-        || lower.contains("http")
-        || lower.contains("hxxp")
-        || chars
-            .windows(4)
-            .any(|w| word(w[0]) && w[1] == '.' && word(w[2]) && word(w[3]));
-    (!name.is_empty() && only_a_name && !like_a_host).then_some(name)
+    let name = name.trim().to_owned();
+    (!name.is_empty()).then_some(name)
 }
 
 /// `<provider>_<16 hex>`: the user name `auth/social.rs` gives a provider's user.

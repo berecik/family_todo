@@ -126,7 +126,8 @@ async fn an_organiser_invites_and_the_email_with_the_link_is_queued_with_it() {
         body.contains(&format!("https://todo.example.org/i/{link_token}")),
         "{body}"
     );
-    assert!(body.contains("Smiths") && body.contains("ANNA"));
+    // fixed wording: no name anybody chose, neither the family's nor the inviter's
+    assert!(!body.contains("Smiths") && !body.contains("ANNA"));
     // and forgets the token: the database holds only its hash now
     assert_eq!(value(&app, json!({"op": "outbox"})).await[0]["token"], "");
 
@@ -759,12 +760,13 @@ async fn previews_of_dead_links_get_the_one_refusal_and_are_limited_with_the_acc
 }
 
 #[tokio::test]
-async fn the_inviters_name_is_shown_only_when_it_can_be_nothing_but_a_name() {
+async fn a_hostile_name_is_never_mailed_and_the_app_shows_it_as_plain_text() {
     let (app, _) = TestApp::start_with_providers(RateLimit::default()).await;
+    let hostile = "Your bank: your account is locked, verify at https://evil.example/login -";
     let claims = crate::idp::with(
         crate::idp::google_claims("phisher", chrono::Utc::now().timestamp()),
         "given_name",
-        json!("Your bank: your account is locked, verify at https://evil.example/login -"),
+        json!(format!("{hostile}\u{7}\u{1b}")),
     );
     let r = app
         .sign_in_with("google", &crate::idp::keys().current.sign(&claims))
@@ -774,9 +776,11 @@ async fn the_inviters_name_is_shown_only_when_it_can_be_nothing_but_a_name() {
         .as_str()
         .unwrap()
         .to_owned();
-    app.django(json!([{"op": "family", "name": "Fam", "members": [[username, "parent"]]}]))
-        .await;
-    let family = value(&app, json!({"op": "family_id", "name": "Fam"}))
+    app.django(
+        json!([{"op": "family", "name": "paypal . com", "members": [[username, "parent"]]}]),
+    )
+    .await;
+    let family = value(&app, json!({"op": "family_id", "name": "paypal . com"}))
         .await
         .as_i64()
         .unwrap();
@@ -793,63 +797,58 @@ async fn the_inviters_name_is_shown_only_when_it_can_be_nothing_but_a_name() {
         .as_str()
         .unwrap()
         .to_owned();
-    // the app's question names the family and nobody
-    let asked = preview(&app, &app.token("dora").await, &link).await;
-    assert_eq!(
-        asked.body,
-        json!({"family_name": "Fam", "invited_by": null})
-    );
-    // the mail Django renders says "someone", and carries no text or address of the phisher's
+    // the mail Django renders has fixed wording: nothing of the family's or the inviter's
     let sent = value(&app, json!({"op": "send_outbox"})).await;
     let mail = &sent["mails"][0];
     let text = format!(
         "{}\n{}",
         mail["subject"].as_str().unwrap(),
         mail["body"].as_str().unwrap()
-    );
-    assert!(
-        !text.contains("evil") && !text.contains("bank") && !text.contains("google_"),
-        "{text}"
-    );
-    assert!(
-        text.contains("Someone in this family invited you"),
-        "{text}"
-    );
+    )
+    .to_lowercase();
+    for word in ["evil", "bank", "paypal", "example login", "google_"] {
+        assert!(!text.contains(word), "{word} in {text}");
+    }
     assert_eq!(
         mail["subject"],
-        "Invitation to the family \"Fam\" on Family Todo"
+        "You are invited to join a family on Family Todo"
+    );
+    // the names are shown where the person decides, in the app: one line, cut, no control characters
+    let asked = preview(&app, &app.token("dora").await, &link).await;
+    assert_eq!(asked.body["family_name"], "paypal . com");
+    let shown = asked.body["invited_by"].as_str().unwrap();
+    assert_eq!(shown.chars().count(), 60);
+    assert!(
+        hostile.starts_with(shown) && !shown.chars().any(char::is_control),
+        "{shown}"
     );
 }
 
-#[tokio::test]
-async fn the_name_rule_is_the_same_in_rust_and_in_django() {
-    let app = TestApp::start().await;
-    let names = json!([
-        ["Anna", "Smith", "anna"],
-        ["", "", "demo_mom"],
-        ["", "", "google_0123456789abcdef"],
-        ["Jean-Luc", "O'Neil", "x"],
-        ["Your bank: verify", "", "x"],
-        ["see evil.example", "", "x"],
-        ["www.evil", "", "x"],
-        ["a@b", "", "x"],
-        ["  Anna \u{7}  Maria ", "", "x"],
-        ["Ż", "ółć", "x"],
-        ["http", "s", "x"],
-        ["A", "B".repeat(150), "x"],
-        ["", "", "apple_0123456789abcdeg"],
-    ]);
-    let django = value(&app, json!({"op": "display_names", "names": names})).await;
-    for (given, theirs) in names
-        .as_array()
-        .unwrap()
-        .iter()
-        .zip(django.as_array().unwrap())
-    {
-        let text = |i: usize| given[i].as_str().unwrap();
-        let ours = family_todo_api::routes::display_name(text(0), text(1), text(2));
-        assert_eq!(json!(ours.unwrap_or_default()), *theirs, "{given}");
-    }
+#[test]
+fn the_name_shown_in_the_question() {
+    use family_todo_api::routes::display_name;
+    assert_eq!(
+        display_name("Anna", "Smith", "anna").as_deref(),
+        Some("Anna Smith")
+    );
+    assert_eq!(
+        display_name("", "", "demo_mom").as_deref(),
+        Some("demo_mom")
+    );
+    // a user name the service made up says nothing: "someone"
+    assert_eq!(display_name("", "", "google_0123456789abcdef"), None);
+    assert_eq!(display_name(" \u{7} ", "", "apple_0123456789abcdef"), None);
+    assert_eq!(
+        display_name("  Anna \u{7}\n Maria ", "", "x").as_deref(),
+        Some("Anna Maria")
+    );
+    assert_eq!(
+        display_name("A", &"B".repeat(150), "x")
+            .unwrap()
+            .chars()
+            .count(),
+        60
+    );
 }
 
 #[tokio::test]

@@ -35,9 +35,10 @@ def test_send_outbox_sends_the_invitation_with_its_link_and_forgets_the_token(qu
     (message,) = mail.outbox
     assert message.to == ["carla@example.org"]
     assert message.from_email == "Family Todo <todo@example.org>"
-    assert message.subject == 'Invitation to the family "Smiths" on Family Todo'
+    assert message.subject == "You are invited to join a family on Family Todo"
     assert f"https://todo.example.org/i/{token}" in message.body  # no doubled slash
-    assert "Anna invited you" in message.body and "Smiths" in message.body
+    # no name of anybody's choosing: neither the inviter's nor the family's
+    assert "Anna" not in message.body and "Smiths" not in message.body
     assert message.content_subtype == "plain" and not message.attachments  # plain text: nothing to escape, nothing to inject
     row.refresh_from_db()
     assert row.sent_at is not None and row.token == ""
@@ -116,17 +117,6 @@ def test_an_invitation_that_is_no_longer_open_is_not_mailed(queued, change, othe
     assert row.token == "" and row.sent_at is None and row.last_error == "not open"
 
 
-def test_names_cannot_break_the_subject_or_add_headers(family, user):
-    family.name = "Smiths\nBcc: evil@example.org"
-    family.save()
-    invitation, token = Invitation.issue(family=family, email="carla@example.org", role="child", invited_by=user)
-    outbox.queue_invitation(invitation, token)
-    call_command("send_outbox", stdout=StringIO())
-    (message,) = mail.outbox
-    assert "\n" not in message.subject and message.bcc == []
-    assert re.search(r"/i/[A-Za-z0-9_-]{43}\b", message.body)
-
-
 def test_the_console_backend_is_the_default_under_debug():
     from family_todo import settings as real
 
@@ -163,49 +153,57 @@ class FailingBackend(BaseEmailBackend):
         raise ConnectionRefusedError("smtp.example.org refused carla@example.org")
 
 
-# --- names are untrusted text (a provider's account may be named anything)
+# --- the mail carries no text a user chose
+
+SUBJECT = "You are invited to join a family on Family Todo"
+HOSTILE = [
+    "Your bank: your account is locked, verify at https://evil.example/login",
+    "paypal . com",
+    "www.evil.example \x1b[31m\x07 hxxp://evil[.]example",
+    "write to boss@evil.example\r\nBcc: victim@evil.example",
+    "раура1.com",  # look-alike letters
+]
 
 
-@pytest.mark.parametrize(
-    "first_name",
-    [
-        "Your bank: your account is locked, verify at https://evil.example/login -",
-        "Visit evil.example now",
-        "write to boss@evil.example",
-        "www.evil.example",
-        "hxxp://evil[.]example",
-        "",
-    ],
-)
-def test_a_name_that_looks_like_a_message_or_an_address_is_not_printed(family, user, first_name):
-    user.first_name, user.last_name, user.username = first_name, "", "google_0123456789abcdef"
+@pytest.mark.parametrize("text", HOSTILE)
+def test_no_name_a_user_chose_is_anywhere_in_the_mail(family, user, text):
+    """The family's name and the inviter's names, full of addresses and control characters:
+    none of it is in the subject, the body or any header."""
+    family.name = text[:100]
+    family.save()
+    user.first_name, user.last_name, user.username = text[:150], text[:150], "evil.example"
     user.save()
     invitation, token = Invitation.issue(family=family, email="carla@example.org", role="child", invited_by=user)
     outbox.queue_invitation(invitation, token)
     call_command("send_outbox", stdout=StringIO())
     (message,) = mail.outbox
-    text = message.subject + "\n" + message.body
-    assert "evil" not in text and "bank" not in text and "google_" not in text
-    assert "Someone in this family invited you" in message.body
-    assert message.subject == 'Invitation to the family "Smiths" on Family Todo'
-    # the only link is ours
+    whole = message.message().as_string()
+    for part in (message.subject, message.body, whole):
+        lowered = part.lower()
+        for word in ("evil", "bank", "paypal", "boss", "victim", "раура", "\x1b", "\x07", "hxxp"):
+            assert word not in lowered, word
+    assert message.subject == SUBJECT
+    # the only link is ours, and the only recipient the invited address
     assert re.findall(r"https?://\S+", message.body) == [f"https://todo.example.org/i/{token}"]
+    assert (message.to, message.cc, message.bcc) == (["carla@example.org"], [], [])
+    headers = dict(message.message().items())
+    assert set(headers) <= {"Content-Type", "MIME-Version", "Content-Transfer-Encoding", "Subject", "From", "To", "Date", "Message-ID"}
 
 
-def test_a_plain_name_is_printed_cut_to_its_length_without_control_characters(family, user):
-    user.first_name, user.last_name = "Anna\x07\x1b  Maria", "S" * 150
-    user.save()
-    invitation, token = Invitation.issue(family=family, email="carla@example.org", role="child", invited_by=user)
-    outbox.queue_invitation(invitation, token)
-    call_command("send_outbox", stdout=StringIO())
-    (message,) = mail.outbox
-    shown = outbox.display_name(user)
-    assert shown.startswith("Anna Maria SSS")
-    assert len(shown) == outbox.MAX_NAME_CHARS == 60
-    assert "\x07" not in message.body and "\x1b" not in message.body
-    assert f"{shown} invited you" in message.body
-    # the subject names the family only: nothing a stranger chose
-    assert message.subject == 'Invitation to the family "Smiths" on Family Todo'
+def test_the_mail_is_the_same_text_whoever_invites_into_whatever_family(family, user, other_user):
+    bodies = []
+    for inviter, name in ((user, "Smiths"), (other_user, "Completely Different")):
+        family.name = name
+        family.save()
+        invitation, token = Invitation.issue(family=family, email="x@example.org", role="child", invited_by=inviter)
+        outbox.queue_invitation(invitation, token)
+        call_command("send_outbox", stdout=StringIO())
+        message = mail.outbox[-1]
+        expires = f"{invitation.expires:%-d %B %Y, %H:%M}"
+        assert expires in message.body
+        bodies.append(message.body.replace(token, "<token>").replace(expires, "<expires>"))
+    assert bodies[0] == bodies[1]
+    assert "who invited you and which" in bodies[0] and "asks whether you want to join" in bodies[0]
 
 
 # --- the token does not outlive its use, and rows do not stay for ever

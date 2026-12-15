@@ -180,10 +180,6 @@ for op in json.loads(os.environ["FIXTURE_SPEC"]):
         )
     elif kind == "family_id":
         out["values"].append(Family.objects.get(name=op["name"]).pk)
-    elif kind == "display_names":  # Django's rule for a name an email may print
-        out["values"].append(
-            [outbox.display_name(User(first_name=f, last_name=l, username=u)) for f, l, u in op["names"]]
-        )
     elif kind == "is_open_at":  # Invitation.is_open at the instants given, per invitation
         from datetime import datetime
 

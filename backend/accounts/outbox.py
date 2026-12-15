@@ -8,8 +8,6 @@ mail is sent or given up on, or its invitation is closed; rows go after 30 days;
 nor an error's text is ever logged.
 """
 
-import re
-import unicodedata
 from dataclasses import dataclass
 from datetime import timedelta
 
@@ -52,49 +50,19 @@ def queue_invitation(invitation: Invitation, token: str) -> OutgoingEmail:
     )
 
 
-def _one_line(text: str) -> str:
-    """Without control characters, runs of whitespace as one space."""
-    return " ".join("".join(c for c in text if unicodedata.category(c)[0] != "C" or c.isspace()).split())
-
-
-# A name is printed only when it can be nothing but a name: letters, digits, spaces and the
-# marks names have, at most MAX_NAME_CHARS of them, and nothing shaped like a host or an address.
-# Names come from the providers' accounts, which anybody names as they like: without this an
-# organiser could have the service mail their own text ("Your bank: ... https://...") from its
-# own address to anybody.
-MAX_NAME_CHARS = 60
-MAX_FAMILY_CHARS = 100
-SOMEONE = "Someone in this family"
-_NAME = re.compile(r"[\w .'’-]+")
-_HOST = re.compile(r"\w\.\w{2,}|www\.|https?|hxxp", re.IGNORECASE)
-_PROVIDER_USERNAME = re.compile(r"(google|apple|facebook|test)_[0-9a-f]{16}")
-
-
-def display_name(user) -> str:
-    """The user's name as an email may print it, or "" when there is none fit to print."""
-    if user is None:
-        return ""
-    name = _one_line(user.get_full_name())[:MAX_NAME_CHARS].strip()
-    if not name and not _PROVIDER_USERNAME.fullmatch(user.get_username()):
-        name = user.get_username()[:MAX_NAME_CHARS]
-    return name if name and _NAME.fullmatch(name) and not _HOST.search(name) else ""
-
-
 def render_invitation(invitation: Invitation, token: str) -> EmailMessage:
-    """The mail of an invitation. The subject names the family only (set by staff or an organiser
-    known to the family); the inviter's name is in the body, when it is fit to print. Both are
-    plain text of one line; Django encodes the subject as a header."""
+    """The mail of an invitation: FIXED WORDING. Nothing in it is text a user chose: not the
+    inviter's name and not the family's name (both are whatever somebody typed, at a provider or
+    here, and no filter makes free text safe to send from the service's own address to any
+    address an organiser names). The only things that vary are our own link and its expiry.
+    Who invited, and into which family, the person sees in the app after signing in, where they
+    are asked before they join (the preview)."""
     text = render_to_string(
         "families/invitation_email.txt",
-        {
-            "inviter": display_name(invitation.invited_by) or SOMEONE,
-            "family": _one_line(invitation.family.name)[:MAX_FAMILY_CHARS],
-            "link": invitation_link(token),
-            "expires": invitation.expires,
-        },
+        {"link": invitation_link(token), "expires": invitation.expires},
     )
     subject, _, body = text.partition("\n")
-    return EmailMessage(subject=_one_line(subject), body=body.strip() + "\n", to=[invitation.email])
+    return EmailMessage(subject=subject.strip(), body=body.strip() + "\n", to=[invitation.email])
 
 
 def backoff(attempts: int) -> timedelta:
@@ -162,7 +130,7 @@ def drain(limit: int = 100) -> Drained:
         with transaction.atomic():
             row = (
                 waiting.select_for_update(skip_locked=True, of=("self",))
-                .select_related("invitation__family", "invitation__invited_by")
+                .select_related("invitation")
                 .filter(pk=pk)
                 .first()
             )
