@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
-use django_orm_bridge::{Store, StoreError};
+use django_orm_bridge::Store;
 use family_todo_models::families::family::FamilyLike;
 use family_todo_models::todos::todo;
 use family_todo_models::todos::todo_list::{self, TodoListLike};
@@ -82,11 +82,11 @@ pub async fn show(
     let store = &*state.store;
     let list = policy::list(store, &auth.user, list_id).await?;
     let todos = list.todos(store).to_vec().await?; // Todo.Meta.ordering: done, due, created, id
-    let list = with_open_counts(store, vec![list])
-        .await?
-        .pop()
-        .ok_or(ApiError::NotFound)?;
-    Ok(Json(ListDetail { list, todos }))
+    let open_count = list.open_count(store).await?; // the generated accessor of the member
+    Ok(Json(ListDetail {
+        list: ListOut { list, open_count },
+        todos,
+    }))
 }
 
 /// Deletes the list and, as Django's `on_delete=CASCADE` says, its todos.
@@ -101,23 +101,16 @@ pub async fn destroy(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// The lists with the database's value of `TodoList.open_count`.
+/// The lists with the database's value of `TodoList.open_count`, in one query for all of them.
 async fn with_open_counts<S: Store>(
     store: &S,
     lists: Vec<todo_list::Model>,
 ) -> Result<Vec<ListOut>, ApiError> {
-    let name = todo_list::expressions::OPEN_COUNT.name;
-    let counts: HashMap<i64, i64> = store
-        .expression_values::<todo_list::Model>(name, lists.iter().map(|l| l.id).collect())
+    let counts: HashMap<i64, i64> = todo_list::expressions::OPEN_COUNT
+        .values(store, lists.iter().map(|l| l.id).collect())
         .await?
         .into_iter()
-        .map(|(pk, value)| {
-            value
-                .as_i64()
-                .map(|n| (pk, n))
-                .ok_or_else(|| StoreError::Backend(format!("{name} is not an integer")))
-        })
-        .collect::<Result<_, _>>()?;
+        .collect();
     Ok(lists
         .into_iter()
         .map(|list| {
