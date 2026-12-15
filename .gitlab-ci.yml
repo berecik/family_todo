@@ -10,10 +10,10 @@ backend:
     POSTGRES_PASSWORD: postgres
     POSTGRES_HOST: db
     POSTGRES_PORT: "5432"
-    DEBUG: "1"
     UV_LINK_MODE: copy
   script:
     - cd backend
     - uv sync --locked
-    - uv run python manage.py makemigrations --check --dry-run
+    - DEBUG=1 uv run python manage.py makemigrations --check --dry-run
     - uv run pytest -W error
+    - SECRET_KEY=ci-dummy-key-not-a-secret uv run python manage.py check --deploy --fail-level ERROR

@@ -1,3 +1,5 @@
+from datetime import timedelta
+
 import pytest
 from django.contrib.auth import get_user_model
 from django.utils import timezone
@@ -39,7 +41,10 @@ def todo(todo_list, user):
 def make_token(db):
     def make(user, suffix="a"):
         return AuthToken.objects.create(
-            user=user, token_hash=suffix * 64, expires=timezone.now() + timezone.timedelta(days=30)
+            user=user,
+            token_hash=suffix * 64,
+            password_fingerprint=AuthToken.fingerprint_of(user),
+            expires=timezone.now() + timedelta(days=30),
         )
 
     return make

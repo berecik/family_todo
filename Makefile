@@ -1,12 +1,12 @@
 # Family Todo. Targets run from the repository root; Django commands run in backend/.
-# DEBUG=1 selects the development defaults (insecure SECRET_KEY, no HTTPS redirect).
+# DEBUG=1 selects the development defaults (insecure SECRET_KEY, no HTTPS redirect); the
+# tests need no environment.
 BACKEND = cd backend && DEBUG=$${DEBUG:-1} uv run
 
 .PHONY: up down migrate test-backend run-backend admin seed
 
 up:
-	docker compose up -d db
-	@until docker compose exec -T db pg_isready -U postgres -d family_todo >/dev/null 2>&1; do sleep 1; done
+	docker compose up -d --wait db
 	@echo "db is ready on 127.0.0.1:5455"
 
 down:
@@ -16,7 +16,7 @@ migrate:
 	$(BACKEND) python manage.py migrate
 
 test-backend:
-	$(BACKEND) pytest -q -W error
+	cd backend && uv run pytest -q -W error
 
 run-backend:
 	$(BACKEND) python manage.py runserver
