@@ -110,6 +110,7 @@ front-test:
 	$(MAKE) front-wasm
 	$(WEB) npm run typecheck && npm test
 	$(MOBILE) flutter pub get && flutter analyze && flutter test
+	python3 -m unittest front/scripts/test_link_files.py
 
 # The provider checked for the host, wasm32, iOS and Android (what is not installed is named).
 front-provider-targets:

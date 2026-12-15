@@ -27,6 +27,12 @@ android {
         // flag during build.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        // The host of the invitation links (https://<host>/i/<token>) that open the app:
+        // `flutter build apk --android-project-arg LINK_HOST=todo.example.org` (or -PLINK_HOST
+        // in Gradle). The default is a name that never resolves, so a build without the owner's
+        // domain claims no link. The domain must serve .well-known/assetlinks.json
+        // (front/scripts/link-files.py writes it).
+        manifestPlaceholders["linkHost"] = (project.findProperty("LINK_HOST") as String?) ?: "family-todo.invalid"
     }
 
     buildTypes {

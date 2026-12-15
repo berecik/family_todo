@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../src/rust/error.dart';
+import '../src/rust/views.dart';
 import '../state.dart';
 import '../theme.dart';
 
@@ -16,6 +17,52 @@ class _LoginScreenState extends State<LoginScreen> {
   final _password = TextEditingController();
   bool _busy = false;
   ProviderError? _error;
+
+  /// Which providers the service is configured for; null until it has answered (or when it
+  /// could not be asked: the demo users' login is then all there is).
+  SignInConfig? _config;
+  bool _asked = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_asked) return;
+    _asked = true;
+    AppScope.of(context).signInConfig().then((config) {
+      if (mounted) setState(() => _config = config);
+    });
+  }
+
+  /// The providers to offer: configured at the service, and possible on this device.
+  List<SignInProvider> _offered(AppState state) {
+    final config = _config;
+    if (config == null) return const [];
+    return [
+      if (config.googleConfigured) SignInProvider.google,
+      if (config.appleConfigured && state.sdks.hasApple) SignInProvider.apple,
+      if (config.facebookConfigured && state.sdks.hasFacebook)
+        SignInProvider.facebook,
+    ];
+  }
+
+  Future<void> _continueWith(SignInProvider which) async {
+    final config = _config;
+    if (_busy || config == null) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await AppScope.of(context).signInWith(which, config);
+      if (mounted) setState(() => _busy = false);
+    } on ProviderError catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _error = visible(error);
+      });
+    }
+  }
 
   @override
   void dispose() {
@@ -43,7 +90,11 @@ class _LoginScreenState extends State<LoginScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final shown = _error ?? AppScope.of(context).notice;
+    final state = AppScope.of(context);
+    final shown = _error ?? state.notice;
+    final offered = _offered(state);
+    final config = _config;
+    final muted = TextStyle(color: Palette.of(context).muted, fontSize: 14);
     return Scaffold(
       body: SafeArea(
         child: Center(
@@ -69,12 +120,48 @@ class _LoginScreenState extends State<LoginScreen> {
                         fontSize: 16,
                       ),
                     ),
+                    if (state.invited) ...[
+                      const SizedBox(height: 16),
+                      const InfoNotice('Sign in to accept your invitation.'),
+                    ],
                     const SizedBox(height: 20),
                     Sheet(
                       padding: const EdgeInsets.all(20),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
+                          for (final which in offered) ...[
+                            OutlinedButton(
+                              key: Key('continue-${which.name}'),
+                              onPressed: _busy
+                                  ? null
+                                  : () => _continueWith(which),
+                              child: Text('Continue with ${which.label}'),
+                            ),
+                            const SizedBox(height: 10),
+                          ],
+                          if (config != null &&
+                              config.notConfigured.isNotEmpty) ...[
+                            Text(
+                              'Not configured on this server: '
+                              '${config.notConfigured.join(', ')}.',
+                              style: muted,
+                            ),
+                            const SizedBox(height: 10),
+                          ],
+                          if (offered.isNotEmpty) ...[
+                            Text(
+                              'Staff and demo users sign in with a password:',
+                              style: muted,
+                            ),
+                            const SizedBox(height: 10),
+                          ] else if (config != null) ...[
+                            Text(
+                              'Demo users sign in with a password.',
+                              style: muted,
+                            ),
+                            const SizedBox(height: 10),
+                          ],
                           TextField(
                             key: const Key('username'),
                             controller: _username,

@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart';
 import 'src/rust/error.dart';
 import 'src/rust/provider.dart';
 import 'src/rust/session.dart';
+import 'signin.dart';
 import 'src/rust/views.dart';
 import 'token_store.dart';
 
@@ -36,11 +37,136 @@ ProviderError _superseded(ProviderError error) => ProviderError(
   detail: error.detail,
 );
 
+/// An invitation link's path: `/i/<token>`. The token of a link, or null.
+String? linkToken(String? route) {
+  final found = RegExp(r'^/i/([A-Za-z0-9_-]{43})/?$').firstMatch(route ?? '');
+  return found?.group(1);
+}
+
+/// The providers a sign-in screen offers.
+enum SignInProvider {
+  google('Google'),
+  apple('Apple'),
+  facebook('Facebook');
+
+  const SignInProvider(this.label);
+  final String label;
+}
+
 class AppState extends ChangeNotifier {
-  AppState(this.provider, this.tokens);
+  AppState(this.provider, this.tokens, {this.sdks = const PluginSignInSdks()});
 
   final Provider provider;
   final TokenStore tokens;
+  final SignInSdks sdks;
+
+  /// An invitation link waits for the sign-in.
+  bool invited = false;
+
+  /// What became of the invitation link the app was opened with, in the provider's words;
+  /// `linkRefused` says it could not be used.
+  String? linkNotice;
+  bool linkRefused = false;
+
+  /// A link opened before the session's start has finished: taken up when it has.
+  String? _waitingLink;
+
+  void dismissLinkNotice() {
+    linkNotice = null;
+    notifyListeners();
+  }
+
+  /// An invitation link was opened, with this token (a universal link / app link, at any time).
+  /// Signed in: the user joins the family at once. Signed out: the provider keeps the token
+  /// through the sign-in. The token is given to the provider and kept nowhere else.
+  Future<void> openLink(String token) async {
+    if (phase == Phase.starting) {
+      _waitingLink = token;
+      return;
+    }
+    final asked = _epoch;
+    try {
+      final joined = await provider.openInvitation(token: token);
+      if (asked != _epoch) return;
+      if (joined == null) {
+        invited = true;
+      } else {
+        linkNotice = joined.message;
+        linkRefused = false;
+        version++;
+      }
+    } catch (thrown) {
+      final error = providerError(thrown);
+      if (asked != _epoch || error.kind == ErrorKind.superseded) return;
+      linkNotice = error.message;
+      linkRefused = true;
+    }
+    notifyListeners();
+  }
+
+  /// Which providers the service can sign somebody in with; null when it could not be asked.
+  Future<SignInConfig?> signInConfig() async {
+    try {
+      return await provider.signInConfig();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Signs in with a provider: its SDK is given the hashed nonce, its token goes to the
+  /// provider crate with the nonce itself. False when the person closed the provider's window.
+  /// Throws a ProviderError, whose `message` is ready to show.
+  Future<bool> signInWith(SignInProvider which, SignInConfig config) async {
+    final nonce = await provider.newNonce();
+    final ProviderToken? given;
+    try {
+      given = await switch (which) {
+        SignInProvider.google => sdks.google(
+          iosClientId: config.googleIosClientId,
+          webClientId: config.googleWebClientId,
+          hashedNonce: nonce.hashed,
+        ),
+        SignInProvider.apple => sdks.apple(hashedNonce: nonce.hashed),
+        SignInProvider.facebook => sdks.facebook(hashedNonce: nonce.hashed),
+      };
+    } catch (thrown) {
+      // the provider's SDK failed (not set up in this build, no network): never a token's text
+      throw ProviderError(
+        kind: ErrorKind.internal,
+        message: 'Sign-in with ${which.label} could not be opened.',
+        detail: thrown.runtimeType.toString(),
+      );
+    }
+    if (given == null) return false;
+    final token = given.token;
+    final idToken = given.isIdToken;
+    await _begin(
+      () => provider.signInWith(
+        provider: which.name,
+        token: token,
+        nonce: idToken ? nonce.nonce : null,
+      ),
+    );
+    return true;
+  }
+
+  /// A login or a sign-in: the session it gives, with the fate of the link that waited.
+  Future<void> _begin(Future<Session> Function() signIn) async {
+    // a new session: what is still on its way was asked in the one before
+    _epoch++;
+    final Session session;
+    try {
+      session = await signIn();
+    } catch (thrown) {
+      throw providerError(thrown);
+    }
+    await tokens.write(session.token);
+    version++;
+    invited = false;
+    linkNotice = session.joined?.message ?? session.invitationError;
+    linkRefused = session.joined == null && session.invitationError != null;
+    _set(Phase.in_, user: session.user);
+  }
 
   Phase phase = Phase.starting;
   SessionUser? user;
@@ -74,33 +200,36 @@ class AppState extends ChangeNotifier {
     _set(Phase.starting);
     final token = await tokens.read();
     if (asked != _epoch) return;
-    if (token == null) return _set(Phase.out);
+    if (token == null) {
+      _set(Phase.out);
+      return _takeWaitingLink();
+    }
     try {
       final user = await provider.resume(token: token);
-      if (asked == _epoch) _set(Phase.in_, user: user);
+      if (asked != _epoch) return;
+      _set(Phase.in_, user: user);
+      await _takeWaitingLink();
     } catch (thrown) {
       final error = providerError(thrown);
       if (asked != _epoch || error.kind == ErrorKind.superseded) return;
-      if (error.kind == ErrorKind.unauthorized) return _ended(null);
+      if (error.kind == ErrorKind.unauthorized) {
+        await _ended(null);
+        return _takeWaitingLink();
+      }
       // not reached: the token may still be good, so it is kept and the start can be retried
       _set(Phase.starting, notice: error);
     }
   }
 
-  /// Throws a ProviderError, whose `message` is ready to show.
-  Future<void> login(String username, String password) async {
-    // a new session: what is still on its way was asked in the one before
-    _epoch++;
-    final Session session;
-    try {
-      session = await provider.login(username: username, password: password);
-    } catch (thrown) {
-      throw providerError(thrown);
-    }
-    await tokens.write(session.token);
-    version++;
-    _set(Phase.in_, user: session.user);
+  Future<void> _takeWaitingLink() async {
+    final link = _waitingLink;
+    _waitingLink = null;
+    if (link != null) await openLink(link);
   }
+
+  /// Throws a ProviderError, whose `message` is ready to show.
+  Future<void> login(String username, String password) =>
+      _begin(() => provider.login(username: username, password: password));
 
   /// Logged out here whatever the service answers.
   Future<void> logout() async {
@@ -154,6 +283,16 @@ class AppState extends ChangeNotifier {
 
   Future<void> deleteTodo(int todoId) =>
       write((p) => p.deleteTodo(todoId: todoId));
+
+  /// Invites `email` into the family (an organiser's); the service mails the link.
+  Future<FamilyPeople> invite(int familyId, String email, String role) =>
+      write((p) => p.invite(familyId: familyId, email: email, role: role));
+
+  Future<FamilyPeople> revokeInvitation(int familyId, int invitationId) =>
+      write(
+        (p) =>
+            p.revokeInvitation(familyId: familyId, invitationId: invitationId),
+      );
 
   /// Reads the user's data again from the service.
   Future<void> refresh() => write((p) => p.refresh());

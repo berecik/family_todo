@@ -4,6 +4,7 @@ import '../src/rust/error.dart';
 import '../src/rust/views.dart';
 import '../state.dart';
 import '../theme.dart';
+import 'people.dart';
 import 'todos.dart';
 
 /// `open_count` as the screens say it (the number is the provider's, from Django's member).
@@ -82,6 +83,16 @@ class _ListsScreenState extends State<ListsScreen> {
                     ),
                   ],
                 ),
+                if (state.linkNotice != null) ...[
+                  const SizedBox(height: 12),
+                  if (state.linkRefused)
+                    ErrorNotice(state.linkNotice!)
+                  else
+                    InfoNotice(
+                      state.linkNotice!,
+                      onDismiss: state.dismissLinkNotice,
+                    ),
+                ],
                 if (shown != null) ...[
                   const SizedBox(height: 12),
                   ErrorNotice(shown.message),
@@ -90,7 +101,8 @@ class _ListsScreenState extends State<ListsScreen> {
                   const SizedBox(height: 12),
                   const Sheet(
                     child: Text(
-                      'You are not in a family yet. Ask a parent to add you.',
+                      'You are not in a family yet. Ask an organiser of your '
+                      "family to invite you: the invitation's link brings you in.",
                     ),
                   ),
                 ],
@@ -119,18 +131,34 @@ class _FamilyLists extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
-            padding: const EdgeInsets.only(top: 20, bottom: 8),
-            child: Semantics(
-              header: true,
-              child: Text(
-                family.name.toUpperCase(),
-                style: TextStyle(
-                  color: p.muted,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  letterSpacing: 1.1,
+            padding: const EdgeInsets.only(top: 12),
+            // the button goes under the name on a narrow screen
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Semantics(
+                  header: true,
+                  child: Text(
+                    family.name.toUpperCase(),
+                    style: TextStyle(
+                      color: p.muted,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: 1.1,
+                    ),
+                  ),
                 ),
-              ),
+                TextButton(
+                  key: ValueKey('people-${family.id}'),
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => PeopleScreen(family: family),
+                    ),
+                  ),
+                  child: const Text('Members and invitations'),
+                ),
+              ],
             ),
           ),
           if (error != null) ErrorNotice(error.message),
