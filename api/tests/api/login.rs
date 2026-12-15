@@ -35,8 +35,10 @@ async fn login_gives_a_token_stored_only_as_its_hash_and_bound_to_the_password()
     assert_eq!(rows.len(), 1);
     let row = &rows[0];
     assert_eq!(row.user_id, app.world.user("anna"));
-    assert_eq!(row.token_hash, token::token_hash(token));
-    assert_ne!(row.token_hash, token);
+    // secrets: read by the store (`Some`), never in the JSON form
+    let token_hash = row.token_hash.as_deref().expect("the store reads secrets");
+    assert_eq!(token_hash, token::token_hash(token));
+    assert_ne!(token_hash, token);
     assert!(row.last_used.is_none());
     assert!((Utc::now() - row.created.to_utc()).num_seconds().abs() < 60);
     assert_eq!(row.expires.to_utc(), expires);
@@ -49,8 +51,8 @@ async fn login_gives_a_token_stored_only_as_its_hash_and_bound_to_the_password()
     assert_eq!(django["tokens"][0]["fingerprint"], django["fingerprint"]);
     assert_eq!(django["tokens"][0]["valid"], true);
     assert_eq!(
-        row.password_fingerprint,
-        django["fingerprint"].as_str().unwrap()
+        row.password_fingerprint.as_deref(),
+        django["fingerprint"].as_str()
     );
 
     // and it works

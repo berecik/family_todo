@@ -5,13 +5,14 @@
 #[cfg(feature = "seaorm")]
 use sea_orm::entity::prelude::*;
 
-#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "seaorm", derive(sea_orm::DeriveEntityModel))]
 #[cfg_attr(feature = "seaorm", sea_orm(table_name = "auth_user"))]
 pub struct Model {
     #[cfg_attr(feature = "seaorm", sea_orm(primary_key))]
     pub id: i32,
-    pub password: String,
+    #[serde(skip_serializing_if = "django_orm_bridge::__private::secret_hidden", default)]
+    pub password: Option<String>,
     #[serde(with = "django_orm_bridge::serde_datetime::option")]
     pub last_login: Option<django_orm_bridge::types::DateTime>,
     pub is_superuser: bool,
@@ -25,12 +26,30 @@ pub struct Model {
     pub date_joined: django_orm_bridge::types::DateTime,
 }
 
+impl std::fmt::Debug for Model {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Model")
+            .field("id", &self.id)
+            .field("password", &django_orm_bridge::__private::SecretDebug)
+            .field("last_login", &self.last_login)
+            .field("is_superuser", &self.is_superuser)
+            .field("username", &self.username)
+            .field("first_name", &self.first_name)
+            .field("last_name", &self.last_name)
+            .field("email", &self.email)
+            .field("is_staff", &self.is_staff)
+            .field("is_active", &self.is_active)
+            .field("date_joined", &self.date_joined)
+            .finish()
+    }
+}
+
 /// The interface of auth.User: one accessor per field, named as the struct's field. `Model`
 /// implements it, and so may any other type that offers the same data (a remote handle, a cached
 /// row, a test double): with `impl UserShared for <type> {}`, the shared members run on it.
 pub trait UserLike {
     fn id(&self) -> i32;
-    fn password(&self) -> &str;
+    fn password(&self) -> Option<&str>;
     fn last_login(&self) -> Option<django_orm_bridge::types::DateTime>;
     fn is_superuser(&self) -> bool;
     fn username(&self) -> &str;
@@ -77,8 +96,8 @@ impl UserLike for Model {
         self.id
     }
 
-    fn password(&self) -> &str {
-        &self.password
+    fn password(&self) -> Option<&str> {
+        self.password.as_deref()
     }
 
     fn last_login(&self) -> Option<django_orm_bridge::types::DateTime> {
@@ -142,7 +161,8 @@ impl django_orm_bridge::BridgeModel for Model {
             "password",
             django_orm_bridge::FieldKind::Text,
             false,
-        ),
+        )
+        .secret(),
         django_orm_bridge::FieldMeta::new(
             "last_login",
             "last_login",
@@ -273,7 +293,7 @@ pub mod fields {
     use super::Model;
 
     pub const ID: Field<Model, i32> = Field::new("id");
-    pub const PASSWORD: Field<Model, String> = Field::new("password");
+    pub const PASSWORD: Field<Model, Option<String>> = Field::new("password");
     pub const LAST_LOGIN: Field<Model, Option<django_orm_bridge::types::DateTime>> = Field::new("last_login");
     pub const IS_SUPERUSER: Field<Model, bool> = Field::new("is_superuser");
     pub const USERNAME: Field<Model, String> = Field::new("username");
@@ -318,10 +338,11 @@ impl Model {
 
 /// A row of auth.User to insert (`Model::objects(&store).create(new)`): the fields without a
 /// default plain, the others `Option` (None: not given, left out of the JSON form).
-#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct New {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub id: Option<i32>,
+    #[serde(skip_serializing_if = "django_orm_bridge::__private::secret_hidden")]
     pub password: String,
     #[serde(default, skip_serializing_if = "Option::is_none", with = "django_orm_bridge::serde_datetime::option")]
     pub last_login: Option<django_orm_bridge::types::DateTime>,
@@ -343,10 +364,10 @@ pub struct New {
 /// a nullable field is `Option<Option<T>>`, `Some(None)` setting it NULL.
 /// It has no field for the primary key: a row's key is not changed (an unknown key in JSON is an
 /// error).
-#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Changes {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "django_orm_bridge::__private::secret_absent")]
     pub password: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none", serialize_with = "changes_serde::last_login_ser", deserialize_with = "changes_serde::last_login_de")]
     pub last_login: Option<Option<django_orm_bridge::types::DateTime>>,
@@ -366,6 +387,41 @@ pub struct Changes {
     pub is_active: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none", with = "django_orm_bridge::serde_datetime::option")]
     pub date_joined: Option<django_orm_bridge::types::DateTime>,
+}
+
+impl std::fmt::Debug for New {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("New")
+            .field("id", &self.id)
+            .field("password", &django_orm_bridge::__private::SecretDebug)
+            .field("last_login", &self.last_login)
+            .field("is_superuser", &self.is_superuser)
+            .field("username", &self.username)
+            .field("first_name", &self.first_name)
+            .field("last_name", &self.last_name)
+            .field("email", &self.email)
+            .field("is_staff", &self.is_staff)
+            .field("is_active", &self.is_active)
+            .field("date_joined", &self.date_joined)
+            .finish()
+    }
+}
+
+impl std::fmt::Debug for Changes {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Changes")
+            .field("password", &self.password.as_ref().map(|_| django_orm_bridge::__private::SecretDebug))
+            .field("last_login", &self.last_login)
+            .field("is_superuser", &self.is_superuser)
+            .field("username", &self.username)
+            .field("first_name", &self.first_name)
+            .field("last_name", &self.last_name)
+            .field("email", &self.email)
+            .field("is_staff", &self.is_staff)
+            .field("is_active", &self.is_active)
+            .field("date_joined", &self.date_joined)
+            .finish()
+    }
 }
 
 /// The JSON form of `Changes`' nullable fields: absent, `null`, or the value.
@@ -610,7 +666,7 @@ impl django_orm_bridge::SeaOrmModel for Model {
     fn active_new(new: New) -> ActiveModel {
         ActiveModel {
             id: new.id.map_or(sea_orm::ActiveValue::NotSet, sea_orm::ActiveValue::Set),
-            password: sea_orm::ActiveValue::Set(new.password),
+            password: sea_orm::ActiveValue::Set(Some(new.password)),
             last_login: new.last_login.map_or(sea_orm::ActiveValue::NotSet, |v| sea_orm::ActiveValue::Set(Some(v))),
             is_superuser: new.is_superuser.map_or(sea_orm::ActiveValue::NotSet, sea_orm::ActiveValue::Set),
             username: sea_orm::ActiveValue::Set(new.username),
@@ -626,7 +682,7 @@ impl django_orm_bridge::SeaOrmModel for Model {
     fn active_changes(changes: Changes) -> ActiveModel {
         ActiveModel {
             id: sea_orm::ActiveValue::NotSet,
-            password: changes.password.map_or(sea_orm::ActiveValue::NotSet, sea_orm::ActiveValue::Set),
+            password: changes.password.map_or(sea_orm::ActiveValue::NotSet, |v| sea_orm::ActiveValue::Set(Some(v))),
             last_login: changes.last_login.map_or(sea_orm::ActiveValue::NotSet, sea_orm::ActiveValue::Set),
             is_superuser: changes.is_superuser.map_or(sea_orm::ActiveValue::NotSet, sea_orm::ActiveValue::Set),
             username: changes.username.map_or(sea_orm::ActiveValue::NotSet, sea_orm::ActiveValue::Set),

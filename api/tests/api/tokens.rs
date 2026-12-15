@@ -136,7 +136,9 @@ async fn changing_the_password_in_django_refuses_old_tokens() {
         "Django agrees: not valid for the password"
     );
     assert_ne!(
-        row.password_fingerprint,
+        row.password_fingerprint
+            .as_deref()
+            .expect("the store reads secrets"),
         made.values[0]["fingerprint"].as_str().unwrap()
     );
     assert_eq!(me_status(&app, &ben).await, StatusCode::UNAUTHORIZED);

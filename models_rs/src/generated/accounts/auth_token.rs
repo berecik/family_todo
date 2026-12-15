@@ -5,15 +5,17 @@
 #[cfg(feature = "seaorm")]
 use sea_orm::entity::prelude::*;
 
-#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "seaorm", derive(sea_orm::DeriveEntityModel))]
 #[cfg_attr(feature = "seaorm", sea_orm(table_name = "accounts_authtoken"))]
 pub struct Model {
     #[cfg_attr(feature = "seaorm", sea_orm(primary_key))]
     pub id: i64,
     pub user_id: i32,
-    pub token_hash: String,
-    pub password_fingerprint: String,
+    #[serde(skip_serializing_if = "django_orm_bridge::__private::secret_hidden", default)]
+    pub token_hash: Option<String>,
+    #[serde(skip_serializing_if = "django_orm_bridge::__private::secret_hidden", default)]
+    pub password_fingerprint: Option<String>,
     #[serde(with = "django_orm_bridge::serde_datetime")]
     pub created: django_orm_bridge::types::DateTime,
     #[serde(with = "django_orm_bridge::serde_datetime")]
@@ -22,14 +24,28 @@ pub struct Model {
     pub last_used: Option<django_orm_bridge::types::DateTime>,
 }
 
+impl std::fmt::Debug for Model {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Model")
+            .field("id", &self.id)
+            .field("user_id", &self.user_id)
+            .field("token_hash", &django_orm_bridge::__private::SecretDebug)
+            .field("password_fingerprint", &django_orm_bridge::__private::SecretDebug)
+            .field("created", &self.created)
+            .field("expires", &self.expires)
+            .field("last_used", &self.last_used)
+            .finish()
+    }
+}
+
 /// The interface of accounts.AuthToken: one accessor per field, named as the struct's field. `Model`
 /// implements it, and so may any other type that offers the same data (a remote handle, a cached
 /// row, a test double): with `impl AuthTokenShared for <type> {}`, the shared members run on it.
 pub trait AuthTokenLike {
     fn id(&self) -> i64;
     fn user_id(&self) -> i32;
-    fn token_hash(&self) -> &str;
-    fn password_fingerprint(&self) -> &str;
+    fn token_hash(&self) -> Option<&str>;
+    fn password_fingerprint(&self) -> Option<&str>;
     fn created(&self) -> django_orm_bridge::types::DateTime;
     fn expires(&self) -> django_orm_bridge::types::DateTime;
     fn last_used(&self) -> Option<django_orm_bridge::types::DateTime>;
@@ -52,12 +68,12 @@ impl AuthTokenLike for Model {
         self.user_id
     }
 
-    fn token_hash(&self) -> &str {
-        &self.token_hash
+    fn token_hash(&self) -> Option<&str> {
+        self.token_hash.as_deref()
     }
 
-    fn password_fingerprint(&self) -> &str {
-        &self.password_fingerprint
+    fn password_fingerprint(&self) -> Option<&str> {
+        self.password_fingerprint.as_deref()
     }
 
     fn created(&self) -> django_orm_bridge::types::DateTime {
@@ -103,13 +119,15 @@ impl django_orm_bridge::BridgeModel for Model {
             "token_hash",
             django_orm_bridge::FieldKind::Text,
             false,
-        ),
+        )
+        .secret(),
         django_orm_bridge::FieldMeta::new(
             "password_fingerprint",
             "password_fingerprint",
             django_orm_bridge::FieldKind::Text,
             false,
-        ),
+        )
+        .secret(),
         django_orm_bridge::FieldMeta::new(
             "created",
             "created",
@@ -158,8 +176,8 @@ pub mod fields {
 
     pub const ID: Field<Model, i64> = Field::new("id");
     pub const USER_ID: Field<Model, i32> = Field::new("user_id");
-    pub const TOKEN_HASH: Field<Model, String> = Field::new("token_hash");
-    pub const PASSWORD_FINGERPRINT: Field<Model, String> = Field::new("password_fingerprint");
+    pub const TOKEN_HASH: Field<Model, Option<String>> = Field::new("token_hash");
+    pub const PASSWORD_FINGERPRINT: Field<Model, Option<String>> = Field::new("password_fingerprint");
     pub const CREATED: Field<Model, django_orm_bridge::types::DateTime> = Field::new("created");
     pub const EXPIRES: Field<Model, django_orm_bridge::types::DateTime> = Field::new("expires");
     pub const LAST_USED: Field<Model, Option<django_orm_bridge::types::DateTime>> = Field::new("last_used");
@@ -194,12 +212,14 @@ impl Model {
 
 /// A row of accounts.AuthToken to insert (`Model::objects(&store).create(new)`): the fields without a
 /// default plain, the others `Option` (None: not given, left out of the JSON form).
-#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct New {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub id: Option<i64>,
     pub user_id: i32,
+    #[serde(skip_serializing_if = "django_orm_bridge::__private::secret_hidden")]
     pub token_hash: String,
+    #[serde(skip_serializing_if = "django_orm_bridge::__private::secret_hidden")]
     pub password_fingerprint: String,
     #[serde(default, skip_serializing_if = "Option::is_none", with = "django_orm_bridge::serde_datetime::option")]
     pub created: Option<django_orm_bridge::types::DateTime>,
@@ -213,14 +233,14 @@ pub struct New {
 /// a nullable field is `Option<Option<T>>`, `Some(None)` setting it NULL.
 /// It has no field for the primary key: a row's key is not changed (an unknown key in JSON is an
 /// error).
-#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Changes {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub user_id: Option<i32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "django_orm_bridge::__private::secret_absent")]
     pub token_hash: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "django_orm_bridge::__private::secret_absent")]
     pub password_fingerprint: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none", with = "django_orm_bridge::serde_datetime::option")]
     pub created: Option<django_orm_bridge::types::DateTime>,
@@ -228,6 +248,33 @@ pub struct Changes {
     pub expires: Option<django_orm_bridge::types::DateTime>,
     #[serde(default, skip_serializing_if = "Option::is_none", serialize_with = "changes_serde::last_used_ser", deserialize_with = "changes_serde::last_used_de")]
     pub last_used: Option<Option<django_orm_bridge::types::DateTime>>,
+}
+
+impl std::fmt::Debug for New {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("New")
+            .field("id", &self.id)
+            .field("user_id", &self.user_id)
+            .field("token_hash", &django_orm_bridge::__private::SecretDebug)
+            .field("password_fingerprint", &django_orm_bridge::__private::SecretDebug)
+            .field("created", &self.created)
+            .field("expires", &self.expires)
+            .field("last_used", &self.last_used)
+            .finish()
+    }
+}
+
+impl std::fmt::Debug for Changes {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Changes")
+            .field("user_id", &self.user_id)
+            .field("token_hash", &self.token_hash.as_ref().map(|_| django_orm_bridge::__private::SecretDebug))
+            .field("password_fingerprint", &self.password_fingerprint.as_ref().map(|_| django_orm_bridge::__private::SecretDebug))
+            .field("created", &self.created)
+            .field("expires", &self.expires)
+            .field("last_used", &self.last_used)
+            .finish()
+    }
 }
 
 /// The JSON form of `Changes`' nullable fields: absent, `null`, or the value.
@@ -365,8 +412,8 @@ impl django_orm_bridge::SeaOrmModel for Model {
         ActiveModel {
             id: new.id.map_or(sea_orm::ActiveValue::NotSet, sea_orm::ActiveValue::Set),
             user_id: sea_orm::ActiveValue::Set(new.user_id),
-            token_hash: sea_orm::ActiveValue::Set(new.token_hash),
-            password_fingerprint: sea_orm::ActiveValue::Set(new.password_fingerprint),
+            token_hash: sea_orm::ActiveValue::Set(Some(new.token_hash)),
+            password_fingerprint: sea_orm::ActiveValue::Set(Some(new.password_fingerprint)),
             created: new.created.map_or(sea_orm::ActiveValue::NotSet, sea_orm::ActiveValue::Set),
             expires: sea_orm::ActiveValue::Set(new.expires),
             last_used: new.last_used.map_or(sea_orm::ActiveValue::NotSet, |v| sea_orm::ActiveValue::Set(Some(v))),
@@ -377,8 +424,8 @@ impl django_orm_bridge::SeaOrmModel for Model {
         ActiveModel {
             id: sea_orm::ActiveValue::NotSet,
             user_id: changes.user_id.map_or(sea_orm::ActiveValue::NotSet, sea_orm::ActiveValue::Set),
-            token_hash: changes.token_hash.map_or(sea_orm::ActiveValue::NotSet, sea_orm::ActiveValue::Set),
-            password_fingerprint: changes.password_fingerprint.map_or(sea_orm::ActiveValue::NotSet, sea_orm::ActiveValue::Set),
+            token_hash: changes.token_hash.map_or(sea_orm::ActiveValue::NotSet, |v| sea_orm::ActiveValue::Set(Some(v))),
+            password_fingerprint: changes.password_fingerprint.map_or(sea_orm::ActiveValue::NotSet, |v| sea_orm::ActiveValue::Set(Some(v))),
             created: changes.created.map_or(sea_orm::ActiveValue::NotSet, sea_orm::ActiveValue::Set),
             expires: changes.expires.map_or(sea_orm::ActiveValue::NotSet, sea_orm::ActiveValue::Set),
             last_used: changes.last_used.map_or(sea_orm::ActiveValue::NotSet, sea_orm::ActiveValue::Set),

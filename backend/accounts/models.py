@@ -5,9 +5,10 @@ from django.contrib.auth.models import AbstractBaseUser
 from django.db import models
 from django.db.models.functions import Length, Now
 from django.db.models.lookups import Exact
+from django_orm_bridge.models import SharedModel
 
 
-class AuthToken(models.Model):
+class AuthToken(SharedModel):
     """A login token, bound to the password it was issued under.
 
     Only the SHA-256 of the token is stored. The Rust service writes the rows and refuses a
@@ -20,6 +21,9 @@ class AuthToken(models.Model):
     created = models.DateTimeField(auto_now_add=True, db_default=Now())
     expires = models.DateTimeField(db_index=True)
     last_used = models.DateTimeField(null=True, blank=True)
+
+    # Never in the JSON form nor in Debug output of the Rust models (django_orm_bridge).
+    ORM_BRIDGE_SECRET_FIELDS = ["token_hash", "password_fingerprint"]
 
     class Meta:
         constraints = [

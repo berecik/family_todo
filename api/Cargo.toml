@@ -21,7 +21,7 @@ thiserror = "2.0.21"
 
 # The data: the crate generated from the Django models, as SeaORM entities, on SeaOrmStore.
 family-todo-models = { path = "../models_rs", features = ["seaorm"] }
-django_orm_bridge = { version = "0.3", features = ["seaorm"] }
+django_orm_bridge = { version = "0.4", features = ["seaorm"] }
 sea-orm = { version = "1.1.20", default-features = false, features = ["sqlx-postgres", "runtime-tokio-rustls"] }
 
 # Passwords (Django's PBKDF2-SHA256) and tokens.

@@ -3,9 +3,10 @@ from django.db import models
 from django.db.models import Count, Q
 from django.db.models.functions import Now
 from django_orm_bridge import expression, shared
+from django_orm_bridge.models import SharedModel
 
 
-class TodoList(models.Model):
+class TodoList(SharedModel):
     family = models.ForeignKey("families.Family", on_delete=models.CASCADE, related_name="lists")
     title = models.CharField(max_length=200)
     created_by = models.ForeignKey(
@@ -23,7 +24,7 @@ class TodoList(models.Model):
     def open_count(self) -> int: ...
 
 
-class Todo(models.Model):
+class Todo(SharedModel):
     list = models.ForeignKey(TodoList, on_delete=models.CASCADE, related_name="todos")
     title = models.CharField(max_length=200)
     done = models.BooleanField(default=False)

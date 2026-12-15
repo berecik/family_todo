@@ -21,6 +21,31 @@ def test_orm_bridge_export_lists_the_members(db, tmp_path):
     assert members("todos", "TodoList") == {"open_count": ("expression", "int")}
 
 
+@pytest.fixture
+def description(db, tmp_path):
+    output = tmp_path / "models.json"
+    call_command("orm_bridge", "export", "--output", str(output))
+    return {f"{m['app']}.{m['name']}": m for m in json.loads(output.read_text())["models"]}
+
+
+def test_the_apps_models_are_shared_models(description):
+    from django.apps import apps
+    from django_orm_bridge.models import SharedModel
+
+    own = [m for m in apps.get_models() if m._meta.app_label in {"families", "todos", "accounts"}]
+    assert own and all(issubclass(m, SharedModel) for m in own)
+    assert sorted(label for label, m in description.items() if m.get("shared")) == sorted(
+        m._meta.label for m in own
+    )
+
+
+def test_secret_fields_are_marked(description):
+    secret = sorted(
+        f"{label}.{f['name']}" for label, m in description.items() for f in m["fields"] if f.get("secret")
+    )
+    assert secret == ["accounts.AuthToken.password_fingerprint", "accounts.AuthToken.token_hash", "auth.User.password"]
+
+
 def test_timestamps_have_database_defaults(family, user):
     """A writer that omits the timestamp columns (the Rust service, raw SQL) still gets them."""
     with connection.cursor() as cursor:

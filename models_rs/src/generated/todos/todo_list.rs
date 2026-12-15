@@ -54,6 +54,15 @@ pub trait TodoListLike {
         let key = self.id();
         crate::generated::todos::todo::Model::objects(store).filter(crate::generated::todos::todo::fields::LIST_ID.exact(key))
     }
+
+    /// The value of the `@expression` member `open_count`, from the store (Django's `self.open_count`).
+    fn open_count<S: django_orm_bridge::Store>(&self, store: &S) -> impl std::future::Future<Output = Result<i64, django_orm_bridge::StoreError>> + django_orm_bridge::MaybeSend {
+        let key = self.id();
+        async move {
+            let mut found = crate::generated::todos::todo_list::expressions::OPEN_COUNT.values(store, vec![key]).await?;
+            found.pop().map(|(_, value)| value).ok_or_else(|| django_orm_bridge::StoreError::DoesNotExist { model: "todos.TodoList".to_owned() })
+        }
+    }
 }
 
 impl TodoListLike for Model {
