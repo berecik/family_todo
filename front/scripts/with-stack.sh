@@ -108,6 +108,7 @@ done
 (cd "$root/api" && cargo build --quiet --features test-idp)
 DATABASE_URL="postgres://$POSTGRES_USER:$POSTGRES_PASSWORD@$POSTGRES_HOST:$POSTGRES_PORT/$POSTGRES_DB" \
   BIND="127.0.0.1:$port" RUST_LOG="${RUST_LOG:-family_todo_api=warn}" \
+  DEBUG=1 PASSWORD_LOGIN=all \
   TEST_IDP_ISSUER="$TEST_IDP_URL" TEST_IDP_JWKS_URL="$TEST_IDP_URL/jwks" \
   "$root/api/target/debug/family-todo-api" >&2 &
 api_pid=$!

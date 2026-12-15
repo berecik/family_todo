@@ -48,7 +48,8 @@ async fn a_valid_google_token_is_the_identity_of_its_subject() {
         ("Greta", "Example")
     );
     // the keys were fetched once, and are cached for the next token
-    check(&verifier, Provider::Google, &token).await.unwrap();
+    let next = keys().current.sign(&google_claims("g-1001", secs(now())));
+    check(&verifier, Provider::Google, &next).await.unwrap();
     assert_eq!(net.asked(GOOGLE_JWKS), 1);
     // the second audience (the iOS client) and the issuer without its scheme are Google's too
     let claims = with(
@@ -244,7 +245,8 @@ async fn a_rotated_key_is_fetched_and_the_old_one_stops_working_when_withdrawn()
     let start = now();
     let claims = google_claims("g-1", secs(start));
     let old = keys().current.sign(&claims);
-    let new = keys().next.sign(&claims);
+    let old_again = keys().current.sign(&google_claims("g-1", secs(start)));
+    let new = keys().next.sign(&google_claims("g-1", secs(start)));
     let at = |after: i64| start + TimeDelta::seconds(after);
     let verify = |token: String, when: DateTime<Utc>| {
         let verifier = verifier.clone();
@@ -264,7 +266,7 @@ async fn a_rotated_key_is_fetched_and_the_old_one_stops_working_when_withdrawn()
     net.set(GOOGLE_JWKS, jwks(&[&keys().current, &keys().next]));
     verify(new.clone(), at(120)).await.unwrap();
     assert_eq!(net.asked(GOOGLE_JWKS), 2);
-    verify(old.clone(), at(121)).await.unwrap();
+    verify(old_again.clone(), at(121)).await.unwrap();
 
     // The old key is withdrawn: once the cached set has expired, its tokens are refused.
     net.set(GOOGLE_JWKS, jwks(&[&keys().next]));

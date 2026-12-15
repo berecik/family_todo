@@ -123,6 +123,9 @@ pub async fn config(State(state): State<AppState>) -> Json<Value> {
             "configured": providers.configured(Provider::Facebook),
             "app_id": ids.facebook_app_id,
         },
+        // Whether the fronts should show a password form: only where every user may log in
+        // with one (PASSWORD_LOGIN=all, a development service). Otherwise it is staff's alone.
+        "password_login": state.config.password_login == crate::config::PasswordLogin::All,
     });
     #[cfg(feature = "test-idp")]
     {

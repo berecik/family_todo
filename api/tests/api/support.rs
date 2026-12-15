@@ -342,14 +342,28 @@ impl TestApp {
 
     /// With `permits` hashing permits (and the queue that goes with them) instead of one per CPU.
     pub async fn start_custom(limit: RateLimit, permits: Option<usize>) -> TestApp {
-        TestApp::start_configured(limit, permits, None).await
+        TestApp::start_configured(limit, permits, None, "all").await
+    }
+
+    /// As a deployment runs: `PASSWORD_LOGIN` at its default, only staff log in by password.
+    pub async fn start_staff_only() -> TestApp {
+        TestApp::start_configured(RateLimit::default(), None, None, "staff").await
+    }
+
+    pub async fn start_staff_only_with_providers() -> (TestApp, Arc<crate::idp::FakeNet>) {
+        let (_, net) = crate::idp::verifier();
+        let limit = RateLimit::default();
+        (
+            TestApp::start_configured(limit, None, Some(net.clone()), "staff").await,
+            net,
+        )
     }
 
     /// With the providers of `idp.rs` configured, on its fake network: no request leaves the
     /// process. The second value is that network, to change what the providers answer.
     pub async fn start_with_providers(limit: RateLimit) -> (TestApp, Arc<crate::idp::FakeNet>) {
         let (_, net) = crate::idp::verifier();
-        let app = TestApp::start_configured(limit, None, Some(net.clone())).await;
+        let app = TestApp::start_configured(limit, None, Some(net.clone()), "all").await;
         (app, net)
     }
 
@@ -357,6 +371,7 @@ impl TestApp {
         limit: RateLimit,
         permits: Option<usize>,
         providers: Option<Arc<crate::idp::FakeNet>>,
+        password_login: &str,
     ) -> TestApp {
         let db = TestDb::migrated().await;
         let names = ["anna", "ben", "carl", "dora"];
@@ -382,8 +397,15 @@ impl TestApp {
         let made = django(&db.name, Value::Array(ops)).await;
 
         let url = db.url();
-        let mut config =
-            Config::from_lookup(|name| (name == "DATABASE_URL").then(|| url.clone())).unwrap();
+        // The tests' users are Django-made members with passwords: the service runs as the demo
+        // does (DEBUG=1 PASSWORD_LOGIN=all) unless a test asks for a deployment's default.
+        let mut config = Config::from_lookup(|name| match name {
+            "DATABASE_URL" => Some(url.clone()),
+            "DEBUG" => Some("1".to_owned()),
+            "PASSWORD_LOGIN" => Some(password_login.to_owned()),
+            _ => None,
+        })
+        .unwrap();
         config.login_limit = limit;
         let store = family_todo_api::connect(&config.database_url)
             .await

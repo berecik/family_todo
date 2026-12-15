@@ -42,9 +42,11 @@ clean-test-dbs:
 	   OR datname LIKE 'family\_todo\_test\_%'" -At | \
 	  docker compose exec -T db psql -U postgres -d postgres -v ON_ERROR_STOP=1
 
-# The Rust service on http://127.0.0.1:8088 (BIND), on the database Django migrated.
+# The Rust service on http://127.0.0.1:8088 (BIND), on the database Django migrated. As a
+# development service (DEBUG=1 PASSWORD_LOGIN=all): the seeded demo users log in with their
+# password. A deployment sets neither: only staff then log in with a password.
 run-api:
-	cd api && cargo run
+	cd api && DEBUG=$${DEBUG:-1} PASSWORD_LOGIN=$${PASSWORD_LOGIN:-all} cargo run
 
 run-backend:
 	$(BACKEND) python manage.py runserver

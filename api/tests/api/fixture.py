@@ -45,6 +45,7 @@ for op in json.loads(os.environ["FIXTURE_SPEC"]):
             first_name=op.get("first_name", ""),
             last_name=op.get("last_name", ""),
             is_active=op.get("active", True),
+            is_staff=op.get("staff", False),
             email=op.get("email", ""),
         )
         if op.get("password") is None:
@@ -176,6 +177,21 @@ for op in json.loads(os.environ["FIXTURE_SPEC"]):
     elif kind == "memberships":
         out["values"].append(
             sorted([m.family.name, m.user.username, m.role] for m in Membership.objects.select_related("family", "user"))
+        )
+    elif kind == "family_id":
+        out["values"].append(Family.objects.get(name=op["name"]).pk)
+    elif kind == "display_names":  # Django's rule for a name an email may print
+        out["values"].append(
+            [outbox.display_name(User(first_name=f, last_name=l, username=u)) for f, l, u in op["names"]]
+        )
+    elif kind == "is_open_at":  # Invitation.is_open at the instants given, per invitation
+        from datetime import datetime
+
+        out["values"].append(
+            [
+                {str(i.pk): i.is_open(datetime.fromisoformat(at)) for i in Invitation.objects.all()}
+                for at in op["instants"]
+            ]
         )
     elif kind == "contract":  # what the Rust side repeats by hand, to compare
         out["values"].append(

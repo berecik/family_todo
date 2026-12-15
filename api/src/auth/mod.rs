@@ -57,6 +57,9 @@ pub struct AuthCounters {
 enum Refusal {
     UnknownUser,
     Inactive,
+    /// `PASSWORD_LOGIN=staff` (the default) and the user is not staff: members have no password
+    /// login, whatever password they have.
+    NotStaff,
     Unverifiable(Unverifiable),
     PasswordTooLong,
     WrongPassword,
@@ -124,9 +127,13 @@ pub async fn authenticate(
             .first()
             .await?
     };
+    // A refusal here takes the path of an unknown user: the same PBKDF2 work as a wrong
+    // password, the same answer.
+    let staff_only = state.config.password_login == crate::config::PasswordLogin::Staff;
     let stored = match &found {
-        Some(u) if u.is_active => stored_password(u),
-        Some(_) => Err(Refusal::Inactive),
+        Some(u) if !u.is_active => Err(Refusal::Inactive),
+        Some(u) if staff_only && !u.is_staff => Err(Refusal::NotStaff),
+        Some(u) => stored_password(u),
         None => Err(Refusal::UnknownUser),
     };
 

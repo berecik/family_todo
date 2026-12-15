@@ -1,9 +1,11 @@
 //! Who a provider says the user is: Google, Apple and Facebook tokens, verified.
 //!
 //! - **OIDC ID tokens** (Google, Apple, Facebook Limited Login) are JWTs: the signature is checked
-//!   against the provider's published keys (its JWKS, fetched over HTTPS, cached, refetched when a
-//!   token names a key the cache does not have), then `iss`, `aud` (one of our client ids, and no
-//!   other audience), `exp`, `iat`/`nbf` and `nonce`. Only RS256 is accepted, whatever the token's
+//!   against the provider's published keys (its JWKS, fetched over HTTPS, cached per provider,
+//!   refetched when a token names a key the cache does not have, at most once a minute per
+//!   provider), then `iss`, `aud` (one of our client ids, and no other audience), `exp`,
+//!   `iat`/`nbf`, that it was issued in the last 10 minutes, `nonce`, and that it was not
+//!   accepted before (a token signs in once). Only RS256 is accepted, whatever the token's
 //!   header asks for: `none`, and HS256 keyed with the public key, are refused before any key is
 //!   used.
 //! - **Facebook's classic access tokens** (the web and Android SDKs) are opaque: Facebook's Graph
@@ -59,6 +61,14 @@ const MIN_REFETCH: TimeDelta = TimeDelta::seconds(60);
 const FAILED_FETCH_PAUSE: TimeDelta = TimeDelta::seconds(10);
 /// Clock skew allowed on `exp`, `nbf` and `iat`.
 const LEEWAY_SECS: i64 = 60;
+/// An ID token is used right after the provider made it: one whose `iat` is older than this
+/// (10 minutes, plus the skew) is refused, whatever its `exp` says. A token without `iat` is
+/// refused too (all three providers set it).
+pub const MAX_TOKEN_AGE_SECS: i64 = 10 * 60;
+/// ID tokens remembered as used, at most. Only tokens that passed every check are remembered,
+/// each until its `exp`, so this many valid sign-ins within a token's life are needed to fill
+/// it; a full memory refuses new sign-ins (503) rather than forget a used token.
+pub const MAX_REMEMBERED_TOKENS: usize = 200_000;
 const NONCE_CHARS: std::ops::RangeInclusive<usize> = 16..=200;
 /// allauth's `SocialAccount.uid` holds 191 characters.
 const MAX_UID_CHARS: usize = 191;
@@ -369,6 +379,10 @@ pub enum Reason {
     Subject,
     /// This kind of credential is not one the provider gives.
     WrongCredential,
+    /// Issued more than [`MAX_TOKEN_AGE_SECS`] ago, or it does not say when.
+    TooOld,
+    /// This token was accepted before: a provider's ID token signs in once.
+    Replayed,
     /// Facebook's Graph says the access token is not a valid user token.
     Graph,
 }
@@ -384,17 +398,61 @@ struct KeySet {
     fresh_until: DateTime<Utc>,
 }
 
+/// One provider's keys. The cache is read and written under a short lock that is never held
+/// across the network; `fetching` lets one fetch at a time run for this provider, and only
+/// those who need that fetch wait for it. Another provider has its own, so a slow or failing
+/// provider delays nobody else, and a sign-in whose key is cached waits for nothing.
 #[derive(Default)]
-struct Keys {
-    sets: HashMap<String, KeySet>,
-    failed: HashMap<String, DateTime<Utc>>,
+struct ProviderKeys {
+    cache: std::sync::Mutex<KeyCache>,
+    fetching: tokio::sync::Mutex<()>,
+}
+
+#[derive(Default)]
+struct KeyCache {
+    set: Option<KeySet>,
+    failed: Option<DateTime<Utc>>,
+}
+
+enum Cached {
+    Key(DecodingKey),
+    Refused(Refused),
+    /// Not in a fresh set, and a fetch is allowed now.
+    Fetch,
+}
+
+impl KeyCache {
+    fn look(&self, kid: &str, now: DateTime<Utc>) -> Cached {
+        if let Some(set) = &self.set
+            && now >= set.fetched
+            && now < set.fresh_until
+        {
+            if let Some(key) = set.keys.get(kid) {
+                return Cached::Key(key.clone());
+            }
+            // an unknown kid: the provider may have rotated, but it is asked at most once per
+            // MIN_REFETCH (per provider), whatever kids are made up
+            if now - set.fetched < MIN_REFETCH {
+                return Cached::Refused(Refused::Invalid(Reason::UnknownKey));
+            }
+        }
+        if self
+            .failed
+            .is_some_and(|at| now >= at && now - at < FAILED_FETCH_PAUSE)
+        {
+            return Cached::Refused(Refused::Unavailable);
+        }
+        Cached::Fetch
+    }
 }
 
 pub struct Verifier {
     providers: Providers,
     fetch: Arc<dyn Fetch>,
-    /// By JWKS URL. Held across a fetch, so one fetch at a time serves everybody waiting for it.
-    keys: tokio::sync::Mutex<Keys>,
+    /// By JWKS URL; only the configured ones ever get an entry.
+    keys: std::sync::Mutex<HashMap<String, Arc<ProviderKeys>>>,
+    /// The ID tokens accepted, each until its expiry (seconds): see [`Verifier::first_use`].
+    used: std::sync::Mutex<HashMap<[u8; 32], i64>>,
 }
 
 #[derive(Deserialize)]
@@ -420,6 +478,11 @@ struct Claims {
     nbf: Option<f64>,
     #[serde(default)]
     nonce: Option<String>,
+    #[serde(default)]
+    jti: Option<String>,
+    /// Contact data only. `email_verified` is deliberately not read: nothing is ever found,
+    /// linked or decided by an email here, verified or not (`auth/social.rs`); before anything
+    /// is (a mail to this address, say), store it only when the provider says it is verified.
     #[serde(default)]
     email: Option<String>,
     #[serde(default)]
@@ -453,7 +516,8 @@ impl Verifier {
         Verifier {
             providers,
             fetch,
-            keys: tokio::sync::Mutex::default(),
+            keys: std::sync::Mutex::default(),
+            used: std::sync::Mutex::default(),
         }
     }
 
@@ -576,6 +640,12 @@ impl Verifier {
         {
             return Err(invalid(Reason::NotYetValid));
         }
+        if !claims
+            .iat
+            .is_some_and(|iat| at - iat <= MAX_TOKEN_AGE_SECS as f64 + leeway)
+        {
+            return Err(invalid(Reason::TooOld));
+        }
         let expected = nonce_claim(nonce);
         if !claims
             .nonce
@@ -588,6 +658,10 @@ impl Verifier {
             .sub
             .filter(|sub| acceptable_uid(sub))
             .ok_or(invalid(Reason::Subject))?;
+        // Last, when everything else holds: this token signs in once. Whoever saw it on its
+        // way (with its nonce) cannot use it again.
+        let expires = claims.exp.unwrap_or(at) as i64 + LEEWAY_SECS;
+        self.first_use(provider, claims.jti.as_deref(), token, expires, now)?;
         Ok(Identity {
             provider,
             uid,
@@ -597,6 +671,48 @@ impl Verifier {
         })
     }
 
+    /// Remembers an accepted ID token until it expires, and refuses one remembered already.
+    /// The token is known by its `jti` (signed, so not the sender's to change) or, without one,
+    /// by its own hash. In memory: enough for one instance of the service; several instances
+    /// need this in a store they share. Facebook's access tokens are not remembered: its SDK
+    /// gives the same token again while it lives, so a second sign-in with it is ordinary.
+    fn first_use(
+        &self,
+        provider: Provider,
+        jti: Option<&str>,
+        token: &str,
+        expires: i64,
+        now: DateTime<Utc>,
+    ) -> Result<(), Refused> {
+        let mut hasher = Sha256::new();
+        hasher.update(provider.as_str().as_bytes());
+        match jti.filter(|jti| !jti.is_empty()) {
+            Some(jti) => hasher.update([b"\0jti\0", jti.as_bytes()].concat()),
+            None => hasher.update([b"\0tok\0", token.as_bytes()].concat()),
+        }
+        let key: [u8; 32] = hasher.finalize().into();
+        let mut used = self.used.lock().unwrap_or_else(|e| e.into_inner());
+        if used.get(&key).is_some_and(|until| now.timestamp() < *until) {
+            return Err(Refused::Invalid(Reason::Replayed));
+        }
+        if used.len() >= MAX_REMEMBERED_TOKENS {
+            used.retain(|_, until| now.timestamp() < *until);
+            if used.len() >= MAX_REMEMBERED_TOKENS {
+                tracing::error!("the memory of used provider tokens is full");
+                return Err(Refused::Unavailable);
+            }
+        }
+        used.insert(key, expires);
+        Ok(())
+    }
+
+    /// How many used tokens are remembered at `now` (the expired ones are dropped first).
+    pub fn remembered(&self, now: DateTime<Utc>) -> usize {
+        let mut used = self.used.lock().unwrap_or_else(|e| e.into_inner());
+        used.retain(|_, until| now.timestamp() < *until);
+        used.len()
+    }
+
     /// The provider's key `kid`, from the cache or fetched.
     async fn key(
         &self,
@@ -604,42 +720,41 @@ impl Verifier {
         kid: &str,
         now: DateTime<Utc>,
     ) -> Result<DecodingKey, Refused> {
-        let mut keys = self.keys.lock().await;
-        let (fresh, refetch_allowed) = match keys.sets.get(jwks_url) {
-            Some(set) => (
-                now < set.fresh_until && now >= set.fetched,
-                now - set.fetched >= MIN_REFETCH || now < set.fetched,
-            ),
-            None => (false, true),
+        let provider = {
+            let mut keys = self.keys.lock().unwrap_or_else(|e| e.into_inner());
+            keys.entry(jwks_url.to_owned()).or_default().clone()
         };
-        if fresh {
-            if let Some(key) = keys.sets[jwks_url].keys.get(kid) {
-                return Ok(key.clone());
-            }
-            if !refetch_allowed {
-                return Err(Refused::Invalid(Reason::UnknownKey));
-            }
+        let look = || {
+            let cache = provider.cache.lock().unwrap_or_else(|e| e.into_inner());
+            cache.look(kid, now)
+        };
+        match look() {
+            Cached::Key(key) => return Ok(key),
+            Cached::Refused(refused) => return Err(refused),
+            Cached::Fetch => {}
         }
-        if keys
-            .failed
-            .get(jwks_url)
-            .is_some_and(|at| now >= *at && now - *at < FAILED_FETCH_PAUSE)
-        {
-            return Err(Refused::Unavailable);
+        // One fetch at a time for this provider; whoever waited looks again at what it brought.
+        let _fetching = provider.fetching.lock().await;
+        match look() {
+            Cached::Key(key) => return Ok(key),
+            Cached::Refused(refused) => return Err(refused),
+            Cached::Fetch => {}
         }
-        match self.fetch_keys(jwks_url, now).await {
+        let fetched = self.fetch_keys(jwks_url, now).await;
+        let mut cache = provider.cache.lock().unwrap_or_else(|e| e.into_inner());
+        match fetched {
             Some(set) => {
-                keys.failed.remove(jwks_url);
                 let key = set.keys.get(kid).cloned();
-                keys.sets.insert(jwks_url.to_owned(), set);
+                cache.failed = None;
+                cache.set = Some(set);
                 key.ok_or(Refused::Invalid(Reason::UnknownKey))
             }
             None => {
                 // What was cached is not used past its time: no keys, no sign-in.
                 tracing::warn!("a provider's keys could not be fetched");
-                keys.failed.insert(jwks_url.to_owned(), now);
-                if !fresh {
-                    keys.sets.remove(jwks_url);
+                cache.failed = Some(now);
+                if cache.set.as_ref().is_some_and(|set| now >= set.fresh_until) {
+                    cache.set = None;
                 }
                 Err(Refused::Unavailable)
             }

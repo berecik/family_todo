@@ -60,6 +60,12 @@ fn routes(app: &TestApp) -> Vec<(Method, String, Option<Value>)> {
             "/invitations/accept".into(),
             Some(json!({"token": "A".repeat(43)})),
         ),
+        (
+            Method::POST,
+            "/invitations/preview".into(),
+            Some(json!({"token": "A".repeat(43)})),
+        ),
+        (Method::POST, format!("/families/{family}/leave"), None),
     ]
 }
 

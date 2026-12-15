@@ -3,6 +3,7 @@
 //! it, and the title and date rules.
 
 pub mod auth;
+pub mod families;
 pub mod invitations;
 pub mod lists;
 pub mod me;
@@ -89,6 +90,54 @@ impl From<&user::Model> for UserOut {
             last_name: u.last_name.clone(),
         }
     }
+}
+
+/// A name fit to show to somebody who does not know the person (the question "Join the family?
+/// Invited by ..."): the full name, else the user name unless the service made it up for a
+/// provider's user; at most 60 characters; only letters, digits, spaces and `.'’-_`; nothing
+/// shaped like a host or an address. Names come from the providers' accounts, which anybody
+/// names as they like. `None`: say "somebody" instead.
+///
+/// The same rule as Django's `accounts.outbox.display_name` (the email's);
+/// `api/tests/api/invitations.rs` compares the two on the same names.
+pub fn display_name(first_name: &str, last_name: &str, username: &str) -> Option<String> {
+    const MAX_NAME_CHARS: usize = 60;
+    let one_line = |text: &str| {
+        let kept: String = text
+            .chars()
+            .filter(|c| !c.is_control() || c.is_whitespace())
+            .collect();
+        kept.split_whitespace().collect::<Vec<_>>().join(" ")
+    };
+    let cut = |text: &str| text.chars().take(MAX_NAME_CHARS).collect::<String>();
+    let mut name = cut(&one_line(&format!("{first_name} {last_name}")))
+        .trim()
+        .to_owned();
+    if name.is_empty() && !made_for_a_provider(username) {
+        name = cut(username);
+    }
+    let word = |c: char| c.is_alphanumeric() || c == '_';
+    let only_a_name = name.chars().all(|c| word(c) || " .'’-".contains(c));
+    let lower = name.to_lowercase();
+    let chars: Vec<char> = name.chars().collect();
+    let like_a_host = lower.contains("www.")
+        || lower.contains("http")
+        || lower.contains("hxxp")
+        || chars
+            .windows(4)
+            .any(|w| word(w[0]) && w[1] == '.' && word(w[2]) && word(w[3]));
+    (!name.is_empty() && only_a_name && !like_a_host).then_some(name)
+}
+
+/// `<provider>_<16 hex>`: the user name `auth/social.rs` gives a provider's user.
+fn made_for_a_provider(username: &str) -> bool {
+    username.split_once('_').is_some_and(|(provider, rest)| {
+        ["google", "apple", "facebook", "test"].contains(&provider)
+            && rest.len() == 16
+            && rest
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    })
 }
 
 /// The `max_length` of `TodoList.title` and `Todo.title`.

@@ -71,6 +71,12 @@ impl TestKey {
         jsonwebtoken::encode(&header, claims, &EncodingKey::from_rsa_der(der.as_bytes())).unwrap()
     }
 
+    /// A token signed by this key with a header of the caller's making (`jku`, `x5u`, ...).
+    pub fn sign_with_header(&self, header: &Header, claims: &Value) -> String {
+        let der = self.private.to_pkcs1_der().unwrap();
+        jsonwebtoken::encode(header, claims, &EncodingKey::from_rsa_der(der.as_bytes())).unwrap()
+    }
+
     /// The attack: an HS256 token whose HMAC key is this key's public key (PEM), which a verifier
     /// that lets the token choose its algorithm would accept.
     pub fn sign_hs256_with_the_public_key(&self, claims: &Value) -> String {
@@ -216,10 +222,11 @@ pub fn verifier() -> (Arc<Verifier>, Arc<FakeNet>) {
 
 pub const NONCE: &str = "nonce-of-this-sign-in-0123456789";
 
-/// The claims of a good Google token for `sub`, valid around `now` (seconds).
+/// The claims of a good Google token for `sub`, valid around `now` (seconds). Every call is
+/// another token (its `jti`): a provider's token is accepted once.
 pub fn google_claims(sub: &str, now: i64) -> Value {
     json!({
-        "iss": GOOGLE_ISS, "aud": GOOGLE_AUD, "sub": sub,
+        "iss": GOOGLE_ISS, "aud": GOOGLE_AUD, "sub": sub, "jti": crate::support::random_hex(8),
         "iat": now - 10, "exp": now + 3600, "nonce": nonce_claim(NONCE),
         "email": format!("{sub}@example.org"), "email_verified": true,
         "given_name": "Greta", "family_name": "Example",

@@ -21,7 +21,7 @@ use django_orm_bridge::StoreError;
 use django_orm_bridge::types::DateTime;
 use family_todo_models::accounts::outgoing_email;
 use family_todo_models::auth::user;
-use family_todo_models::families::invitation::custom::{InvitationOpen, LIFETIME_DAYS};
+use family_todo_models::families::invitation::custom::{InvitationOpen, LIFETIME_DAYS, open_at};
 use family_todo_models::families::{family, invitation, membership};
 use serde::{Deserialize, Serialize};
 use tokio::time::Instant;
@@ -143,12 +143,7 @@ pub async fn create(
     let now = now();
     let of_family = invitation::fields::FAMILY_ID.exact(family.id);
     let open = invitation::Model::objects(store)
-        .filter(
-            of_family.clone()
-                & invitation::fields::ACCEPTED_AT.isnull(true)
-                & invitation::fields::REVOKED_AT.isnull(true)
-                & invitation::fields::EXPIRES.gt(now),
-        )
+        .filter(of_family.clone() & open_at(now))
         .count()
         .await?;
     let today = invitation::Model::objects(store)
@@ -200,6 +195,7 @@ pub async fn create(
             created: None,
             sent_at: None,
             attempts: None,
+            retry_at: None,
             last_error: String::new(),
         })
         .await?;
@@ -275,16 +271,7 @@ pub async fn revoke(
             ..Default::default()
         })
         .await?;
-    outgoing_email::Model::objects(&tx)
-        .filter(
-            outgoing_email::fields::INVITATION_ID.exact(invitation_id)
-                & outgoing_email::fields::SENT_AT.isnull(true),
-        )
-        .update(outgoing_email::Changes {
-            token: Some(String::new()),
-            ..Default::default()
-        })
-        .await?;
+    forget_mail_token(&tx, invitation_id).await?;
     tx.commit().await?;
     if revoked == 0 {
         // Accepted between the read and the update, or revoked already.
@@ -306,7 +293,96 @@ pub async fn revoke(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// The body of `POST /invitations/accept`. No `Debug`: nothing should print the token.
+/// The link's token in the outbox rows of an invitation is emptied: when the invitation is
+/// revoked or accepted, a mail of it that was not sent yet must not carry a working link, and
+/// the token must not wait in the table.
+async fn forget_mail_token<S: django_orm_bridge::Store>(
+    store: &S,
+    invitation_id: i64,
+) -> Result<(), ApiError> {
+    outgoing_email::Model::objects(store)
+        .filter(outgoing_email::fields::INVITATION_ID.exact(invitation_id))
+        .update(outgoing_email::Changes {
+            token: Some(String::new()),
+            ..Default::default()
+        })
+        .await?;
+    Ok(())
+}
+
+/// What a link leads to, for the question the fronts ask before anybody joins: the family's
+/// name and who invited, and nothing else.
+#[derive(Serialize)]
+pub struct Preview {
+    pub family_name: String,
+    /// The inviter's name when it is fit to show ([`super::display_name`]), else `null`.
+    pub invited_by: Option<String>,
+}
+
+/// `POST /invitations/preview`: what the link of this token is, without using it. Limited with
+/// the accepts, and refused as they are: an unknown, used, revoked, expired or malformed token
+/// gets the one `invitation_refused`.
+pub async fn preview(
+    State(state): State<AppState>,
+    ClientAddr(addr): ClientAddr,
+    auth: AuthUser,
+    ApiJson(body): ApiJson<Accept>,
+) -> Result<Json<Preview>, ApiError> {
+    let reservation = state
+        .accept_limiter
+        .reserve(&format!("user:{}", auth.user.id), addr, Instant::now())
+        .map_err(|wait| ApiError::RateLimited {
+            retry_after_secs: limiter::retry_after_secs(wait),
+        })?;
+    match preview_token(&state, &body.token).await {
+        // released, not "succeeded": looking at a link clears no count of refused ones
+        Ok(preview) => {
+            reservation.release();
+            Ok(Json(preview))
+        }
+        Err(ApiError::InvitationRefused) => {
+            reservation.failed();
+            Err(ApiError::InvitationRefused)
+        }
+        Err(other) => {
+            reservation.release();
+            Err(other)
+        }
+    }
+}
+
+async fn preview_token(state: &AppState, link_token: &str) -> Result<Preview, ApiError> {
+    if !token::looks_like_token(link_token) {
+        return Err(ApiError::InvitationRefused);
+    }
+    let store = &*state.store;
+    let row = invitation::Model::objects(store)
+        .filter(invitation::fields::TOKEN_HASH.exact(token::token_hash(link_token)))
+        .first()
+        .await?
+        .filter(|row| row.is_open(now()))
+        .ok_or(ApiError::InvitationRefused)?;
+    let family = family::Model::objects(store)
+        .get(family::fields::ID.exact(row.family_id))
+        .await?;
+    let inviter = match row.invited_by_id {
+        Some(id) => {
+            user::Model::objects(store)
+                .filter(user::fields::ID.exact(id))
+                .first()
+                .await?
+        }
+        None => None,
+    };
+    Ok(Preview {
+        family_name: family.name,
+        invited_by: inviter
+            .and_then(|u| super::display_name(&u.first_name, &u.last_name, &u.username)),
+    })
+}
+
+/// The body of `POST /invitations/accept` and `/invitations/preview`. No `Debug`: nothing
+/// should print the token.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Accept {
@@ -403,12 +479,7 @@ async fn accept_token(
     // Single use: the row is taken only while it is still open. A second request with the same
     // token waits for this transaction and then matches nothing.
     let taken = invitation::Model::objects(&tx)
-        .filter(
-            by_hash
-                & invitation::fields::ACCEPTED_AT.isnull(true)
-                & invitation::fields::REVOKED_AT.isnull(true)
-                & invitation::fields::EXPIRES.gt(now),
-        )
+        .filter(by_hash & open_at(now))
         .update(invitation::Changes {
             accepted_by_id: Some(Some(user.id)),
             accepted_at: Some(Some(now)),
@@ -440,6 +511,8 @@ async fn accept_token(
         }
         Err(other) => return Err(other.into()),
     }
+    // a mail of it not sent yet has nothing to carry any more
+    forget_mail_token(&tx, row.id).await?;
     tx.commit().await?;
     tracing::info!(
         invitation_id = row.id,

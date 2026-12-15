@@ -132,6 +132,8 @@ pub fn app(state: AppState) -> Router {
             delete(routes::invitations::revoke),
         )
         .route("/invitations/accept", post(routes::invitations::accept))
+        .route("/invitations/preview", post(routes::invitations::preview))
+        .route("/families/{id}/leave", post(routes::families::leave))
         .route("/me", get(routes::me::me))
         .route(
             "/families/{id}/lists",

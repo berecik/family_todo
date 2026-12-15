@@ -29,3 +29,12 @@ pub trait InvitationOpen: InvitationShared {
 }
 
 impl<T: InvitationShared> InvitationOpen for T {}
+
+/// The rows `is_open(now)` is true of, as a condition for a query: what the service counts and
+/// accepts with, written here beside `is_open` so that the two are one rule to keep
+/// (`api/tests/api/invitations.rs` compares them, and Django's, at the boundary).
+pub fn open_at(now: django_orm_bridge::types::DateTime) -> django_orm_bridge::Q<Model> {
+    super::fields::ACCEPTED_AT.isnull(true)
+        & super::fields::REVOKED_AT.isnull(true)
+        & super::fields::EXPIRES.gt(now)
+}

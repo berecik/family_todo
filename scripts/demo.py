@@ -104,6 +104,9 @@ def environment(db: str) -> dict[str, str]:
     env.pop("VIRTUAL_ENV", None)
     env.update(
         DEBUG="1",
+        # the demo users are members with passwords: the API lets every user log in with one
+        # only as a development service (DEBUG=1 beside it)
+        PASSWORD_LOGIN="all",
         POSTGRES_DB=db,
         POSTGRES_USER="postgres",
         POSTGRES_PASSWORD="postgres",

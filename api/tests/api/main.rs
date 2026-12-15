@@ -5,6 +5,7 @@ mod idp;
 mod support;
 
 mod endpoints;
+mod hardening;
 mod identity;
 mod invitations;
 mod limiter;

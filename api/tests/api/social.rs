@@ -49,6 +49,7 @@ async fn config_says_no_provider_is_configured_by_default() {
             "google": {"configured": false, "web_client_id": null, "ios_client_id": null},
             "apple": {"configured": false, "services_id": null, "bundle_id": null},
             "facebook": {"configured": false, "app_id": null},
+            "password_login": true,
         })
     );
     // and each is refused, whatever is sent: nothing is fetched, nobody is signed in
@@ -94,6 +95,7 @@ async fn config_gives_the_public_ids_and_never_the_secret() {
             "google": {"configured": true, "web_client_id": GOOGLE_AUD, "ios_client_id": null},
             "apple": {"configured": true, "services_id": APPLE_AUD, "bundle_id": null},
             "facebook": {"configured": true, "app_id": FACEBOOK_APP},
+            "password_login": true,
         })
     );
     assert!(!r.body.to_string().contains(app_secret()));
@@ -356,8 +358,9 @@ async fn one_subject_at_two_providers_is_two_users_and_facebooks_two_tokens_are_
 async fn first_sign_ins_of_one_identity_at_once_make_one_user() {
     let (app, _) = TestApp::start_with_providers(RateLimit::default()).await;
     let before = user_count(&app).await;
-    let token = google("g-racer");
-    let answers = futures(8, |_| app.sign_in_with("google", &token)).await;
+    // eight devices of one person: eight tokens of the provider (a token is accepted once)
+    let tokens: Vec<String> = (0..8).map(|_| google("g-racer")).collect();
+    let answers = futures(8, |i| app.sign_in_with("google", &tokens[i])).await;
     let mut users = Vec::new();
     for r in answers {
         assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
