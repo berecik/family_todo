@@ -26,8 +26,21 @@ pub const LOGIN_SLOWDOWN_AFTER: u32 = 20;
 pub const LOGIN_SLOWDOWN_STEP: Duration = Duration::from_millis(250);
 pub const LOGIN_SLOWDOWN_MAX: Duration = Duration::from_secs(5);
 pub const LOGIN_WINDOW: Duration = Duration::from_secs(5 * 60);
-/// At most this many keys in each of the limiter's maps.
-pub const LOGIN_LIMITER_MAX_KEYS: usize = 10_000;
+/// At most this many keys in each of the limiter's maps (a window: a few hundred bytes with its
+/// name, so about 20 MB at most for both maps).
+///
+/// Why filling a map is far more expensive than what it protects: a window at or over its limit
+/// is never evicted, so to push live, protected entries out an attacker must make the map hold
+/// 50 000 windows at their limit, within one window of 5 minutes. A pair reaches its limit after
+/// 10 failed logins, a name its slow-down threshold after 20: that is at least 500 000 failed
+/// logins in 5 minutes for the pair/address map (1 000 000 for the names), each of which costs
+/// the service 1.5 M PBKDF2 rounds (~0.16 s of one CPU, one permit of a semaphore of one per CPU):
+/// the service can verify about 1 900 per CPU in 5 minutes, so the map cannot be filled before
+/// its windows expire unless the attacker has ~260 times the service's CPUs of throughput. Even
+/// then the limiter fails closed: new keys share the overflow bucket.
+pub const LOGIN_LIMITER_MAX_KEYS: usize = 50_000;
+/// Failed logins allowed, together, to all keys that a saturated map cannot track alone.
+pub const LOGIN_OVERFLOW_FAILURES: u32 = 10;
 
 #[derive(Clone)]
 pub struct Config {
@@ -55,6 +68,7 @@ pub struct RateLimit {
     pub account_step: Duration,
     pub account_max_delay: Duration,
     pub max_keys: usize,
+    pub overflow_allowance: u32,
 }
 
 impl Default for RateLimit {
@@ -68,6 +82,7 @@ impl Default for RateLimit {
             account_step: LOGIN_SLOWDOWN_STEP,
             account_max_delay: LOGIN_SLOWDOWN_MAX,
             max_keys: LOGIN_LIMITER_MAX_KEYS,
+            overflow_allowance: LOGIN_OVERFLOW_FAILURES,
         }
     }
 }

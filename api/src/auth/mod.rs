@@ -16,7 +16,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use axum::extract::FromRequestParts;
 use axum::http::header::AUTHORIZATION;
 use axum::http::request::Parts;
-use chrono::{TimeDelta, Utc};
+use chrono::{SubsecRound, TimeDelta, Utc};
 use django_orm_bridge::types::DateTime;
 use family_todo_models::accounts::auth_token::{self, AuthTokenLike};
 use family_todo_models::auth::user;
@@ -120,7 +120,8 @@ pub async fn issue_token(
     user: &user::Model,
 ) -> Result<(String, DateTime), ApiError> {
     let token = token::new_token();
-    let expires = Utc::now().fixed_offset() + state.config.token_ttl;
+    // PostgreSQL keeps microseconds: answer with the value as stored.
+    let expires = (Utc::now().fixed_offset() + state.config.token_ttl).trunc_subsecs(6);
     auth_token::Model::objects(&*state.store)
         .create(auth_token::New {
             id: None,

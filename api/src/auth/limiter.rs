@@ -13,9 +13,14 @@
 //! clears the pair and gives the address slot back; any other error gives both back.
 //! Requests whose address is unknown share one bucket instead of the first two.
 //!
-//! Each map holds at most `max_keys` keys (expired ones are dropped first, then the oldest), so
-//! the limiter cannot be made to eat memory. It lives in one process: several instances each
-//! count on their own, and a large distributed attack is not stopped by it.
+//! **Bounded, and failing closed.** Each map holds at most `max_keys` windows. When a new key
+//! finds its map full, expired windows go first, then the oldest window that is still below its
+//! allowance; a window at or over its limit (or its slow-down threshold) is never evicted, so
+//! nobody can flush their own block by creating keys. When nothing can go, the new key is not
+//! tracked alone: it shares the map's overflow bucket, which has a small allowance (and, for the
+//! names, gives its delay to every name not tracked alone). Expired windows are also swept every
+//! few hundred calls. It lives in one process: several instances each count on their own, and a
+//! large distributed attack is not stopped by it.
 
 use std::collections::HashMap;
 use std::hash::Hash;
@@ -29,6 +34,8 @@ use crate::config::RateLimit;
 
 /// User names are keyed by their first characters only (Django allows 150).
 const MAX_NAME_CHARS: usize = 150;
+/// Expired windows are swept every this many calls.
+const SWEEP_EVERY: u64 = 256;
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 enum Key {
@@ -42,60 +49,151 @@ enum Key {
 struct Window {
     started: Instant,
     count: u32,
+    /// The key's allowance: at or over it, the window is never evicted.
+    allowed: u32,
 }
 
-/// Windows by key, at most `cap` of them.
+impl Window {
+    fn new(now: Instant, allowed: u32) -> Window {
+        Window {
+            started: now,
+            count: 0,
+            allowed,
+        }
+    }
+
+    fn live(&self, now: Instant, window: Duration) -> bool {
+        now.saturating_duration_since(self.started) < window
+    }
+}
+
+/// Where an attempt is counted: its own window, or the map's overflow bucket.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Slot<K> {
+    Own(K),
+    Overflow,
+}
+
+/// Windows by key, at most `cap` of them, and the overflow bucket.
 struct Windows<K> {
     map: HashMap<K, Window>,
+    overflow: Window,
+    cap: usize,
+    window: Duration,
+    calls: u64,
+    /// While set and in the future, keys that are not tracked alone count in the overflow.
+    saturated_until: Option<Instant>,
+    warned_at: Option<Instant>,
+    name: &'static str,
 }
 
 impl<K: Eq + Hash + Clone> Windows<K> {
-    fn new() -> Self {
+    fn new(name: &'static str, cap: usize, window: Duration, overflow_allowed: u32) -> Self {
+        let now = Instant::now();
         Windows {
             map: HashMap::new(),
+            overflow: Window::new(now, overflow_allowed),
+            cap,
+            window,
+            calls: 0,
+            saturated_until: None,
+            warned_at: None,
+            name,
         }
     }
 
-    /// The count of `key` in its current window.
-    fn count(&self, key: &K, now: Instant, window: Duration) -> (u32, Duration) {
-        match self.map.get(key) {
-            Some(w) if now.saturating_duration_since(w.started) < window => {
-                (w.count, window - now.saturating_duration_since(w.started))
-            }
-            _ => (0, Duration::ZERO),
-        }
+    fn sweep(&mut self, now: Instant) {
+        let window = self.window;
+        self.map.retain(|_, w| w.live(now, window));
     }
 
-    fn add(&mut self, key: K, now: Instant, window: Duration, cap: usize) {
-        if !self.map.contains_key(&key) && self.map.len() >= cap {
-            self.map
-                .retain(|_, w| now.saturating_duration_since(w.started) < window);
-            if self.map.len() >= cap {
-                let oldest = self
-                    .map
-                    .iter()
-                    .min_by_key(|(_, w)| w.started)
-                    .map(|(k, _)| k.clone());
-                if let Some(oldest) = oldest {
-                    self.map.remove(&oldest);
+    fn saturated(&self, now: Instant) -> bool {
+        self.saturated_until.is_some_and(|until| now < until)
+    }
+
+    /// The slot of `key`, making a window for it when there is room (see the module's doc).
+    fn slot(&mut self, key: &K, allowed: u32, now: Instant) -> Slot<K> {
+        self.calls += 1;
+        if self.calls.is_multiple_of(SWEEP_EVERY) {
+            self.sweep(now);
+        }
+        if self.map.contains_key(key) {
+            return Slot::Own(key.clone());
+        }
+        if self.map.len() >= self.cap {
+            self.sweep(now);
+        }
+        if self.map.len() >= self.cap {
+            let window = self.window;
+            let victim = self
+                .map
+                .iter()
+                .filter(|(_, w)| w.count < w.allowed || !w.live(now, window))
+                .min_by_key(|(_, w)| w.started)
+                .map(|(k, _)| k.clone());
+            match victim {
+                Some(victim) => {
+                    self.map.remove(&victim);
+                }
+                None => {
+                    self.saturated_until = Some(now + self.window);
+                    if self
+                        .warned_at
+                        .is_none_or(|t| now.saturating_duration_since(t) >= window)
+                    {
+                        self.warned_at = Some(now);
+                        tracing::warn!(
+                            map = self.name,
+                            "login limiter saturated: new keys share the overflow bucket"
+                        );
+                    }
+                    return Slot::Overflow;
                 }
             }
         }
-        let w = self.map.entry(key).or_insert(Window {
-            started: now,
-            count: 0,
-        });
-        if now.saturating_duration_since(w.started) >= window {
-            *w = Window {
-                started: now,
-                count: 0,
-            };
-        }
-        w.count += 1;
+        self.map.insert(key.clone(), Window::new(now, allowed));
+        Slot::Own(key.clone())
     }
 
-    fn give_back(&mut self, key: &K) {
-        if let Some(w) = self.map.get_mut(key) {
+    fn get(&self, slot: &Slot<K>) -> Option<&Window> {
+        match slot {
+            Slot::Own(key) => self.map.get(key),
+            Slot::Overflow => Some(&self.overflow),
+        }
+    }
+
+    fn get_mut(&mut self, slot: &Slot<K>) -> Option<&mut Window> {
+        match slot {
+            Slot::Own(key) => self.map.get_mut(key),
+            Slot::Overflow => Some(&mut self.overflow),
+        }
+    }
+
+    /// The count of a slot in its current window, its allowance, and how long the window lasts.
+    fn current(&self, slot: &Slot<K>, now: Instant) -> (u32, u32, Duration) {
+        match self.get(slot) {
+            Some(w) if w.live(now, self.window) => (
+                w.count,
+                w.allowed,
+                self.window - now.saturating_duration_since(w.started),
+            ),
+            Some(w) => (0, w.allowed, Duration::ZERO),
+            None => (0, u32::MAX, Duration::ZERO),
+        }
+    }
+
+    fn add(&mut self, slot: &Slot<K>, now: Instant) {
+        let window = self.window;
+        if let Some(w) = self.get_mut(slot) {
+            if !w.live(now, window) {
+                *w = Window::new(now, w.allowed);
+            }
+            w.count += 1;
+        }
+    }
+
+    fn give_back(&mut self, slot: &Slot<K>) {
+        if let Some(w) = self.get_mut(slot) {
             w.count = w.count.saturating_sub(1);
         }
     }
@@ -115,7 +213,7 @@ pub struct LoginLimiter {
 /// [`LoginLimiter::succeeded`], [`LoginLimiter::failed`] or [`LoginLimiter::release`].
 #[must_use]
 pub struct Reservation {
-    keys: Vec<Key>,
+    slots: Vec<Slot<Key>>,
     name: String,
 }
 
@@ -140,8 +238,18 @@ impl LoginLimiter {
         LoginLimiter {
             limit,
             state: Mutex::new(State {
-                blocking: Windows::new(),
-                accounts: Windows::new(),
+                blocking: Windows::new(
+                    "address",
+                    limit.max_keys,
+                    limit.window,
+                    limit.overflow_allowance,
+                ),
+                accounts: Windows::new(
+                    "account",
+                    limit.max_keys,
+                    limit.window,
+                    limit.account_threshold,
+                ),
             }),
         }
     }
@@ -171,50 +279,50 @@ impl LoginLimiter {
         now: Instant,
     ) -> Result<Reservation, Duration> {
         let name = name_key(username);
-        let keys = self.keys(&name, addr);
         let mut state = self.lock();
+        let mut slots: Vec<Slot<Key>> = Vec::new();
+        for (key, allowed) in self.keys(&name, addr) {
+            let slot = state.blocking.slot(&key, allowed, now);
+            if !slots.contains(&slot) {
+                slots.push(slot);
+            }
+        }
         let mut wait = Duration::ZERO;
-        for (key, allowed) in &keys {
-            let (count, left) = state.blocking.count(key, now, self.limit.window);
-            if count >= *allowed {
+        for slot in &slots {
+            let (count, allowed, left) = state.blocking.current(slot, now);
+            if count >= allowed {
                 wait = wait.max(left);
             }
         }
         if !wait.is_zero() {
             return Err(wait);
         }
-        for (key, _) in &keys {
-            state
-                .blocking
-                .add(key.clone(), now, self.limit.window, self.limit.max_keys);
+        for slot in &slots {
+            state.blocking.add(slot, now);
         }
-        Ok(Reservation {
-            keys: keys.into_iter().map(|(k, _)| k).collect(),
-            name,
-        })
+        Ok(Reservation { slots, name })
     }
 
     /// A wrong password (or no such user): the slots stay counted, and the name's account-wide
     /// failures grow.
     pub fn failed(&self, reservation: Reservation, now: Instant) {
-        self.lock().accounts.add(
-            reservation.name,
-            now,
-            self.limit.window,
-            self.limit.max_keys,
-        );
+        let mut state = self.lock();
+        let slot = state
+            .accounts
+            .slot(&reservation.name, self.limit.account_threshold, now);
+        state.accounts.add(&slot, now);
     }
 
     /// A successful login: the pair is cleared and the address slot given back. The name's
     /// account-wide failures stay (only time clears them).
     pub fn succeeded(&self, reservation: Reservation) {
         let mut state = self.lock();
-        for key in &reservation.keys {
-            match key {
-                Key::Pair(..) => {
+        for slot in &reservation.slots {
+            match slot {
+                Slot::Own(key @ Key::Pair(..)) => {
                     state.blocking.map.remove(key);
                 }
-                _ => state.blocking.give_back(key),
+                other => state.blocking.give_back(other),
             }
         }
     }
@@ -222,18 +330,23 @@ impl LoginLimiter {
     /// Neither (the database failed): every slot is given back.
     pub fn release(&self, reservation: Reservation) {
         let mut state = self.lock();
-        for key in &reservation.keys {
-            state.blocking.give_back(key);
+        for slot in &reservation.slots {
+            state.blocking.give_back(slot);
         }
     }
 
     /// How long to hold the answer to a login for `username`: nothing up to the threshold of
     /// account-wide failures, then `account_step` per failure over it, at most `account_max_delay`.
+    /// A name not tracked alone while the map is saturated takes the overflow bucket's delay.
     pub fn delay(&self, username: &str, now: Instant) -> Duration {
-        let (failures, _) = self
-            .lock()
-            .accounts
-            .count(&name_key(username), now, self.limit.window);
+        let state = self.lock();
+        let name = name_key(username);
+        let slot = if !state.accounts.map.contains_key(&name) && state.accounts.saturated(now) {
+            Slot::Overflow
+        } else {
+            Slot::Own(name)
+        };
+        let (failures, _, _) = state.accounts.current(&slot, now);
         let over = failures.saturating_sub(self.limit.account_threshold);
         self.limit
             .account_step
@@ -267,6 +380,7 @@ mod tests {
         account_step: Duration::from_millis(250),
         account_max_delay: Duration::from_secs(1),
         max_keys: 100,
+        overflow_allowance: 2,
     };
 
     fn ip(last: u8) -> Option<IpAddr> {
@@ -453,6 +567,114 @@ mod tests {
             limiter.failed(r, now);
         }
         assert!(limiter.reserve("name999", last, now).is_err());
+    }
+
+    /// Floods the maps with new keys, each failing once (below every limit).
+    fn flood(limiter: &LoginLimiter, n: u32, now: Instant) {
+        for i in 0..n {
+            let addr = Some(IpAddr::from((0x0b00_0000 + i).to_be_bytes()));
+            if let Ok(r) = limiter.reserve(&format!("flood{i}"), addr, now) {
+                limiter.failed(r, now);
+            }
+        }
+    }
+
+    const SMALL: RateLimit = RateLimit {
+        max_keys: 20,
+        ..LIMIT
+    };
+
+    #[tokio::test(start_paused = true)]
+    async fn a_blocked_address_stays_blocked_when_the_map_is_flooded() {
+        let limiter = LoginLimiter::new(SMALL);
+        let t0 = Instant::now();
+        for name in ["a", "b", "c", "d", "e"] {
+            fail(&limiter, name, ip(1), t0, 1);
+        }
+        assert!(limiter.reserve("f", ip(1), t0).is_err());
+        flood(&limiter, 500, t0);
+        assert!(limiter.sizes().0 <= SMALL.max_keys);
+        assert!(limiter.reserve("f", ip(1), t0).is_err(), "still blocked");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_blocked_pair_stays_blocked_when_the_map_is_flooded() {
+        let limiter = LoginLimiter::new(SMALL);
+        let t0 = Instant::now();
+        fail(&limiter, "anna", ip(2), t0, 3);
+        assert!(limiter.reserve("anna", ip(2), t0).is_err());
+        flood(&limiter, 500, t0);
+        assert!(limiter.reserve("anna", ip(2), t0).is_err(), "still blocked");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_slowed_name_stays_slowed_when_the_map_is_flooded() {
+        let limiter = LoginLimiter::new(SMALL);
+        let t0 = Instant::now();
+        for i in 0..4 {
+            fail(&limiter, "anna", ip(30 + i), t0, 1);
+        }
+        assert_eq!(limiter.delay("anna", t0), Duration::from_millis(500));
+        flood(&limiter, 500, t0);
+        assert!(limiter.sizes().1 <= SMALL.max_keys);
+        assert_eq!(
+            limiter.delay("anna", t0),
+            Duration::from_millis(500),
+            "still slowed"
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_map_full_of_live_limits_sends_new_keys_to_the_overflow_and_recovers() {
+        let limit = RateLimit {
+            per_pair: 1,
+            per_address: 1,
+            max_keys: 4,
+            ..LIMIT
+        };
+        let limiter = LoginLimiter::new(limit);
+        let t0 = Instant::now();
+        // two addresses, each with its pair, all at their limit: 4 windows nobody may evict
+        fail(&limiter, "a", ip(1), t0, 1);
+        fail(&limiter, "b", ip(2), t0, 1);
+        // new keys share the overflow bucket: 2 failures, then limited
+        fail(&limiter, "c", ip(3), t0, 1);
+        fail(&limiter, "d", ip(4), t0, 1);
+        assert!(
+            limiter.reserve("e", ip(5), t0).is_err(),
+            "the overflow bucket is used up"
+        );
+        // the tracked ones are still blocked
+        assert!(limiter.reserve("a", ip(1), t0).is_err());
+        assert_eq!(limiter.sizes().0, 4);
+        // the windows expire: new keys are tracked alone again
+        let later = t0 + Duration::from_secs(60);
+        assert!(limiter.reserve("e", ip(5), later).is_ok());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn names_a_saturated_map_cannot_track_share_the_overflow_delay() {
+        let limit = RateLimit {
+            max_keys: 2,
+            ..LIMIT
+        };
+        let limiter = LoginLimiter::new(limit);
+        let t0 = Instant::now();
+        // two names over the threshold fill the map
+        for (n, name) in ["a", "b"].iter().enumerate() {
+            for i in 0..3 {
+                fail(&limiter, name, ip(10 * n as u8 + i), t0, 1);
+            }
+        }
+        // new names go to the overflow bucket; past its threshold every untracked name waits
+        for i in 0..4 {
+            fail(&limiter, &format!("new{i}"), ip(100 + i), t0, 1);
+        }
+        assert_eq!(limiter.sizes().1, 2);
+        assert_eq!(limiter.delay("someone", t0), Duration::from_millis(500));
+        assert_eq!(limiter.delay("a", t0), Duration::from_millis(250));
+        let later = t0 + Duration::from_secs(60);
+        assert_eq!(limiter.delay("someone", later), Duration::ZERO);
     }
 
     #[tokio::test(start_paused = true)]

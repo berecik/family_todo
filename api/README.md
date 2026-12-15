@@ -93,8 +93,16 @@ In memory, three mechanisms (constants in `src/config.rs`; a window is 5 minutes
 
 Never a hard limit per user name alone: wrong passwords sent from anywhere cannot lock a user out.
 An attempt reserves its slot before the password is verified, so parallel requests cannot pass
-the check together. Requests whose address is unknown share one bucket (30). Each map keeps at
-most 10 000 keys (expired first, then the oldest go), so the limiter cannot be made to eat memory.
+the check together. Requests whose address is unknown share one bucket (30).
+
+Each map keeps at most 50 000 windows, so the limiter cannot be made to eat memory, and it fails
+closed: when a map is full, expired windows go first, then the oldest window still below its
+limit; a window at its limit (or a name past its slow-down threshold) is never evicted, so
+nobody can flush their own block by creating new keys. If nothing can go, new keys share one
+overflow bucket per map (10 failures in the window, then 429; for names, the bucket's delay),
+and the service logs once per window that the limiter is saturated. Filling a map with windows
+at their limit takes at least 500 000 failed logins in 5 minutes (`src/config.rs` has the
+arithmetic), far beyond what the service can verify.
 
 What it does not cover:
 
