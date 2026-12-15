@@ -37,6 +37,15 @@ backend:
     UV_CACHE_DIR: $CI_PROJECT_DIR/.cache/uv
     UV_PYTHON_INSTALL_DIR: $CI_PROJECT_DIR/.cache/python
     CARGO_HOME: $CI_PROJECT_DIR/.cache/cargo
+    # no incremental files in the cached target/ (they are most of its size)
+    CARGO_INCREMENTAL: "0"
+    # the caches are written by the default branch only; other pipelines read them
+    CACHE_POLICY: pull
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      variables:
+        CACHE_POLICY: pull-push
+    - when: on_success
   before_script:
     - curl -LsSf https://astral.sh/uv/0.13.14/install.sh | env UV_INSTALL_DIR=/usr/local/bin UV_NO_MODIFY_PATH=1 sh
     - (cd backend && uv sync --locked)
@@ -50,6 +59,7 @@ bridge_generated:
       files: [models_rs/Cargo.lock]
       prefix: bridge
     paths: [models_rs/target, .cache/cargo, .cache/uv, .cache/python]
+    policy: $CACHE_POLICY
   script:
     - cd backend
     - uv run python manage.py migrate --no-input
@@ -60,11 +70,12 @@ bridge_generated:
     - uv run python manage.py orm_bridge parity --out "$CI_PROJECT_DIR/parity.json" --rows "$CI_PROJECT_DIR/rows.json"
     - cd ../models_rs
     - BRIDGE_ROWS_FILE="$CI_PROJECT_DIR/rows.json" cargo test --locked
-    # tests/smoke.rs is left out: its sample values break AuthToken's CheckConstraint (token_hash
-    # and password_fingerprint must have 64 characters); see the API's report on the bridge
+    # Every generated test but the smoke test: django_orm_bridge 0.3 inserts sample values that
+    # ignore the model's CheckConstraint (AuthToken's hashes must have 64 characters) and has no
+    # per-field sample override. Skipped by name, so tests the library adds later still run.
     - DATABASE_URL="postgres://postgres:postgres@db:5432/family_todo"
       BRIDGE_ROWS_FILE="$CI_PROJECT_DIR/rows.json" BRIDGE_PARITY_FILE="$CI_PROJECT_DIR/parity.json"
-      cargo test --locked --features seaorm --test serde --test parity
+      cargo test --locked --features seaorm -- --skip every_model_inserts_reads_updates_and_deletes
     - rustup target add wasm32-unknown-unknown
     - cargo check --locked --target wasm32-unknown-unknown
 
@@ -81,9 +92,33 @@ api:
       files: [api/Cargo.lock]
       prefix: api
     paths: [api/target, .cache/cargo, .cache/uv, .cache/python]
+    policy: $CACHE_POLICY
   script:
     - rustup component add rustfmt clippy
     - cd api
     - cargo fmt --check
     - cargo clippy --locked --all-targets -- -D warnings
     - cargo test --locked
+
+# The oldest Rust the crates declare (rust-version = "1.94") still builds them.
+rust_minimum:
+  stage: test
+  image: rust:1.94-trixie
+  variables:
+    CARGO_HOME: $CI_PROJECT_DIR/.cache/cargo
+    CARGO_INCREMENTAL: "0"
+    CACHE_POLICY: pull
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      variables:
+        CACHE_POLICY: pull-push
+    - when: on_success
+  cache:
+    key:
+      files: [api/Cargo.lock]
+      prefix: rust-minimum
+    paths: [.cache/cargo]
+    policy: $CACHE_POLICY
+  script:
+    - (cd api && cargo check --locked --all-targets)
+    - (cd models_rs && cargo check --locked --all-targets --features seaorm)

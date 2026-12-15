@@ -113,6 +113,22 @@ async fn template() -> &'static str {
             if database_exists(&admin, &name).await {
                 return name;
             }
+            // The migrations changed: the templates of other migration states go.
+            let stale = admin
+                .query_all(sea_orm::Statement::from_string(
+                    sea_orm::DatabaseBackend::Postgres,
+                    "SELECT datname FROM pg_database WHERE datname LIKE 'family\\_todo\\_template\\_%'",
+                ))
+                .await
+                .unwrap();
+            for row in stale {
+                let old: String = row.try_get("", "datname").unwrap();
+                if old != name {
+                    let _ = admin
+                        .execute_unprepared(&format!("DROP DATABASE IF EXISTS {old} WITH (FORCE)"))
+                        .await;
+                }
+            }
             // Migrate under another name and rename when done, so a template is never half made.
             let building = format!("family_todo_build_{}", random_hex(6));
             admin
