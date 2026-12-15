@@ -1,3 +1,14 @@
+# One pipeline per change: a merge request pipeline for a branch that has a merge request,
+# a branch pipeline otherwise. Without this, jobs with rules ran in merge request pipelines
+# and jobs without rules (backend) only in a second, branch pipeline.
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS
+      when: never
+    - if: $CI_COMMIT_BRANCH
+    - if: $CI_COMMIT_TAG
+
 backend:
   stage: test
   image: ghcr.io/astral-sh/uv:python3.15-trixie-slim
