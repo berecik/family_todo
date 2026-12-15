@@ -383,13 +383,20 @@ input:not([type="checkbox"]):focus-visible {
     flex-wrap: wrap;
   }
 
+  /* the title keeps its line while it has room; chips and buttons go below a long one */
   .check {
-    flex-basis: 100%;
+    flex: 1 1 7rem;
   }
 
-  .row__meta {
-    margin-right: auto;
+  .row__meta:empty {
+    display: none;
+  }
+
+  .row__meta:not(:empty) {
+    flex-basis: 100%;
+    order: 1;
     justify-content: flex-start;
+    padding-left: 2.35rem;
   }
 }
 
