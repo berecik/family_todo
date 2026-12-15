@@ -17,7 +17,8 @@ description; `make bridge` regenerates both) and `api/` (authentication and the 
 
 ## Try it
 
-You need Docker, [uv](https://docs.astral.sh/uv/) and Rust 1.94 or newer.
+You need Docker, [uv](https://docs.astral.sh/uv/), Rust 1.94 or newer, and `jq` for the curl
+examples.
 
 ```sh
 make up                                  # the throw-away PostgreSQL on 127.0.0.1:5455

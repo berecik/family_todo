@@ -77,7 +77,10 @@ The shared models derive from the bridge's `SharedModel` once that exists (bridg
   name and address, never per user name alone (which would let anyone lock a user out); a
   success clears the pair; requests without a known address share one bucket. Failures for one
   name from anywhere only slow its logins down (capped), never refuse them. An attempt reserves
-  its slot before the password is verified. A small in-memory limiter in the first version, not
+  its slot before the password is verified; only failures whose password was verified count.
+  Password hashing is bounded: one PBKDF2 run per CPU at a time (a run keeps its permit until it
+  ends, also when its client hangs up) and a short queue, beyond which a login is answered 503.
+- Expired tokens are refused by the service and deleted by Django (`purge_expired_tokens`). A small in-memory limiter in the first version, not
   enough for several service instances nor against guessing spread over many addresses. Behind a
   proxy the client address comes from a configured header only (`TRUSTED_PROXY_HEADER`).
 - Passwords, tokens, their hashes and fingerprints are never logged.
@@ -99,7 +102,7 @@ a member of the family answers 422. The rules live in one place, `api/src/policy
 JSON in the bridge's JSON form of the models (lists add `open_count`, the `@expression`
 member); users only as `id`, `username`, `first_name`, `last_name`, never with secrets; input
 through small request types that refuse unknown fields. Errors are
-`{"error": {"code": ..., "message": ...}}` with stable codes ([api/README.md](../api/README.md)).
+`{"error": {"code": ..., "message": ..., "request_id": ...}}` with stable codes ([api/README.md](../api/README.md)).
 Handlers are written with the generated
 Django-style interface (`Todo::objects(&store).filter(...)`), so the same code can later run
 against another store.

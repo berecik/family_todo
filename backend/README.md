@@ -12,7 +12,7 @@ Django owns the users and every table of Family Todo, and the migrations. The Ru
 | `family_todo/` | project: settings (environment driven), urls, wsgi |
 | `families/` | `Family`, `Membership`; commands `create_family`, `seed_demo` |
 | `todos/` | `TodoList`, `Todo`, with the bridge members |
-| `accounts/` | `AuthToken`; the signal that revokes tokens |
+| `accounts/` | `AuthToken`; the signal that revokes tokens; command `purge_expired_tokens` |
 | `tests/` | pytest-django tests against the throw-away PostgreSQL |
 
 ## Commands
@@ -53,6 +53,8 @@ Users are created and changed only in Django:
     the users must exist already.
   - `python manage.py seed_demo`: a demo family, two parents and a child, with the password
     from `DEMO_PASSWORD` (refused without it).
+  - `python manage.py purge_expired_tokens` (`make purge-tokens`): deletes expired login tokens.
+    The Rust service refuses them anyway; run it daily in a deployment (cron, a scheduled job).
 
 Passwords use Django's default PBKDF2-SHA256, the format the Rust service verifies. Change
 passwords and deactivate users through `save()`, the admin or the commands: that deletes the
