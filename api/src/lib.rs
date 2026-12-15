@@ -14,20 +14,29 @@ pub mod routes;
 use std::sync::Arc;
 
 use axum::Router;
-use axum::extract::DefaultBodyLimit;
-use axum::http::{Method, header};
+use std::time::Duration;
+
+use axum::extract::{DefaultBodyLimit, Request};
+use axum::http::{HeaderValue, Method, header};
+use axum::middleware::{self, Next};
+use axum::response::{IntoResponse, Response};
 use axum::routing::{get, patch, post};
 use django_orm_bridge::SeaOrmStore;
 use tokio::sync::Semaphore;
 use tower_http::cors::CorsLayer;
 use tower_http::trace::{DefaultMakeSpan, DefaultOnResponse, TraceLayer};
-use tracing::Level;
+use tracing::{Instrument, Level};
 
 pub use config::Config;
-use error::ApiError;
+use error::{ApiError, REQUEST_ID};
 
 /// Request bodies are small JSON objects.
 pub const MAX_BODY_BYTES: usize = 16 * 1024;
+/// Logins that may wait for or hold a hashing permit, per permit; beyond that a login is answered
+/// 503 with `Retry-After` at once instead of queueing.
+pub const MAX_QUEUED_LOGINS_PER_PERMIT: usize = 4;
+/// Every request is answered within this time (503 `timeout` otherwise).
+pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// What every handler gets: the store, the configuration, the login limiter.
 #[derive(Clone)]
@@ -36,9 +45,11 @@ pub struct AppState {
     pub config: Arc<Config>,
     pub limiter: Arc<auth::limiter::LoginLimiter>,
     pub counters: Arc<auth::AuthCounters>,
-    /// At most this many PBKDF2 computations at once (one per CPU), so logins cannot take every
-    /// blocking thread.
+    /// One permit per CPU: a PBKDF2 run holds one until it finishes, also when its request was
+    /// dropped, so at most this many run at once.
     pub hashing: Arc<Semaphore>,
+    /// `MAX_QUEUED_LOGINS_PER_PERMIT` places per hashing permit for logins waiting or hashing.
+    pub login_queue: Arc<Semaphore>,
 }
 
 impl AppState {
@@ -50,6 +61,7 @@ impl AppState {
             config: Arc::new(config),
             counters: Arc::default(),
             hashing: Arc::new(Semaphore::new(cpus)),
+            login_queue: Arc::new(Semaphore::new(cpus * MAX_QUEUED_LOGINS_PER_PERMIT)),
         }
     }
 }
@@ -83,11 +95,35 @@ pub fn app(state: AppState) -> Router {
                 .make_span_with(DefaultMakeSpan::new().level(Level::INFO))
                 .on_response(DefaultOnResponse::new().level(Level::INFO)),
         )
+        .layer(middleware::from_fn(request_context))
         .with_state(state);
     match cors {
         Some(cors) => router.layer(cors),
         None => router,
     }
+}
+
+/// Gives each request an id (its log span's, the `x-request-id` answer header's and the error
+/// body's), and answers 503 `timeout` when it takes longer than `REQUEST_TIMEOUT`.
+async fn request_context(request: Request, next: Next) -> Response {
+    let id = auth::token::random_hex(8);
+    let span = tracing::info_span!("request", id = %id);
+    let mut response = REQUEST_ID
+        .scope(id.clone(), async move {
+            match tokio::time::timeout(REQUEST_TIMEOUT, next.run(request)).await {
+                Ok(response) => response,
+                Err(_) => {
+                    tracing::warn!("request timed out");
+                    ApiError::Timeout.into_response()
+                }
+            }
+        })
+        .instrument(span)
+        .await;
+    if let Ok(value) = HeaderValue::from_str(&id) {
+        response.headers_mut().insert("x-request-id", value);
+    }
+    response
 }
 
 /// CORS for the origins of `ALLOWED_ORIGINS`; none (no CORS headers) when it is empty.

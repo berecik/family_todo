@@ -9,6 +9,8 @@ use axum::http::{Method, Request, StatusCode, header};
 use family_todo_api::config::{LOGIN_FAILURES_PER_ADDRESS, LOGIN_FAILURES_PER_PAIR, RateLimit};
 use serde_json::json;
 
+use std::sync::atomic::Ordering;
+
 use crate::support::{Response, TestApp};
 
 fn addr(last: u8) -> SocketAddr {
@@ -247,29 +249,152 @@ async fn failures_from_everywhere_slow_the_account_down_without_locking_it() {
         );
     }
     // 5 failures, 3 over the threshold: 900 ms, capped at 600 ms; right or wrong alike
-    let started = std::time::Instant::now();
+    let slowed = || {
+        let c = &app.state.counters;
+        (
+            c.slowed.load(Ordering::Relaxed),
+            c.slowed_ms.load(Ordering::Relaxed),
+        )
+    };
+    assert_eq!(
+        slowed(),
+        (2, 900),
+        "the 4th and 5th attempts saw 3 and 4 failures: 300 + 600 ms"
+    );
     assert_eq!(
         login_from(&app, addr(150), "anna", &password).await.status,
         StatusCode::OK
     );
-    assert!(
-        started.elapsed() >= Duration::from_millis(600),
-        "{:?}",
-        started.elapsed()
+    assert_eq!(
+        slowed(),
+        (3, 1500),
+        "a right password is held back too, 600 ms"
     );
-    let started = std::time::Instant::now();
     assert_eq!(
         login_from(&app, addr(151), "anna", "wrong").await.status,
         StatusCode::UNAUTHORIZED
     );
-    assert!(started.elapsed() >= Duration::from_millis(600));
+    assert_eq!(slowed(), (4, 2100));
     // another user is not slowed down by it
-    let started = std::time::Instant::now();
     assert_eq!(
         login_from(&app, addr(152), "ben", &app.world.passwords["ben"])
             .await
             .status,
         StatusCode::OK
     );
-    assert!(started.elapsed() < Duration::from_millis(600));
+    assert_eq!(slowed(), (4, 2100));
+}
+
+/// The reviewer's probe 1: logins whose clients hang up right after sending them. The hashing
+/// permit stays with the PBKDF2 run until it ends, so running hashes never exceed the permits,
+/// and the attempts whose hash started are still counted by the limiter.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn dropped_logins_never_run_more_hashes_than_permits() {
+    let permits = 2;
+    let app = TestApp::start_custom(
+        RateLimit {
+            per_pair: 5,
+            ..RateLimit::default()
+        },
+        Some(permits),
+    )
+    .await;
+    let mut tasks = Vec::new();
+    for _ in 0..8 {
+        let router = app.router();
+        tasks.push(tokio::spawn(async move {
+            let mut request = Request::builder()
+                .method(Method::POST)
+                .uri("/auth/login")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({"username": "anna", "password": "wrong"}).to_string(),
+                ))
+                .unwrap();
+            request
+                .extensions_mut()
+                .insert(axum::extract::ConnectInfo(addr(1)));
+            tower::ServiceExt::oneshot(router, request)
+                .await
+                .unwrap()
+                .status()
+        }));
+    }
+    // the clients hang up once the first hashes have started
+    let counters = app.state.counters.clone();
+    while counters.hashing_now.load(Ordering::SeqCst) == 0 {
+        tokio::task::yield_now().await;
+    }
+    for task in &tasks {
+        task.abort();
+    }
+    // the hashes that started run to their end, holding their permits
+    while app.state.hashing.available_permits() < permits {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    let hashed = counters.attempts.load(Ordering::SeqCst);
+    assert!(
+        hashed >= 1 && hashed <= permits as u64,
+        "{hashed} hashes for {permits} permits"
+    );
+    assert!(counters.hashing_max.load(Ordering::SeqCst) <= permits as u64);
+    assert_eq!(
+        app.state.login_queue.available_permits(),
+        permits * 4,
+        "every place given back"
+    );
+    // the dropped attempts that hashed count as failures; those dropped while waiting do not
+    for _ in 0..(5 - hashed) {
+        assert_eq!(
+            login_from(&app, addr(1), "anna", "wrong").await.status,
+            StatusCode::UNAUTHORIZED
+        );
+    }
+    assert_eq!(
+        login_from(&app, addr(1), "anna", "wrong").await.status,
+        StatusCode::TOO_MANY_REQUESTS
+    );
+}
+
+/// More logins at once than the queue holds: the rest are answered 503 at once, and no more
+/// hashes run than there are permits.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_full_login_queue_answers_503() {
+    let app = TestApp::start_custom(RateLimit::default(), Some(1)).await;
+    let mut tasks = tokio::task::JoinSet::new();
+    for i in 0..20u8 {
+        let router = app.router();
+        tasks.spawn(async move {
+            let mut request = Request::builder()
+                .method(Method::POST)
+                .uri("/auth/login")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({"username": format!("u{i}"), "password": "x"}).to_string(),
+                ))
+                .unwrap();
+            request
+                .extensions_mut()
+                .insert(axum::extract::ConnectInfo(addr(i)));
+            let response = tower::ServiceExt::oneshot(router, request).await.unwrap();
+            (
+                response.status(),
+                response.headers().get(header::RETRY_AFTER).cloned(),
+            )
+        });
+    }
+    let answers = tasks.join_all().await;
+    let busy: Vec<_> = answers
+        .iter()
+        .filter(|(s, _)| *s == StatusCode::SERVICE_UNAVAILABLE)
+        .collect();
+    let refused = answers
+        .iter()
+        .filter(|(s, _)| *s == StatusCode::UNAUTHORIZED)
+        .count();
+    assert!(!busy.is_empty(), "{answers:?}");
+    assert!(busy.iter().all(|(_, retry)| retry.is_some()));
+    assert_eq!(refused + busy.len(), 20);
+    assert!(refused >= family_todo_api::MAX_QUEUED_LOGINS_PER_PERMIT);
+    assert_eq!(app.state.counters.hashing_max.load(Ordering::SeqCst), 1);
 }

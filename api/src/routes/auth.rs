@@ -1,6 +1,8 @@
 //! `POST /auth/login` and `POST /auth/logout`.
 
 use std::fmt;
+use std::sync::atomic::Ordering;
+
 use tokio::time::Instant;
 
 use axum::Json;
@@ -46,27 +48,38 @@ pub async fn login(
     ApiJson(request): ApiJson<LoginRequest>,
 ) -> Result<impl IntoResponse, ApiError> {
     let now = Instant::now();
-    // Reserve before verifying: parallel attempts cannot all pass the check before one counts.
-    let reservation = match state.limiter.reserve(&request.username, addr, now) {
-        Ok(reservation) => reservation,
-        Err(wait) => {
-            tracing::warn!(client = ?addr, "login attempts limited");
-            return Err(ApiError::RateLimited {
-                retry_after_secs: limiter::retry_after_secs(wait),
-            });
+    // 1. Reserve before anything slow: parallel attempts cannot all pass the check.
+    let reservation = state
+        .limiter
+        .reserve(&request.username, addr, now)
+        .map_err(|wait| ApiError::RateLimited {
+            retry_after_secs: limiter::retry_after_secs(wait),
+        })?;
+    // 2. A place in the login queue, or 503 at once (the reservation is released: nothing hashed).
+    let admitted = match auth::admit(&state) {
+        Ok(admitted) => admitted,
+        Err(busy) => {
+            reservation.release();
+            return Err(busy);
         }
     };
-    // Account-wide slow-down, the same for a right and a wrong password.
+    // 3. The account-wide slow-down, the same for a right and a wrong password.
     let delay = state.limiter.delay(&request.username, now);
     let LoginRequest { username, password } = request;
-    let outcome = auth::authenticate(&state, &username, password).await;
+    let verifying = reservation.verifying_flag();
+    let outcome = auth::authenticate(&state, &username, password, admitted, verifying).await;
     match &outcome {
-        Ok(_) => state.limiter.succeeded(reservation),
-        Err(ApiError::InvalidCredentials) => state.limiter.failed(reservation, now),
-        Err(_) => state.limiter.release(reservation),
+        Ok(_) => reservation.succeeded(),
+        Err(ApiError::InvalidCredentials) => reservation.failed(),
+        Err(_) => reservation.release(),
     }
     if !delay.is_zero() {
-        tracing::info!(delay_ms = delay.as_millis() as u64, "login slowed down");
+        let counters = &state.counters;
+        counters.slowed.fetch_add(1, Ordering::Relaxed);
+        counters
+            .slowed_ms
+            .fetch_add(delay.as_millis() as u64, Ordering::Relaxed);
+        tracing::debug!(delay_ms = delay.as_millis() as u64, "login slowed down");
         tokio::time::sleep(delay).await;
     }
     let user = outcome?;

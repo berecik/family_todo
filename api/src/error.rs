@@ -1,7 +1,10 @@
-//! One error type for every handler, answered as `{"error": {"code": ..., "message": ...}}`.
+//! One error type for every handler, answered as
+//! `{"error": {"code": ..., "message": ..., "request_id": ...}}`.
 //!
-//! The codes are stable; the messages are for people. Nothing internal (a database message, SQL)
-//! reaches the client: such errors are logged here and answered as `internal`.
+//! The codes are stable; the messages are for people; `request_id` is the one of the request's log
+//! lines (and of its `x-request-id` header), so a report can be matched to the log. Nothing
+//! internal (a database message, SQL) reaches the client, and the log gets only the kind of a
+//! store error, never its text: the database's text may quote values of the row.
 
 use axum::Json;
 use axum::extract::rejection::{JsonRejection, PathRejection};
@@ -21,6 +24,12 @@ pub enum ApiError {
     InvalidCredentials,
     #[error("too many login attempts")]
     RateLimited { retry_after_secs: u64 },
+    /// Too many logins are waiting for the password hashing: try again shortly.
+    #[error("the service is busy, try again shortly")]
+    Busy { retry_after_secs: u64 },
+    /// The request took longer than the service allows.
+    #[error("the request took too long")]
+    Timeout,
     /// Missing, or not reachable by this user: the two are not told apart.
     #[error("not found")]
     NotFound,
@@ -52,6 +61,8 @@ impl ApiError {
             ApiError::Unauthorized => (StatusCode::UNAUTHORIZED, "unauthorized"),
             ApiError::InvalidCredentials => (StatusCode::UNAUTHORIZED, "invalid_credentials"),
             ApiError::RateLimited { .. } => (StatusCode::TOO_MANY_REQUESTS, "rate_limited"),
+            ApiError::Busy { .. } => (StatusCode::SERVICE_UNAVAILABLE, "busy"),
+            ApiError::Timeout => (StatusCode::SERVICE_UNAVAILABLE, "timeout"),
             ApiError::NotFound => (StatusCode::NOT_FOUND, "not_found"),
             ApiError::MethodNotAllowed => (StatusCode::METHOD_NOT_ALLOWED, "method_not_allowed"),
             ApiError::Validation(_) => (StatusCode::UNPROCESSABLE_ENTITY, "validation_failed"),
@@ -66,13 +77,13 @@ impl ApiError {
         }
     }
 
-    /// A store error that a handler did not expect: logged (the store's text names models and
-    /// constraints, never parameter values), answered as `internal`.
+    /// A store error that a handler did not expect: `DoesNotExist` is 404; anything else is logged
+    /// by its kind only (in the request's span, with its id) and answered as `internal`.
     pub fn store(error: StoreError) -> ApiError {
         match error {
             StoreError::DoesNotExist { .. } => ApiError::NotFound,
             other => {
-                tracing::error!(error = %other, "store error");
+                tracing::error!(kind = store_error_kind(&other), "store error");
                 ApiError::Internal
             }
         }
@@ -110,18 +121,40 @@ impl From<PathRejection> for ApiError {
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         let (status, code) = self.status_and_code();
-        let body = json!({"error": {"code": code, "message": self.to_string()}});
+        let request_id = REQUEST_ID.try_with(|id| id.clone()).ok();
+        let body =
+            json!({"error": {"code": code, "message": self.to_string(), "request_id": request_id}});
         let mut response = (status, Json(body)).into_response();
         let headers = response.headers_mut();
         match self {
             ApiError::Unauthorized => {
                 headers.insert(header::WWW_AUTHENTICATE, HeaderValue::from_static("Bearer"));
             }
-            ApiError::RateLimited { retry_after_secs } => {
+            ApiError::RateLimited { retry_after_secs } | ApiError::Busy { retry_after_secs } => {
                 headers.insert(header::RETRY_AFTER, HeaderValue::from(retry_after_secs));
             }
             _ => {}
         }
         response
+    }
+}
+
+tokio::task_local! {
+    /// The id of the request being handled, set by the request middleware (`lib.rs`).
+    pub static REQUEST_ID: String;
+}
+
+/// The variant of a store error: what the log gets, never the error's text.
+pub fn store_error_kind(error: &StoreError) -> &'static str {
+    match error {
+        StoreError::DoesNotExist { .. } => "does_not_exist",
+        StoreError::MultipleObjectsReturned { .. } => "multiple_objects_returned",
+        StoreError::Backend(_) => "backend",
+        StoreError::Conflict(_) => "conflict",
+        StoreError::ForeignKey(_) => "foreign_key",
+        StoreError::Refused(_) => "refused",
+        StoreError::NotCached { .. } => "not_cached",
+        StoreError::Query(_) => "query",
+        _ => "other",
     }
 }

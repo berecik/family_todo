@@ -16,6 +16,13 @@ pub fn new_token() -> String {
     URL_SAFE_NO_PAD.encode(bytes)
 }
 
+/// `bytes` random bytes as hex (request ids).
+pub fn random_hex(bytes: usize) -> String {
+    let mut buf = vec![0u8; bytes];
+    getrandom::fill(&mut buf).expect("the operating system's random number generator failed");
+    hex::encode(buf)
+}
+
 /// Whether `text` can be a token at all (checked before any database query).
 pub fn looks_like_token(text: &str) -> bool {
     text.len() == TOKEN_CHARS

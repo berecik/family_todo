@@ -29,15 +29,18 @@ pub const LOGIN_WINDOW: Duration = Duration::from_secs(5 * 60);
 /// At most this many keys in each of the limiter's maps (a window: a few hundred bytes with its
 /// name, so about 20 MB at most for both maps).
 ///
-/// Why filling a map is far more expensive than what it protects: a window at or over its limit
-/// is never evicted, so to push live, protected entries out an attacker must make the map hold
-/// 50 000 windows at their limit, within one window of 5 minutes. A pair reaches its limit after
-/// 10 failed logins, a name its slow-down threshold after 20: that is at least 500 000 failed
-/// logins in 5 minutes for the pair/address map (1 000 000 for the names), each of which costs
-/// the service 1.5 M PBKDF2 rounds (~0.16 s of one CPU, one permit of a semaphore of one per CPU):
-/// the service can verify about 1 900 per CPU in 5 minutes, so the map cannot be filled before
-/// its windows expire unless the attacker has ~260 times the service's CPUs of throughput. Even
-/// then the limiter fails closed: new keys share the overflow bucket.
+/// What filling a map costs. Only *verified* failures protect a window from eviction (a request
+/// refused with 429 or 503, or dropped before its hash started, protects nothing), and each
+/// verified failure costs the service one PBKDF2 run of 1.5 M rounds, about 0.16 s of one CPU,
+/// while the attacker sends one request and waits for a hashing permit. The cheapest protected
+/// windows: from one address, 3 names × 10 failures make the address window and 3 pair windows
+/// protected, 4 windows for 30 verified failures (7.5 per window). Filling 50 000 windows thus
+/// takes 375 000 verified failures within one 5-minute window: about 60 000 CPU-seconds of
+/// hashing, while the service hashes at most about 1 900 logins per CPU in 5 minutes (one permit
+/// per CPU). The names map needs 20 verified failures per protected name (1 000 000). Before that
+/// point the attacker exhausts the hashing capacity instead, which makes logins slow or 503 for
+/// everyone (an availability cost, bounded by the permits and the queue) but fills no map. And if
+/// a map is ever full of protected windows, it fails closed: new keys share the overflow bucket.
 pub const LOGIN_LIMITER_MAX_KEYS: usize = 50_000;
 /// Failed logins allowed, together, to all keys that a saturated map cannot track alone.
 pub const LOGIN_OVERFLOW_FAILURES: u32 = 10;

@@ -319,6 +319,11 @@ impl TestApp {
     }
 
     pub async fn start_with(limit: RateLimit) -> TestApp {
+        TestApp::start_custom(limit, None).await
+    }
+
+    /// With `permits` hashing permits (and the queue that goes with them) instead of one per CPU.
+    pub async fn start_custom(limit: RateLimit, permits: Option<usize>) -> TestApp {
         let db = TestDb::migrated().await;
         let names = ["anna", "ben", "carl", "dora"];
         let passwords: HashMap<&'static str, String> =
@@ -349,7 +354,13 @@ impl TestApp {
         let store = family_todo_api::connect(&config.database_url)
             .await
             .unwrap();
-        let state = AppState::new(store, config);
+        let mut state = AppState::new(store, config);
+        if let Some(permits) = permits {
+            state.hashing = std::sync::Arc::new(tokio::sync::Semaphore::new(permits));
+            state.login_queue = std::sync::Arc::new(tokio::sync::Semaphore::new(
+                permits * family_todo_api::MAX_QUEUED_LOGINS_PER_PERMIT,
+            ));
+        }
         TestApp {
             router: app(state.clone()),
             state,
@@ -410,12 +421,31 @@ impl TestApp {
         let status = response.status();
         let headers = response.headers().clone();
         let bytes = response.into_body().collect().await.unwrap().to_bytes();
-        let body = if bytes.is_empty() {
+        let mut body = if bytes.is_empty() {
             Value::Null
         } else {
             serde_json::from_slice(&bytes)
                 .unwrap_or_else(|_| panic!("not JSON: {}", String::from_utf8_lossy(&bytes)))
         };
+        // Every answer has a request id; an error carries it in its body too. Checked here, then
+        // taken out of the body, so tests compare what does not change between requests.
+        let header_id = headers
+            .get("x-request-id")
+            .expect("x-request-id")
+            .to_str()
+            .unwrap()
+            .to_owned();
+        assert_eq!(header_id.len(), 16);
+        if let Some(error) = body.get_mut("error").and_then(Value::as_object_mut) {
+            let id = error
+                .remove("request_id")
+                .expect("request_id in the error body");
+            assert_eq!(
+                id,
+                Value::from(header_id),
+                "the error's request_id is the header's"
+            );
+        }
         Response {
             status,
             headers,

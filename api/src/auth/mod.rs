@@ -11,7 +11,8 @@ pub mod limiter;
 pub mod password;
 pub mod token;
 
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use axum::extract::FromRequestParts;
 use axum::http::header::AUTHORIZATION;
@@ -21,6 +22,7 @@ use django_orm_bridge::types::DateTime;
 use family_todo_models::accounts::auth_token::{self, AuthTokenLike};
 use family_todo_models::auth::user;
 use subtle::ConstantTimeEq;
+use tokio::sync::OwnedSemaphorePermit;
 
 use crate::AppState;
 use crate::error::ApiError;
@@ -38,6 +40,12 @@ pub struct AuthCounters {
     pub attempts: AtomicU64,
     pub real_iterations: AtomicU64,
     pub dummy_iterations: AtomicU64,
+    /// PBKDF2 runs going on now, and the most there ever were at once.
+    pub hashing_now: AtomicU64,
+    pub hashing_max: AtomicU64,
+    /// Logins whose answer was held back by the account-wide slow-down, and for how long in all.
+    pub slowed: AtomicU64,
+    pub slowed_ms: AtomicU64,
 }
 
 /// Why a login was refused: logged, never told to the client.
@@ -50,12 +58,29 @@ enum Refusal {
     WrongPassword,
 }
 
+/// A place in the login queue: at most [`crate::MAX_QUEUED_LOGINS_PER_PERMIT`] logins per hashing
+/// permit wait or hash at once; beyond that the login is answered 503 at once.
+pub fn admit(state: &AppState) -> Result<OwnedSemaphorePermit, ApiError> {
+    state.login_queue.clone().try_acquire_owned().map_err(|_| {
+        tracing::debug!("login queue full");
+        ApiError::Busy {
+            retry_after_secs: 1,
+        }
+    })
+}
+
 /// The user `username` if `password` is theirs. Every refusal is [`ApiError::InvalidCredentials`],
 /// after the same PBKDF2 work as any other attempt ([`password::verify_with_equal_work`]).
+///
+/// The hashing permit (and the queue place `admitted`) move into the blocking task and are given
+/// back only when the hash is done, also when the request is dropped meanwhile: at most one hash
+/// per permit runs, whatever the clients do. `verifying` is set when the hash is about to start.
 pub async fn authenticate(
     state: &AppState,
     username: &str,
     password: String,
+    admitted: OwnedSemaphorePermit,
+    verifying: Arc<AtomicBool>,
 ) -> Result<user::Model, ApiError> {
     let found = if username.is_empty()
         || username.contains('\0')
@@ -75,12 +100,19 @@ pub async fn authenticate(
     };
 
     let counters = state.counters.clone();
-    let _permit = state
+    let permit = state
         .hashing
-        .acquire()
+        .clone()
+        .acquire_owned()
         .await
         .map_err(|_| ApiError::Internal)?;
+    let user_id = found.as_ref().map(|u| u.id);
+    // No await between this and the spawn: once set, the hash runs.
+    verifying.store(true, Ordering::SeqCst);
     let outcome = tokio::task::spawn_blocking(move || {
+        let _held = (permit, admitted);
+        let running = counters.hashing_now.fetch_add(1, Ordering::SeqCst) + 1;
+        counters.hashing_max.fetch_max(running, Ordering::SeqCst);
         let parsed = match &stored {
             Err(refusal) => Err(*refusal),
             Ok(_) if password.len() > MAX_PASSWORD_BYTES => Err(Refusal::PasswordTooLong),
@@ -94,22 +126,24 @@ pub async fn authenticate(
         counters
             .dummy_iterations
             .fetch_add(work.dummy.into(), Ordering::Relaxed);
-        match parsed {
+        counters.hashing_now.fetch_sub(1, Ordering::SeqCst);
+        let outcome = match parsed {
             Err(refusal) => Err(refusal),
             Ok(_) if ok => Ok(()),
             Ok(_) => Err(Refusal::WrongPassword),
+        };
+        // Logged here, so an attempt whose client hung up leaves a trace too.
+        if let Err(reason) = outcome {
+            tracing::info!(reason = ?reason, user_id, "login refused");
         }
+        outcome
     })
     .await
     .map_err(|_| ApiError::Internal)?;
 
     match (outcome, found) {
         (Ok(()), Some(user)) => Ok(user),
-        (outcome, found) => {
-            let reason = outcome.err().unwrap_or(Refusal::UnknownUser);
-            tracing::info!(reason = ?reason, user_id = found.map(|u| u.id), "login refused");
-            Err(ApiError::InvalidCredentials)
-        }
+        _ => Err(ApiError::InvalidCredentials),
     }
 }
 
@@ -133,11 +167,7 @@ pub async fn issue_token(
             last_used: None,
         })
         .await
-        .map_err(|error| {
-            // The error may quote the row: log its kind only.
-            tracing::error!(kind = store_error_kind(&error), "storing a token failed");
-            ApiError::Internal
-        })?;
+        .map_err(ApiError::store)?;
     tracing::info!(user_id = user.id, "login succeeded");
     Ok((token, expires))
 }
@@ -223,20 +253,4 @@ fn bearer_token(parts: &Parts) -> Option<&str> {
     let (scheme, token) = value.split_once(' ')?;
     let token = token.trim();
     (scheme.eq_ignore_ascii_case("bearer") && token::looks_like_token(token)).then_some(token)
-}
-
-/// The variant of a store error, for logs that must not quote a row.
-pub fn store_error_kind(error: &django_orm_bridge::StoreError) -> &'static str {
-    use django_orm_bridge::StoreError::*;
-    match error {
-        DoesNotExist { .. } => "does_not_exist",
-        MultipleObjectsReturned { .. } => "multiple_objects_returned",
-        Backend(_) => "backend",
-        Conflict(_) => "conflict",
-        ForeignKey(_) => "foreign_key",
-        Refused(_) => "refused",
-        NotCached { .. } => "not_cached",
-        Query(_) => "query",
-        _ => "other",
-    }
 }
