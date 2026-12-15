@@ -100,6 +100,11 @@ STATIC_ROOT = BASE_DIR / "staticfiles"
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
+# The models django_orm_bridge exports to the Rust crate (models_rs/, `make bridge`): this app's
+# own, and auth.User with what its relations need (Group, Permission, ContentType). The admin's
+# log and the sessions stay out.
+ORM_BRIDGE = {"INCLUDE": ["auth", "contenttypes", "families", "todos", "accounts"]}
+
 if not DEBUG:
     SECURE_HSTS_SECONDS = 31536000
     SECURE_SSL_REDIRECT = True

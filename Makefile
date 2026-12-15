@@ -3,7 +3,7 @@
 # tests need no environment.
 BACKEND = cd backend && DEBUG=$${DEBUG:-1} uv run
 
-.PHONY: up down migrate test-backend run-backend admin seed
+.PHONY: up down migrate test-backend run-backend admin seed bridge bridge-check
 
 up:
 	docker compose up -d --wait db
@@ -27,3 +27,16 @@ admin:
 # Needs DEMO_PASSWORD in the environment: DEMO_PASSWORD=... make seed
 seed:
 	$(BACKEND) python manage.py seed_demo
+
+# The Rust models (models_rs/) and the description (contract/models.json), generated from the
+# Django models by django_orm_bridge. Both need the throw-away database migrated.
+BRIDGE = $(BACKEND) python manage.py orm_bridge
+
+bridge: migrate
+	$(BRIDGE) export --output ../contract/models.json
+	$(BRIDGE) generate --target rust --out ../models_rs --crate-name family-todo-models
+
+# Exit 1 when the committed files are not what the models give.
+bridge-check: migrate
+	$(BRIDGE) export --output ../contract/models.json --check
+	$(BRIDGE) generate --target rust --out ../models_rs --check
