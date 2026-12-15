@@ -1,0 +1,13 @@
+{% autoescape off %}{{ inviter }} invites you to the family "{{ family }}" on Family Todo
+Hello,
+
+{{ inviter }} invites you to join the family "{{ family }}" on Family Todo, where a family shares its todo lists.
+
+Open this link and sign in with Google, Apple or Facebook:
+
+{{ link }}
+
+The link works once and until {{ expires|date:"j F Y, H:i" }} UTC. Whoever opens it first joins the family, so do not pass it on.
+
+If you did not expect this invitation, ignore this email: nothing happens without the link.
+{% endautoescape %}

@@ -515,6 +515,30 @@ async fn collect_unvisited(
         .all(db)
         .await?;
     crate::generated::accounts::auth_token::collect(db, rows, state).await?;
+    // families.Invitation.invited_by: SET_NULL
+    let values = pks.clone();
+    state.update(move |db| {
+        Box::pin(async move {
+            crate::generated::families::invitation::Entity::update_many()
+                .col_expr(crate::generated::families::invitation::Column::InvitedById, Expr::value(Option::<i32>::None))
+                .filter(django_orm_bridge::__private::any_of(crate::generated::families::invitation::Column::InvitedById, values.iter(), "integer"))
+                .exec(db)
+                .await
+                .map(|_| 0)
+        })
+    });
+    // families.Invitation.accepted_by: SET_NULL
+    let values = pks.clone();
+    state.update(move |db| {
+        Box::pin(async move {
+            crate::generated::families::invitation::Entity::update_many()
+                .col_expr(crate::generated::families::invitation::Column::AcceptedById, Expr::value(Option::<i32>::None))
+                .filter(django_orm_bridge::__private::any_of(crate::generated::families::invitation::Column::AcceptedById, values.iter(), "integer"))
+                .exec(db)
+                .await
+                .map(|_| 0)
+        })
+    });
     // families.Membership.user: CASCADE
     let rows: Vec<i64> = crate::generated::families::membership::Entity::find()
         .select_only()

@@ -43,15 +43,24 @@ def test_secret_fields_are_marked(description):
     secret = sorted(
         f"{label}.{f['name']}" for label, m in description.items() for f in m["fields"] if f.get("secret")
     )
-    assert secret == ["accounts.AuthToken.password_fingerprint", "accounts.AuthToken.token_hash", "auth.User.password"]
+    assert secret == [
+        "accounts.AuthToken.password_fingerprint",
+        "accounts.AuthToken.token_hash",
+        "accounts.OutgoingEmail.token",
+        "auth.User.password",
+        "families.Invitation.token_hash",
+    ]
 
 
 def test_only_the_users_of_auth_are_exported(description):
-    """auth.User without its groups and permissions: Group, Permission, ContentType stay out."""
+    """auth.User without its groups and permissions: Group, Permission, ContentType stay out,
+    and so do allauth's tables (identities, the providers' tokens and app secrets)."""
     assert sorted(description) == [
         "accounts.AuthToken",
+        "accounts.OutgoingEmail",
         "auth.User",
         "families.Family",
+        "families.Invitation",
         "families.Membership",
         "todos.Todo",
         "todos.TodoList",

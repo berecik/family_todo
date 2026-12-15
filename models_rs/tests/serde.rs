@@ -25,8 +25,10 @@ fn round_trip<M: serde::Serialize + serde::de::DeserializeOwned>(
 fn read_and_write(label: &str, row: &Value) -> Option<Result<(Value, Floats), serde_json::Error>> {
     Some(match label {
         "accounts.AuthToken" => round_trip::<models::accounts::auth_token::Model>(row, |_| Vec::new()),
+        "accounts.OutgoingEmail" => round_trip::<models::accounts::outgoing_email::Model>(row, |_| Vec::new()),
         "auth.User" => round_trip::<models::auth::user::Model>(row, |_| Vec::new()),
         "families.Family" => round_trip::<models::families::family::Model>(row, |_| Vec::new()),
+        "families.Invitation" => round_trip::<models::families::invitation::Model>(row, |_| Vec::new()),
         "families.Membership" => round_trip::<models::families::membership::Model>(row, |_| Vec::new()),
         "todos.Todo" => round_trip::<models::todos::todo::Model>(row, |_| Vec::new()),
         "todos.TodoList" => round_trip::<models::todos::todo_list::Model>(row, |_| Vec::new()),
