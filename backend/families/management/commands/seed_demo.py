@@ -54,7 +54,6 @@ class Command(BaseCommand):
         "DEMO_CREDENTIALS_FILE (.demo/credentials.json)."
     )
 
-    @transaction.atomic
     def handle(self, *args, **options) -> None:
         if not settings.DEBUG:
             raise CommandError("Demo users have a known password: this runs only with DEBUG on.")
@@ -66,27 +65,32 @@ class Command(BaseCommand):
             validate_password(password)
         except ValidationError as error:
             raise CommandError("DEMO_PASSWORD is refused: " + " ".join(error.messages)) from error
-        if Family.objects.filter(name=FAMILY).exists():
-            raise CommandError(f"'{FAMILY}' exists already; nothing was changed.")
+        path = Path(settings.DEMO_CREDENTIALS_FILE)
+        if generated and path.is_symlink():
+            raise CommandError(f"{path} is a symbolic link: refused, the password is not written through one.")
 
-        created: list[str] = []
-        users = {}
-        for username in [name for name, _ in MEMBERS] + [NEIGHBOUR, ADMIN]:
-            users[username] = self.user(username, password, created)
+        # The rows first, committed; the file after the commit, so it never names users that a
+        # rolled back transaction did not create.
+        with transaction.atomic():
+            if Family.objects.filter(name=FAMILY).exists():
+                raise CommandError(f"'{FAMILY}' exists already; nothing was changed.")
+            created: list[str] = []
+            users = {}
+            for username in [name for name, _ in MEMBERS] + [NEIGHBOUR, ADMIN]:
+                users[username] = self.user(username, password, created)
 
-        family = Family.objects.create(name=FAMILY)
-        for username, role in MEMBERS:
-            Membership.objects.create(family=family, user=users[username], role=role)
-        neighbours = Family.objects.create(name=NEIGHBOURS)
-        Membership.objects.create(family=neighbours, user=users[NEIGHBOUR], role=Membership.Role.PARENT)
+            family = Family.objects.create(name=FAMILY)
+            for username, role in MEMBERS:
+                Membership.objects.create(family=family, user=users[username], role=role)
+            neighbours = Family.objects.create(name=NEIGHBOURS)
+            Membership.objects.create(family=neighbours, user=users[NEIGHBOUR], role=Membership.Role.PARENT)
 
-        self.lists(family, LISTS, users, users["demo_mom"])
-        self.lists(neighbours, NEIGHBOUR_LISTS, users, users[NEIGHBOUR])
+            self.lists(family, LISTS, users, users["demo_mom"])
+            self.lists(neighbours, NEIGHBOUR_LISTS, users, users[NEIGHBOUR])
 
         self.stdout.write(f"Created '{FAMILY}' and '{NEIGHBOURS}' with users: {', '.join(users)}.")
         if generated and created:
-            path = Path(settings.DEMO_CREDENTIALS_FILE)
-            write_credentials(path, password, created)
+            write_credentials(path, password, created, settings.DATABASES["default"]["NAME"])
             self.stdout.write(f"DEMO ONLY: the password of {', '.join(created)} is in {path}.")
         elif generated:
             self.stdout.write("Every demo user existed already and keeps their password.")
@@ -116,17 +120,25 @@ class Command(BaseCommand):
                 )
 
 
-def write_credentials(path: Path, password: str, logins: list[str]) -> None:
-    """The generated demo password, readable by the owner only."""
+def write_credentials(path: Path, password: str, logins: list[str], database: str) -> None:
+    """The generated demo password, readable by the owner only: the mode is set before the first
+    byte is written, also on a file that existed, and a symbolic link is refused."""
     path.parent.mkdir(parents=True, exist_ok=True)
     content = {
         "demo_only": True,
         "warning": "Demo credentials of a throw-away database (seed_demo, DEBUG on). Never use them elsewhere.",
+        "database": database,
         "logins": logins,
         "password": password,
     }
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w") as file:
-        json.dump(content, file, indent=2)
-        file.write("\n")
-    path.chmod(0o600)
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+    except OSError as error:
+        raise CommandError(f"{path} is a symbolic link or cannot be written: {error.strerror}") from error
+    try:
+        os.fchmod(fd, 0o600)
+        data = (json.dumps(content, indent=2) + "\n").encode()
+        while data:
+            data = data[os.write(fd, data) :]
+    finally:
+        os.close(fd)

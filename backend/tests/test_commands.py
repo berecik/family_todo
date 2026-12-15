@@ -1,4 +1,5 @@
 import json
+import os
 
 import pytest
 from django.contrib.auth import get_user_model
@@ -53,6 +54,7 @@ def test_seed_demo_generates_a_password_without_demo_password(db, demo, monkeypa
     written = json.loads(path.read_text())
     assert written["demo_only"] is True
     assert written["logins"] == DEMO_USERS
+    assert written["database"] == settings.DATABASES["default"]["NAME"]
     password = written["password"]
     assert len(password) >= 16
     for username in DEMO_USERS:
@@ -60,6 +62,37 @@ def test_seed_demo_generates_a_password_without_demo_password(db, demo, monkeypa
     out = capsys.readouterr().out
     assert password not in out
     assert str(path) in out
+
+
+def test_seed_demo_makes_an_existing_credentials_file_private_before_writing(db, demo, monkeypatch, settings):
+    monkeypatch.delenv("DEMO_PASSWORD")
+    path = settings.DEMO_CREDENTIALS_FILE
+    path.parent.mkdir()
+    path.write_text("old")
+    path.chmod(0o644)
+    modes = []
+    real_write = os.write
+
+    def watching_write(fd, data):
+        modes.append(os.fstat(fd).st_mode & 0o777)
+        return real_write(fd, data)
+
+    monkeypatch.setattr(os, "write", watching_write)
+    call_command("seed_demo")
+    assert modes and set(modes) == {0o600}
+    assert path.stat().st_mode & 0o777 == 0o600
+
+
+def test_seed_demo_refuses_a_symlink_as_credentials_file(db, demo, monkeypatch, settings, tmp_path):
+    monkeypatch.delenv("DEMO_PASSWORD")
+    target = tmp_path / "elsewhere.txt"
+    target.write_text("untouched")
+    path = settings.DEMO_CREDENTIALS_FILE
+    path.parent.mkdir()
+    path.symlink_to(target)
+    with pytest.raises(CommandError, match="symbolic link"):
+        call_command("seed_demo")
+    assert target.read_text() == "untouched"
 
 
 def test_seed_demo_with_demo_password_writes_no_file(db, demo, settings):
