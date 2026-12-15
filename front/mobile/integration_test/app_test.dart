@@ -69,38 +69,53 @@ void main() {
     await tester.tap(find.text('Sign in'));
     await pumpUntil(tester, find.text('Groceries'));
     expect(find.text('DEMO FAMILY'), findsOneWidget);
+    // seed_demo: Groceries has three todos, two of them open; Chores two of two
     expect(
-      find.text('3 open'),
-      findsOneWidget,
-      reason: "Groceries, by Django's open_count",
+      find.text('2 open'),
+      findsNWidgets(2),
+      reason: "Django's open_count",
     );
-    expect(find.text('2 open'), findsOneWidget, reason: 'Chores');
+    // the seed's second family is not this user's: nothing of it is here
+    expect(find.text('DEMO NEIGHBOURS'), findsNothing);
+    expect(find.text('Garden'), findsNothing);
 
     await tester.tap(find.text('Groceries'));
-    await pumpUntil(tester, find.text('Milk'));
-    expect(find.text('Bread'), findsOneWidget);
+    await pumpUntil(tester, find.text('Bread'));
+    expect(
+      find.text('✓ Milk'),
+      findsOneWidget,
+      reason: "done in the seed: Django's label",
+    );
+    expect(tester.widget<Checkbox>(checkbox('✓ Milk')).value, isTrue);
     expect(
       find.text('Assigned'),
       findsOneWidget,
       reason: 'Apples is assigned in the seed',
     );
+    expect(
+      find.textContaining('Due '),
+      findsOneWidget,
+      reason: 'Bread has a due date',
+    );
+    // Todo.Meta.ordering: open before done, a due date before none
+    double top(String label) => tester.getTopLeft(find.text(label)).dy;
+    expect(top('Bread'), lessThan(top('Apples')));
+    expect(top('Apples'), lessThan(top('✓ Milk')));
 
-    await tester.tap(checkbox('Milk'));
+    await tester.tap(checkbox('Bread'));
     await pumpUntil(
       tester,
-      find.text('✓ Milk'),
+      find.text('✓ Bread'),
       reason: "Django's label of a done todo",
     );
-    expect(tester.widget<Checkbox>(checkbox('✓ Milk')).value, isTrue);
-    expect(find.text('2 open'), findsOneWidget);
+    expect(tester.widget<Checkbox>(checkbox('✓ Bread')).value, isTrue);
+    expect(find.text('1 open'), findsOneWidget);
+    expect(top('Apples'), lessThan(top('✓ Bread')));
 
     await tester.pageBack();
     await pumpUntil(tester, find.text('Lists'));
-    expect(
-      find.text('2 open'),
-      findsNWidgets(2),
-      reason: 'Groceries has 2 open now, as Chores',
-    );
+    expect(find.text('1 open'), findsOneWidget, reason: 'Groceries');
+    expect(find.text('2 open'), findsOneWidget, reason: 'Chores');
 
     // A second start of the app: the token from the platform's secure storage, the data from
     // the service again.
@@ -108,7 +123,8 @@ void main() {
     await tester.pumpWidget(FamilyTodoApp(key: UniqueKey(), state: again));
     await again.start();
     await pumpUntil(tester, find.text('Groceries'));
-    expect(find.text('2 open'), findsNWidgets(2));
+    expect(find.text('1 open'), findsOneWidget);
+    expect(find.text('2 open'), findsOneWidget);
 
     await tester.tap(find.text('Sign out'));
     await pumpUntil(tester, find.text('Sign in'));

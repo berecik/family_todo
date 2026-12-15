@@ -28,23 +28,26 @@ async fn the_provider_on_the_real_stack() {
     assert_eq!(families.len(), 1);
     assert_eq!(families[0].name, "Demo family");
 
-    // Django's seed, in TodoList.Meta.ordering, with the database's open_count
+    // Django's seed (seed_demo), in TodoList.Meta.ordering, with the database's open_count:
+    // Groceries has three todos and two of them open.
     let lists = provider.lists(families[0].id).await.unwrap();
     let shown: Vec<(&str, i64)> = lists
         .iter()
         .map(|l| (l.title.as_str(), l.open_count))
         .collect();
-    assert_eq!(shown, [("Chores", 2), ("Groceries", 3)]);
+    assert_eq!(shown, [("Chores", 2), ("Groceries", 2)]);
     let groceries = lists[1].id;
     let labels = |todos: &[family_todo_front::views::Todo]| {
         todos.iter().map(|t| t.label.clone()).collect::<Vec<_>>()
     };
+    // Todo.Meta.ordering: open before done, a due date before none; Django's label marks Milk
     let todos = provider.todos(groceries).await.unwrap();
-    assert_eq!(labels(&todos), ["Milk", "Bread", "Apples"]);
+    assert_eq!(labels(&todos), ["Bread", "Apples", "✓ Milk"]);
+    assert!(todos[0].due.is_some() && todos[1].due.is_none());
     // Apples is assigned to demo_dad: the generated member says so
     assert_eq!(
         todos.iter().map(|t| t.is_assigned).collect::<Vec<_>>(),
-        [false, false, true]
+        [false, true, false]
     );
 
     // add (Django's defaults through the service), complete, rename, delete
@@ -55,18 +58,19 @@ async fn the_provider_on_the_real_stack() {
     assert_eq!((eggs.title.as_str(), eggs.done), ("Eggs", false));
     assert_eq!(
         provider.lists(families[0].id).await.unwrap()[1].open_count,
-        4
+        3
     );
-    let done = provider.set_todo_done(todos[0].id, true).await.unwrap();
-    assert_eq!(done.label, "✓ Milk");
-    assert_ne!(done.updated, todos[0].updated, "auto_now is the service's");
+    let bread = &todos[0];
+    let done = provider.set_todo_done(bread.id, true).await.unwrap();
+    assert_eq!(done.label, "✓ Bread");
+    assert_ne!(done.updated, bread.updated, "auto_now is the service's");
     assert_eq!(
         labels(&provider.todos(groceries).await.unwrap()),
-        ["Bread", "Apples", "Eggs", "✓ Milk"]
+        ["Apples", "Eggs", "✓ Bread", "✓ Milk"]
     );
     assert_eq!(
         provider.lists(families[0].id).await.unwrap()[1].open_count,
-        3
+        2
     );
     let renamed = provider
         .rename_todo(eggs.id, "Six eggs".into())
@@ -89,12 +93,45 @@ async fn the_provider_on_the_real_stack() {
         ErrorKind::NotFound
     );
 
+    // The seed's second family: its member sees it and nothing of the first, and the first
+    // family's member cannot reach it, as if it were not there.
+    let neighbour = Provider::open(url.clone()).unwrap();
+    neighbour
+        .login("demo_neighbour".into(), env("DEMO_PASSWORD"))
+        .await
+        .unwrap();
+    let theirs = neighbour.families().await.unwrap();
+    assert_eq!(
+        theirs.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(),
+        ["Demo neighbours"]
+    );
+    let garden = neighbour.lists(theirs[0].id).await.unwrap();
+    assert_eq!(
+        garden.iter().map(|l| l.title.as_str()).collect::<Vec<_>>(),
+        ["Garden"]
+    );
+    assert_eq!(
+        provider.lists(theirs[0].id).await.unwrap_err().kind,
+        ErrorKind::NotFound
+    );
+    assert_eq!(
+        provider.todos(garden[0].id).await.unwrap_err().kind,
+        ErrorKind::NotFound
+    );
+    let rake = neighbour.todos(garden[0].id).await.unwrap()[0].id;
+    assert_eq!(
+        provider.set_todo_done(rake, true).await.unwrap_err().kind,
+        ErrorKind::NotFound
+    );
+    assert!(!neighbour.todos(garden[0].id).await.unwrap()[0].done);
+    neighbour.logout().await.unwrap();
+
     // a second provider with the kept token sees what the first wrote
     let other = Provider::open(url.clone()).unwrap();
     other.resume(session.token.clone()).await.unwrap();
     assert_eq!(
         labels(&other.todos(groceries).await.unwrap()),
-        ["Bread", "Apples", "✓ Milk"]
+        ["Apples", "✓ Bread", "✓ Milk"]
     );
 
     // logout deletes the token at the service: the kept one is dead

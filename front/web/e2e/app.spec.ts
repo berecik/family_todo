@@ -28,28 +28,35 @@ test("logs in, completes a todo, and the service keeps it", async ({ page }) => 
   await page.getByLabel("Password").fill(password);
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page.getByRole("heading", { name: "Demo family" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Groceries 3 open" })).toBeVisible();
+  // seed_demo: Groceries has three todos, two of them open (Django's open_count)
+  await expect(page.getByRole("link", { name: "Groceries 2 open" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Chores 2 open" })).toBeVisible();
+  // the seed's second family is not this user's: nothing of it is here
+  await expect(page.getByText("Demo neighbours")).toHaveCount(0);
+  await expect(page.getByRole("link", { name: /Garden/ })).toHaveCount(0);
+  await expect(page.getByRole("link")).toHaveCount(3); // the brand and the two lists
 
-  await page.getByRole("link", { name: "Groceries 3 open" }).click();
+  await page.getByRole("link", { name: "Groceries 2 open" }).click();
   const todos = page.getByRole("list", { name: "Todos" }).getByRole("checkbox");
   await expect(todos).toHaveCount(3);
-  // Todo.Meta.ordering, the labels from Django's `label` member
-  await expect(page.getByRole("list", { name: "Todos" }).locator(".row__title")).toHaveText(["Milk", "Bread", "Apples"]);
+  // Todo.Meta.ordering (open first, a due date before none), the labels from Django's `label`
+  const titles = page.getByRole("list", { name: "Todos" }).locator(".row__title");
+  await expect(titles).toHaveText(["Bread", "Apples", "✓ Milk"]);
+  await expect(page.getByRole("checkbox", { name: "Milk" })).toBeChecked();
 
   // click, not check(): the box is checked when the service has answered, not at the click
-  await page.getByRole("checkbox", { name: "Milk" }).click();
-  await expect(page.getByRole("checkbox", { name: "Milk" })).toBeChecked();
-  await expect(page.getByText("2 open")).toBeVisible();
-  // done todos sort last
-  await expect(page.getByRole("list", { name: "Todos" }).locator(".row__title")).toHaveText(["Bread", "Apples", "✓ Milk"]);
+  await page.getByRole("checkbox", { name: "Bread" }).click();
+  await expect(page.getByRole("checkbox", { name: "Bread" })).toBeChecked();
+  await expect(page.getByText("1 open")).toBeVisible();
+  // done todos sort last, the one with a due date first among them
+  await expect(titles).toHaveText(["Apples", "✓ Bread", "✓ Milk"]);
 
   // a fresh page load reads it all again from the service, with the kept token
   await page.reload();
-  await expect(page.getByRole("checkbox", { name: "Milk" })).toBeChecked();
-  await expect(page.getByText("✓ Milk")).toBeVisible();
+  await expect(page.getByRole("checkbox", { name: "Bread" })).toBeChecked();
+  await expect(page.getByText("✓ Bread")).toBeVisible();
   await page.getByRole("link", { name: "All lists" }).click();
-  await expect(page.getByRole("link", { name: "Groceries 2 open" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Groceries 1 open" })).toBeVisible();
 });
 
 test("adds, renames and deletes a todo, then signs out", async ({ page }) => {
@@ -80,11 +87,12 @@ test("adds, renames and deletes a todo, then signs out", async ({ page }) => {
 test("says so when the service cannot be reached, and changes nothing", async ({ page }) => {
   await signIn(page);
   await page.getByRole("link", { name: /^Groceries/ }).click();
-  await expect(page.getByRole("checkbox", { name: "Bread" })).toBeVisible();
+  // Apples is open in the seed, and no test before this one changes it
+  await expect(page.getByRole("checkbox", { name: "Apples" })).not.toBeChecked();
   await page.route("**/api/**", (route) => route.abort("connectionrefused"));
-  await page.getByRole("checkbox", { name: "Bread" }).click();
+  await page.getByRole("checkbox", { name: "Apples" }).click();
   await expect(page.getByRole("alert")).toContainText("Can't reach the server");
-  await expect(page.getByRole("checkbox", { name: "Bread" })).not.toBeChecked();
+  await expect(page.getByRole("checkbox", { name: "Apples" })).not.toBeChecked();
 });
 
 test("a second tap 30 ms after completing a todo does not reach the todo that moved up", async ({ page }) => {
