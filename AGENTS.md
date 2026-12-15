@@ -33,7 +33,16 @@ Instructions for coding agents working in this repository.
 - **Tests of `api/`** create their databases on the throw-away server only (`TEST_POSTGRES_*`,
   default 127.0.0.1:5455) and let Django create users and change passwords (`tests/api/fixture.py`).
   Passwords in tests are generated per run, never constants.
-- Only local or throw-away databases (the PostgreSQL of `docker compose up -d db`).
+- Only local or throw-away databases (the PostgreSQL of `docker compose up -d db`; the compose
+  project is named `family_todo`, so every checkout shares that one container).
+- **`make demo-check`** checks Django, the generated models (both stores) and the API on the same
+  rows, against the running stack (`scripts/demo.py`, the Rust side `models_rs/examples/layers.rs`).
+  Run it after changing a model, a bridge member, an endpoint or the seed; a new endpoint or member
+  gets its line there too. `make demo` is the stack for people. The demo users (`seed_demo`) are
+  demo only: never seed them where `DEBUG` is off, never print a password (not even a demo one:
+  point at `.demo/credentials.json`). The demo scripts drop only databases carrying their marker
+  (`COMMENT ON DATABASE`); keep it that way. Never `make destroy-database-of-every-checkout` or
+  `docker compose down -v` without the user's word: the container is shared by every checkout.
 - Read `docs/design.md` before changing behaviour.
 - **The fronts write nothing about the data twice** (`front/`): what the app does with the data is
   written once in `front/provider/src/app.rs`, against the generated models and a `Store`; the web

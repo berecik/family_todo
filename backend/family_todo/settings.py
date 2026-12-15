@@ -114,6 +114,9 @@ ORM_BRIDGE = {
     },
 }
 
+# Where `seed_demo` writes the demo password it generates (DEMO ONLY, DEBUG on; git-ignored).
+DEMO_CREDENTIALS_FILE = Path(os.environ.get("DEMO_CREDENTIALS_FILE", BASE_DIR.parent / ".demo" / "credentials.json"))
+
 if not DEBUG:
     SECURE_HSTS_SECONDS = 31536000
     SECURE_SSL_REDIRECT = True

@@ -1,3 +1,7 @@
+# One throw-away database per machine, whichever checkout (or worktree) starts it: the project
+# name is fixed, so a second checkout reuses the container instead of failing on the port.
+name: family_todo
+
 services:
   db:
     image: postgres:18
