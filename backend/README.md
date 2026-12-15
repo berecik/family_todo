@@ -25,8 +25,9 @@ make migrate
 make admin         # create a superuser
 make run-backend   # http://127.0.0.1:8000/admin/
 make test-backend
-DEMO_PASSWORD=... make seed
-make down
+make seed          # the demo data (DEMO_PASSWORD=... to choose the password)
+make demo          # all of it, with the Rust API (see ../README.md)
+make down          # stops the database (shared by every checkout; its data stays)
 ```
 
 Without `make`, run `uv` in `backend/` with `DEBUG=1` in the environment (`uv run pytest`
@@ -51,8 +52,13 @@ Users are created and changed only in Django:
   - `python manage.py createsuperuser`
   - `python manage.py create_family "Smiths" --parent anna --parent ben --child cleo`:
     the users must exist already.
-  - `python manage.py seed_demo`: a demo family, two parents and a child, with the password
-    from `DEMO_PASSWORD` (refused without it).
+  - `python manage.py seed_demo` (**demo only**, refused with `DEBUG` off): the family "Demo
+    family" (`demo_mom`, `demo_dad` parents, `demo_kid` child) with the lists Groceries and Chores,
+    the family "Demo neighbours" (`demo_neighbour`) with the list Garden, and `demo_admin` (staff,
+    superuser, in no family). One todo is done and two have a due date, so the demo rows take every
+    branch of the bridge members. The users it creates get `DEMO_PASSWORD`, or else a generated
+    password, written to `DEMO_CREDENTIALS_FILE` (default `../.demo/credentials.json`, mode 0600,
+    git-ignored) and never printed. It is refused when "Demo family" exists already.
   - `python manage.py purge_expired_tokens` (`make purge-tokens`): deletes expired login tokens.
     The Rust service refuses them anyway; run it daily in a deployment (cron, a scheduled job).
 

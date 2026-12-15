@@ -22,3 +22,9 @@ serde_json = { version = "1.0.157", features = ["float_roundtrip"] }
 # `cargo test` builds it too, but no library build (nor the WASM one) does.
 [dev-dependencies]
 tokio = { version = "1.54.2", features = ["macros", "rt-multi-thread"] }
+
+# The demo check's Rust side (`make demo-check`, scripts/demo.py): the rows and members as both
+# stores give them.
+[[example]]
+name = "layers"
+required-features = ["seaorm"]
