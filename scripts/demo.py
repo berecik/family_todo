@@ -1,24 +1,35 @@
 """The demo stack, and the check of its three layers on the same rows.
 
     make demo         # python ../scripts/demo.py run, in backend/ under `uv run`
+    make demo-reset   # python ../scripts/demo.py reset
     make demo-check   # python ../scripts/demo.py check
 
-`run` starts the throw-away PostgreSQL (docker compose), migrates, seeds the demo data once
-(`seed_demo`: its generated password goes to .demo/credentials.json), starts the Django admin and
-the Rust API, prints the URLs and the demo logins, and stops both on Ctrl-C.
+All three work only on the throw-away PostgreSQL of this repository's docker compose file
+(127.0.0.1:5455; `DOCKER_HOST`, `DOCKER_CONTEXT`, `COMPOSE_PROJECT_NAME` and `COMPOSE_FILE` are
+removed for the docker calls), and only on databases they made themselves: each such database
+carries a marker (`COMMENT ON DATABASE`), and nothing is dropped without it.
 
-`check` does the same on a database of its own (`family_todo_demo_check`, dropped and created
-again on every run through `docker compose exec`, so it can never reach another server) and on
-ports of its own, then compares the layers on the same rows and prints one line per check:
+`run` creates the demo database `family_todo_demo` (marker "family_todo demo") when it is
+missing, migrates, seeds the demo data once (`seed_demo`: the generated password goes to
+.demo/credentials.json), starts the Django admin and the Rust API, checks that the stored
+password logs in, and prints the URLs, the logins and the path of the credentials file, never the
+password. Ctrl-C, SIGTERM or SIGHUP stop both servers.
+
+`reset` drops the demo database (only with its marker), creates, migrates and seeds it again.
+
+`check` creates a database of its own per run, `family_todo_demo_check_<run id>` (marker
+"family_todo demo-check pid=<pid> host=<host>"), drops those of earlier runs whose process is
+gone, starts the servers on ports of its own, compares the layers on the same rows and prints one
+line per check:
 
 - django: the models, their `@shared` and `@expression` members, the constraints, the admin;
-- models_rs: the rows as SeaOrmStore and MemoryStore read them, the members the generated Rust
+- models_rs: the rows as SeaOrmStore and MemoryStore give them, the members the generated Rust
   computes, the secrets (never in JSON nor Debug), and the generated tests (smoke, serde, parity);
 - api: every endpoint over HTTP, read back in Django: login, me, lists, todos, refusals across
   families, token expiry, logout, a password change in the Django admin.
 
-It exits 1 when any check fails. Passwords and tokens are never printed by `check`; `run` prints
-the generated demo password, which is demo-only (seed_demo refuses to run with DEBUG off).
+It exits 1 when any check fails; its database is dropped after a run that passed and kept after
+one that failed (until the next run). Passwords and tokens are never printed.
 """
 
 import hashlib
@@ -26,6 +37,7 @@ import http.cookiejar
 import json
 import os
 import re
+import secrets
 import shutil
 import signal
 import socket
@@ -43,15 +55,46 @@ ROOT = Path(__file__).resolve().parent.parent
 BACKEND = ROOT / "backend"
 API = ROOT / "api"
 MODELS = ROOT / "models_rs"
-CHECK_DB = "family_todo_demo_check"
-DB_NAME = re.compile(r"^[a-z][a-z0-9_]{0,62}$")
+COMPOSE_FILE = ROOT / "docker-compose.yml"
+
+DEMO_DB = "family_todo_demo"
+DEMO_DB_NAME = re.compile(r"^family_todo_demo(_(?!check)[a-z0-9]+)?$")
+DEMO_MARK = "family_todo demo"
+CHECK_DB_NAME = re.compile(r"^family_todo_demo_check(_[a-z0-9]+)?$")
+CHECK_MARK = re.compile(r"^family_todo demo-check pid=(\d+) host=([A-Za-z0-9.-]+)$")
+LOOPBACK = {"127.0.0.1", "localhost", "::1", "[::1]"}
+
+
+# --- signals --------------------------------------------------------------------------------------
+
+
+class Stopped(BaseException):
+    """SIGINT, SIGTERM or SIGHUP: unwinds through every `finally`, which stops the servers. A
+    BaseException, so that no `except Exception` of a check swallows it."""
+
+    def __init__(self, signum: int):
+        super().__init__(signal.Signals(signum).name)
+        self.signum = signum
+
+
+def stop_on_signals() -> None:
+    def handler(signum, frame):
+        # Only the first signal unwinds; later ones must not interrupt the cleanup.
+        for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+            signal.signal(s, signal.SIG_IGN)
+        raise Stopped(signum)
+
+    for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        signal.signal(s, handler)
 
 
 # --- processes -----------------------------------------------------------------------------------
 
 
 def environment(db: str) -> dict[str, str]:
-    """Django's and the API's settings for the throw-away server, database `db`."""
+    """Django's and the API's settings for the throw-away server, database `db` (a checked name)."""
+    if not (DEMO_DB_NAME.match(db) or CHECK_DB_NAME.match(db)):
+        raise SystemExit(f"{db}: not a demo database name")
     env = dict(os.environ)
     env.pop("VIRTUAL_ENV", None)
     env.update(
@@ -66,46 +109,105 @@ def environment(db: str) -> dict[str, str]:
     return env
 
 
-def sh(args: list[str], cwd: Path, env: dict[str, str], quiet: bool = True) -> str:
+def sh(args: list[str], cwd: Path, env: dict[str, str]) -> str:
     """Runs a command; its output on failure (it never carries a password: none is passed)."""
     done = subprocess.run(args, cwd=cwd, env=env, capture_output=True, text=True, check=False)
     if done.returncode != 0:
         sys.stderr.write(done.stdout[-4000:] + done.stderr[-4000:])
-        raise SystemExit(f"failed: {' '.join(args)} (in {cwd.relative_to(ROOT)})")
-    if not quiet:
-        sys.stdout.write(done.stdout)
+        raise SystemExit(f"failed: {' '.join(args[:6])} (in {cwd.relative_to(ROOT)})")
     return done.stdout
 
 
-def manage(env: dict[str, str], *args: str, quiet: bool = True) -> str:
-    return sh([sys.executable, "manage.py", *args], BACKEND, env, quiet)
+def manage(env: dict[str, str], *args: str) -> str:
+    return sh([sys.executable, "manage.py", *args], BACKEND, env)
+
+
+def compose(*args: str) -> str:
+    """docker compose on this repository's file and project only: whatever the environment says
+    about another daemon, context, project or file is removed."""
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if k not in {"DOCKER_HOST", "DOCKER_CONTEXT", "COMPOSE_PROJECT_NAME", "COMPOSE_FILE"}
+    }
+    base = ["docker", "compose", "--project-directory", str(ROOT), "-f", str(COMPOSE_FILE)]
+    return sh([*base, *args], ROOT, env)
 
 
 def database_up() -> None:
-    sh(["docker", "compose", "up", "-d", "--wait", "db"], ROOT, dict(os.environ))
+    compose("up", "-d", "--wait", "db")
 
 
-def psql(sql: str) -> None:
-    sh(
-        ["docker", "compose", "exec", "-T", "db", "psql", "-U", "postgres", "-v", "ON_ERROR_STOP=1", "-qc", sql],
-        ROOT,
-        dict(os.environ),
+def psql(sql: str) -> str:
+    return compose(
+        "exec", "-T", "db", "psql", "-U", "postgres", "-d", "postgres", "-v", "ON_ERROR_STOP=1", "-Atqc", sql
     )
+
+
+def marker(db: str) -> str | None:
+    """The comment of database `db` ("" without one), None when there is no such database."""
+    out = psql(f"SELECT coalesce(shobj_description(oid, 'pg_database'), '') FROM pg_database WHERE datname = '{db}'")
+    return None if out == "" else out.rstrip("\n")
+
+
+def create_database(db: str, mark: str) -> None:
+    psql(f'CREATE DATABASE "{db}"')
+    try:
+        psql(f"COMMENT ON DATABASE \"{db}\" IS '{mark}'")
+    except SystemExit:
+        psql(f'DROP DATABASE "{db}"')  # just made, unmarked: never left behind
+        raise
+
+
+def drop_database(db: str, allowed) -> None:
+    """Drops `db` only when its marker is one `allowed(marker)` accepts."""
+    mark = marker(db)
+    if mark is None:
+        return
+    if not allowed(mark):
+        raise SystemExit(f"{db}: not made by this script, or its run is still going (comment {mark!r}): not dropped")
+    psql(f'DROP DATABASE "{db}" WITH (FORCE)')
+
+
+def this_host() -> str:
+    return re.sub(r"[^A-Za-z0-9.-]", "-", socket.gethostname())[:60] or "host"
+
+
+def stale_check_mark(mark: str) -> bool:
+    """A demo-check database whose run is over: made on this host by a process that is gone."""
+    found = CHECK_MARK.match(mark)
+    if not found or found.group(2) != this_host():
+        return False
+    try:
+        os.kill(int(found.group(1)), 0)
+    except ProcessLookupError:
+        return True
+    except PermissionError:
+        return False
+    return False
+
+
+def loopback(addr: str, what: str) -> str:
+    host = addr.rsplit(":", 1)[0]
+    if host not in LOOPBACK:
+        raise SystemExit(f"{what}={addr}: the demo (known passwords) listens on a loopback address only")
+    return addr
 
 
 def port_free(addr: str) -> None:
     host, port = addr.rsplit(":", 1)
-    with socket.socket() as s:
+    with socket.socket(socket.AF_INET6 if ":" in host.strip("[]") else socket.AF_INET) as s:
         # as the servers bind: a port whose last connections are in TIME_WAIT is free
         s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         try:
-            s.bind((host, int(port)))
+            s.bind((host.strip("[]"), int(port)))
         except OSError:
             raise SystemExit(f"{addr} is in use: stop what listens there (or choose other addresses)") from None
 
 
 class Servers:
-    """The Django admin (runserver, no reloader) and the Rust API, started and stopped by pid."""
+    """The Django admin (runserver, no reloader) and the Rust API. Each runs in a process group of
+    its own and is stopped by that group (SIGTERM, then SIGKILL after 10 s): never by name."""
 
     def __init__(self, env: dict[str, str], admin: str, api: str, logs: Path):
         self.env, self.admin, self.api, self.logs = env, admin, api, logs
@@ -124,12 +226,13 @@ class Servers:
 
     def spawn(self, args, cwd, env, name) -> None:
         with open(self.logs / f"{name}.log", "w") as log:  # the child keeps its own descriptor
-            self.procs.append(subprocess.Popen(args, cwd=cwd, env=env, stdout=log, stderr=subprocess.STDOUT))
+            self.procs.append(
+                subprocess.Popen(args, cwd=cwd, env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+            )
 
     def wait(self, url: str, what: str) -> None:
         for _ in range(150):
             if any(p.poll() is not None for p in self.procs):
-                self.stop()
                 raise SystemExit(f"{what} stopped at start: see {self.logs}")
             try:
                 urllib.request.urlopen(url, timeout=1)
@@ -138,75 +241,140 @@ class Servers:
                 return  # it answers
             except OSError:
                 time.sleep(0.2)
-        self.stop()
         raise SystemExit(f"{what} did not answer on {url}: see {self.logs}")
+
+    def alive(self) -> bool:
+        return bool(self.procs) and all(p.poll() is None for p in self.procs)
 
     def stop(self) -> None:
         for p in self.procs:
-            if p.poll() is None:
-                p.send_signal(signal.SIGTERM)
+            group(p, signal.SIGTERM)
         for p in self.procs:
             try:
                 p.wait(timeout=10)
             except subprocess.TimeoutExpired:
-                p.kill()
+                group(p, signal.SIGKILL)
+                p.wait()
         self.procs = []
 
 
-# --- make demo ------------------------------------------------------------------------------------
+def group(p: subprocess.Popen, sig: int) -> None:
+    """Signals the process group the child leads (start_new_session), also its own children."""
+    try:
+        os.killpg(p.pid, sig)
+    except ProcessLookupError:
+        pass
 
 
-def run() -> None:
-    db = os.environ.get("POSTGRES_DB", "family_todo")
-    admin = os.environ.get("DEMO_ADMIN_BIND", "127.0.0.1:8000")
-    api = os.environ.get("BIND", "127.0.0.1:8088")
-    env = environment(db)
-    credentials = Path(os.environ.get("DEMO_CREDENTIALS_FILE", ROOT / ".demo" / "credentials.json"))
-    env["DEMO_CREDENTIALS_FILE"] = str(credentials)
+# --- make demo / make demo-reset -------------------------------------------------------------------
 
+
+def demo_settings() -> tuple[str, str, str, Path]:
+    db = os.environ.get("DEMO_DB", DEMO_DB)
+    if not DEMO_DB_NAME.match(db):
+        raise SystemExit(f"DEMO_DB={db}: must match {DEMO_DB_NAME.pattern}")
+    admin = loopback(os.environ.get("DEMO_ADMIN_BIND", "127.0.0.1:8000"), "DEMO_ADMIN_BIND")
+    api = loopback(os.environ.get("DEMO_API_BIND", "127.0.0.1:8088"), "DEMO_API_BIND")
+    credentials = ROOT / ".demo" / "credentials.json"
+    return db, admin, api, credentials
+
+
+def run() -> int:
+    stop_on_signals()
+    db, admin, api, credentials = demo_settings()
+    env = dict(environment(db), DEMO_CREDENTIALS_FILE=str(credentials))
+    port_free(admin)
+    port_free(api)
     print("database: docker compose, 127.0.0.1:5455 ...", flush=True)
     database_up()
+    mark = marker(db)
+    if mark is None:
+        create_database(db, DEMO_MARK)
+    elif mark != DEMO_MARK:
+        raise SystemExit(f"{db} exists and was not made by make demo (comment {mark!r}): choose DEMO_DB")
     manage(env, "migrate", "--no-input")
     seeded = "exists already" not in try_seed(env)
-    print("demo data: " + ("seeded now" if seeded else "seeded before, kept"))
+    print("demo data: " + ("seeded now" if seeded else "seeded before, kept"), flush=True)
     servers = Servers(env, admin, api, ROOT / ".demo" / "logs")
-    print("building and starting Django and the API ...", flush=True)
-    servers.start()
-    print(f"""
+    try:
+        print("building and starting Django and the API ...", flush=True)
+        servers.start()
+        logins = verify_credentials(credentials, db, f"http://{api}")
+        print(
+            f"""
 Family Todo demo (DEMO ONLY: a throw-away database, demo passwords)
 
-  Django admin  http://{admin}/admin/        login demo_admin (or a superuser of yours: make admin)
+  Django admin  http://{admin}/admin/        login demo_admin
   Rust API      http://{api}                 logins demo_mom, demo_dad, demo_kid (Demo family),
                                                      demo_neighbour (Demo neighbours)
   database      {db} on 127.0.0.1:5455
-  logs          .demo/logs/""")
-    if credentials.exists():
-        stored = json.loads(credentials.read_text())
-        print(
-            f"  password      {stored['password']}   (demo only, from {credentials.relative_to(ROOT)}"
-            f"; users: {', '.join(stored['logins'])})"
-        )
-    else:
-        print("  password      the DEMO_PASSWORD you seeded with")
-    print(
-        f"""
-Try it (another terminal):
+  logs          .demo/logs/
+  {logins}
+
+Try it (another terminal, from the repository root):
   TOKEN=$(jq -n --arg p "$(jq -r .password .demo/credentials.json)" '{{username: "demo_mom", password: $p}}' |
     curl -s -X POST http://{api}/auth/login -H 'Content-Type: application/json' -d @- | jq -r .token)
   curl -s http://{api}/me -H "Authorization: Bearer $TOKEN" | jq
 
-Ctrl-C stops Django and the API (the database keeps running: make down).""",
-        flush=True,
-    )
-    try:
-        while all(p.poll() is None for p in servers.procs):
+Ctrl-C stops Django and the API (the database keeps running: make down stops it).""",
+            flush=True,
+        )
+        while servers.alive():
             time.sleep(0.5)
         print("a server stopped: see .demo/logs/")
-    except KeyboardInterrupt:
-        pass
+        return 1
+    except Stopped:
+        return 0
     finally:
         servers.stop()
-        print("stopped")
+        print("stopped", flush=True)
+
+
+def verify_credentials(credentials: Path, db: str, api: str) -> str:
+    """The line about the password: where it is, after a login with it worked. Never the value."""
+    stale = (
+        f"password      STALE: {credentials.relative_to(ROOT)} does not log in to {db}; make demo-reset seeds it again"
+    )
+    if not credentials.exists():
+        return (
+            f"password      no {credentials.relative_to(ROOT)} (seeded with DEMO_PASSWORD?); make demo-reset makes one"
+        )
+    stored = json.loads(credentials.read_text())
+    if stored.get("database") != db or not stored.get("logins"):
+        return stale
+    body = json.dumps({"username": stored["logins"][0], "password": stored["password"]}).encode()
+    request = urllib.request.Request(f"{api}/auth/login", data=body, method="POST")
+    request.add_header("Content-Type", "application/json")
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            token = json.loads(response.read())["token"]
+    except (urllib.error.HTTPError, KeyError, ValueError):
+        return stale
+    logout = urllib.request.Request(f"{api}/auth/logout", method="POST")
+    logout.add_header("Authorization", f"Bearer {token}")
+    urllib.request.urlopen(logout, timeout=30).close()
+    return (
+        f"password      in {credentials.relative_to(ROOT)} (demo only; checked: it logs in), "
+        f"for {', '.join(stored['logins'])}"
+    )
+
+
+def reset() -> int:
+    stop_on_signals()
+    db, _, _, credentials = demo_settings()
+    env = dict(environment(db), DEMO_CREDENTIALS_FILE=str(credentials))
+    database_up()
+    drop_database(db, lambda mark: mark == DEMO_MARK)
+    create_database(db, DEMO_MARK)
+    manage(env, "migrate", "--no-input")
+    if credentials.exists() and json.loads(credentials.read_text()).get("database") == db:
+        credentials.unlink()
+    out = try_seed(env)
+    print(
+        f"{db}: created again, migrated, seeded ({'password in ' + str(credentials.relative_to(ROOT)) if 'DEMO ONLY' in out else 'DEMO_PASSWORD'})."
+    )
+    print("make demo starts it.")
+    return 0
 
 
 def try_seed(env: dict[str, str]) -> str:
@@ -274,50 +442,76 @@ def code(answer) -> str:
 
 
 def check() -> int:
-    db = os.environ.get("DEMO_CHECK_DB", CHECK_DB)
-    if not DB_NAME.match(db) or db == "family_todo":
-        raise SystemExit(f"DEMO_CHECK_DB={db}: a name of its own (it is dropped on every run), [a-z0-9_]")
-    admin_addr = os.environ.get("DEMO_CHECK_ADMIN_BIND", "127.0.0.1:8010")
-    api_addr = os.environ.get("DEMO_CHECK_API_BIND", "127.0.0.1:8098")
+    stop_on_signals()
+    db = os.environ.get("DEMO_CHECK_DB") or f"family_todo_demo_check_{secrets.token_hex(4)}"
+    if not CHECK_DB_NAME.match(db):
+        raise SystemExit(f"DEMO_CHECK_DB={db}: must match {CHECK_DB_NAME.pattern}")
+    admin_addr = loopback(os.environ.get("DEMO_CHECK_ADMIN_BIND", "127.0.0.1:8010"), "DEMO_CHECK_ADMIN_BIND")
+    api_addr = loopback(os.environ.get("DEMO_CHECK_API_BIND", "127.0.0.1:8098"), "DEMO_CHECK_API_BIND")
+    port_free(admin_addr)
+    port_free(api_addr)
     work = Path(tempfile.mkdtemp(prefix="family-todo-demo-check-"))
     env = environment(db)
     env.pop("DEMO_PASSWORD", None)
     env["DEMO_CREDENTIALS_FILE"] = str(work / "credentials.json")
-
-    print(f"stack: database {db} (dropped and created again), Django {admin_addr}, API {api_addr}", flush=True)
-    database_up()
-    psql(f'DROP DATABASE IF EXISTS "{db}" WITH (FORCE)')
-    psql(f'CREATE DATABASE "{db}"')
-    manage(env, "migrate", "--no-input")
-    manage(env, "seed_demo")
-    password = json.loads((work / "credentials.json").read_text())["password"]
-    sh(["cargo", "build", "--locked", "--quiet", "--example", "layers", "--features", "seaorm"], MODELS, env)
-
-    os.environ.update(
-        {
-            k: env[k]
-            for k in ("DEBUG", "POSTGRES_DB", "POSTGRES_USER", "POSTGRES_PASSWORD", "POSTGRES_HOST", "POSTGRES_PORT")
-        }
-    )
-    os.environ["DJANGO_SETTINGS_MODULE"] = "family_todo.settings"
-    sys.path.insert(0, str(BACKEND))
-    import django
-
-    django.setup()
-
     servers = Servers(env, admin_addr, api_addr, work / "logs")
-    servers.start()
     checks = Checks()
+    created = finished = False
     try:
-        run_checks(checks, env, work, password, Http(f"http://{api_addr}"), f"http://{admin_addr}")
+        print(f"stack: database {db} (made for this run), Django {admin_addr}, API {api_addr}", flush=True)
+        database_up()
+        for old in psql("SELECT datname FROM pg_database").split():
+            if CHECK_DB_NAME.match(old) and old != db:
+                mark = marker(old)
+                if mark is not None and stale_check_mark(mark):
+                    drop_database(old, stale_check_mark)
+                    print(f"dropped {old}, left by an earlier run", flush=True)
+        if marker(db) is not None:
+            drop_database(db, stale_check_mark)  # refused unless an earlier, finished run made it
+        create_database(db, f"family_todo demo-check pid={os.getpid()} host={this_host()}")
+        created = True
+        manage(env, "migrate", "--no-input")
+        manage(env, "seed_demo")
+        password = json.loads((work / "credentials.json").read_text())["password"]
+        (work / "credentials.json").unlink()
+        sh(["cargo", "build", "--locked", "--quiet", "--example", "layers", "--features", "seaorm"], MODELS, env)
+
+        for key in ("DEBUG", "POSTGRES_DB", "POSTGRES_USER", "POSTGRES_PASSWORD", "POSTGRES_HOST", "POSTGRES_PORT"):
+            os.environ[key] = env[key]
+        os.environ["DJANGO_SETTINGS_MODULE"] = "family_todo.settings"
+        sys.path.insert(0, str(BACKEND))
+        import django
+
+        django.setup()
+
+        servers.start()
+        try:
+            run_checks(checks, env, work, password, Http(f"http://{api_addr}"), f"http://{admin_addr}")
+        except Exception as error:  # noqa: BLE001 - a check that could not go on is a failure, not a traceback
+            checks("check", "the checks ran to the end", False, f"{type(error).__name__}: {error}")
+        finished = True
+    except Stopped as stop:
+        print(f"stopped by {stop}", flush=True)
+        checks.failed += 1
+        return 128 + stop.signum
     finally:
         servers.stop()
-    (work / "credentials.json").unlink(missing_ok=True)
-    print(f"\n{checks.passed} passed, {checks.failed} failed (database {db} kept for a look)")
+        # nothing of this run stays behind but a failed run's database (for a look, until the next run)
+        logs = work / "logs"
+        kept = Path(tempfile.gettempdir()) / f"{db}-logs"
+        if not (finished and not checks.failed) and logs.exists():
+            shutil.rmtree(kept, ignore_errors=True)
+            shutil.move(str(logs), kept)
+        shutil.rmtree(work, ignore_errors=True)
+        if created and finished and not checks.failed:
+            from django.db import connections
+
+            connections.close_all()
+            drop_database(db, lambda mark: mark == f"family_todo demo-check pid={os.getpid()} host={this_host()}")
+    print(f"\n{checks.passed} passed, {checks.failed} failed")
     if checks.failed:
-        print(f"the servers' logs: {work / 'logs'}")
+        print(f"kept for a look until the next run: database {db}, the servers' logs in {kept}")
         return 1
-    shutil.rmtree(work, ignore_errors=True)
     return 0
 
 
@@ -453,6 +647,7 @@ def run_checks(check: Checks, env, work: Path, password: str, api: Http, admin_u
     )
 
     status, lists = api("GET", f"/families/{demo.id}/lists", token=mom)
+    lists = lists if isinstance(lists, list) else []
     expected = list(TodoList.objects.filter(family=demo).values_list("id", flat=True))  # Meta.ordering
     check(
         "api",
@@ -467,18 +662,19 @@ def run_checks(check: Checks, env, work: Path, password: str, api: Http, admin_u
     )
 
     status, detail = api("GET", f"/lists/{groceries.id}", token=mom)
+    detail_todos = (detail or {}).get("todos", []) if isinstance(detail, dict) else []
     rows = rows_by_pk(work, env, "todos.Todo")
     order = list(groceries.todos.values_list("id", flat=True))  # Todo.Meta.ordering
     check(
         "api",
         "list detail: todos in Django's ordering",
-        status == 200 and [t["id"] for t in detail["todos"]] == order,
+        status == 200 and [t["id"] for t in detail_todos] == order,
         f"{status}",
     )
     check(
         "api",
         "list detail: each todo is Django's row (JSON form)",
-        status == 200 and all(t == rows[t["id"]] for t in detail["todos"]),
+        status == 200 and bool(detail_todos) and all(t == rows.get(t["id"]) for t in detail_todos),
     )
 
     status, made = api("POST", f"/families/{demo.id}/lists", token=mom, body={"title": "  Weekend  "})
@@ -516,7 +712,7 @@ def run_checks(check: Checks, env, work: Path, password: str, api: Http, admin_u
     check(
         "api",
         "a new list: open_count 1 in the API and in Django",
-        api("GET", f"/lists/{weekend}", token=mom)[1]["open_count"] == 1 == django_open_counts()[weekend],
+        open_count_via_api(api, weekend, mom) == 1 == django_open_counts().get(weekend),
     )
 
     before = bake.updated if bake else None
@@ -527,10 +723,11 @@ def run_checks(check: Checks, env, work: Path, password: str, api: Http, admin_u
         "api",
         "PATCH done -> 200; Django: done, label '✓ Bake', open_count 0",
         status == 200
+        and bake is not None
         and bake.done
         and bake.label == "✓ Bake"
-        and django_open_counts()[weekend] == 0
-        and api("GET", f"/lists/{weekend}", token=mom)[1]["open_count"] == 0,
+        and django_open_counts().get(weekend) == 0
+        and open_count_via_api(api, weekend, mom) == 0,
         f"{status}",
     )
     check(
@@ -562,6 +759,7 @@ def run_checks(check: Checks, env, work: Path, password: str, api: Http, admin_u
     milk = Todo.objects.get(title="Milk")
     garden = TodoList.objects.get(family=neighbours)
     status, own = api("GET", f"/families/{neighbours.id}/lists", token=neighbour)
+    own = own if isinstance(own, list) else []
     check("api", "neighbour: own family's lists", status == 200 and [x["id"] for x in own] == [garden.id], str(status))
     refusals = [
         ("GET", f"/families/{demo.id}/lists", None),
@@ -591,23 +789,26 @@ def run_checks(check: Checks, env, work: Path, password: str, api: Http, admin_u
         api("DELETE", f"/todos/{todo.get('id')}", token=mom)[0] == 204
         and not Todo.objects.filter(pk=todo.get("id")).exists(),
     )
-    api("POST", f"/lists/{weekend}/todos", token=mom, body={"title": "Sweep"})
+    sweep = api("POST", f"/lists/{weekend}/todos", token=mom, body={"title": "Sweep"})
     check(
         "api",
-        "DELETE a list -> 204, it and its todos gone in Django",
-        api("DELETE", f"/lists/{weekend}", token=mom)[0] == 204
+        "DELETE a list with a todo -> 204, it and its todos gone in Django",
+        sweep[0] == 201
+        and Todo.objects.filter(list_id=weekend).exists()
+        and api("DELETE", f"/lists/{weekend}", token=mom)[0] == 204
         and not TodoList.objects.filter(pk=weekend).exists()
         and not Todo.objects.filter(list_id=weekend).exists(),
     )
 
     # tokens
     dad = (api("POST", "/auth/login", body={"username": "demo_dad", "password": password})[1] or {}).get("token", "")
-    row = AuthToken.objects.get(token_hash=hashlib.sha256(dad.encode()).hexdigest())
-    check(
+    row = AuthToken.objects.filter(token_hash=hashlib.sha256(dad.encode()).hexdigest()).first()
+    if not check(
         "api",
         "Django stores the token's SHA-256 only, bound to the password",
-        row.user.username == "demo_dad" and row.is_valid_for_password,
-    )
+        row is not None and row.user.username == "demo_dad" and row.is_valid_for_password,
+    ):
+        raise RuntimeError("no token row for demo_dad's login: the token checks cannot go on")
     check("api", "dad's token works", api("GET", "/me", token=dad)[0] == 200)
     AuthToken.objects.filter(pk=row.pk).update(expires=timezone.now() - timedelta(seconds=1))
     check("api", "an expired token -> 401", code(api("GET", "/me", token=dad)) == "401 unauthorized")
@@ -677,6 +878,11 @@ def run_checks(check: Checks, env, work: Path, password: str, api: Http, admin_u
     model_layers(check, env, work, "after the API's writes", django_open_counts)
 
 
+def open_count_via_api(api: Http, list_id, token: str):
+    status, body = api("GET", f"/lists/{list_id}", token=token)
+    return body.get("open_count") if status == 200 and isinstance(body, dict) else None
+
+
 def rows_by_pk(work: Path, env, label: str) -> dict:
     manage(env, "orm_bridge", "parity", "--out", str(work / "parity.json"), "--rows", str(work / "rows.json"))
     return {e["row"]["id"]: e["row"] for e in json.loads((work / "rows.json").read_text()) if e["model"] == label}
@@ -728,29 +934,41 @@ def model_layers(check: Checks, env, work: Path, when: str, django_open_counts) 
     django_rows: dict[str, dict] = {}
     for e in rows:
         django_rows.setdefault(e["model"], {})[json.dumps(e["row"]["id"])] = e["row"]
+    # What each comparison proves differs per store: SeaOrmStore reads the database itself;
+    # MemoryStore is filled from Django's export (rows.json), so its rows line is a round trip of
+    # that export, and its open_count values are SeaOrmStore's, loaded (it computes no @expression).
+    names = {
+        "seaorm": ("SeaOrmStore", "read from the database", "computed in SQL"),
+        "memory": (
+            "MemoryStore",
+            "loaded from Django's export and read back (a round trip, not a database read)",
+            "loaded from SeaOrmStore (equal to its line by construction)",
+        ),
+    }
     for store in ("seaorm", "memory"):
         view = rust[store]
+        name, rows_how, count_how = names[store]
         same = {
             label: {json.dumps(r["id"]): r for r in got} == django_rows.get(label, {})
             for label, got in view["rows"].items()
         }
         check(
             layer,
-            f"{store}: every row equals Django's (JSON form), {len(rows)} rows",
+            f"{name}: {len(rows)} rows {rows_how} = Django's JSON form",
             all(same.values()),
             str([k for k, v in same.items() if not v]),
         )
         todos = {str(t.id): {"label": t.label, "is_assigned": t.is_assigned} for t in Todo.objects.all()}
         check(
             layer,
-            f"{store}: @shared label and is_assigned = Django's on {len(todos)} todos",
+            f"{name}: @shared label and is_assigned computed in Rust = Django's on {len(todos)} todos",
             view["todos"] == todos,
             diff(view["todos"], todos),
         )
         counts = {str(k): {"open_count": v} for k, v in django_open_counts().items()}
         check(
             layer,
-            f"{store}: @expression open_count = Django's on {len(counts)} lists",
+            f"{name}: @expression open_count {count_how} = Django's on {len(counts)} lists",
             view["lists"] == counts,
             diff(view["lists"], counts),
         )
@@ -764,7 +982,7 @@ def model_layers(check: Checks, env, work: Path, when: str, django_open_counts) 
     )
     check(
         layer,
-        "filter and order by open_count: both stores = Django",
+        "filter and order by open_count: SeaOrmStore (SQL) and MemoryStore (on the loaded values) = Django",
         rust["seaorm"]["lists_with_open_todos"] == rust["memory"]["lists_with_open_todos"] == ordered,
         f"{rust['seaorm']['lists_with_open_todos']} {rust['memory']['lists_with_open_todos']} {ordered}",
     )
@@ -833,10 +1051,6 @@ def admin_session(base: str, username: str, password: str) -> Browser | None:
 
 
 if __name__ == "__main__":
-    action = sys.argv[1] if len(sys.argv) > 1 else ""
-    if action == "run":
-        run()
-    elif action == "check":
-        sys.exit(check())
-    else:
-        sys.exit(__doc__)
+    actions = {"run": run, "reset": reset, "check": check}
+    action = actions.get(sys.argv[1] if len(sys.argv) > 1 else "")
+    sys.exit(action() if action else __doc__)
