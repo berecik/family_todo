@@ -38,7 +38,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.11.1";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1674850366;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1413955642;
 
 // Section: executor
 
@@ -46,6 +46,62 @@ flutter_rust_bridge::frb_generated_default_handler!();
 
 // Section: wire_funcs
 
+fn wire__crate__provider__Provider_accept_invitation_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "Provider_accept_invitation",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<Provider>,
+            >>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, crate::error::ProviderError>(
+                    (move || async move {
+                        let mut api_that_guard = None;
+                        let decode_indices_ =
+                            flutter_rust_bridge::for_generated::lockable_compute_decode_order(
+                                vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                    &api_that, 0, false,
+                                )],
+                            );
+                        for i in decode_indices_ {
+                            match i {
+                                0 => {
+                                    api_that_guard =
+                                        Some(api_that.lockable_decode_async_ref().await)
+                                }
+                                _ => unreachable!(),
+                            }
+                        }
+                        let api_that_guard = api_that_guard.unwrap();
+                        let output_ok =
+                            crate::provider::Provider::accept_invitation(&*api_that_guard).await?;
+                        Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
 fn wire__crate__provider__Provider_add_todo_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -104,6 +160,57 @@ fn wire__crate__provider__Provider_add_todo_impl(
                     })()
                     .await,
                 )
+            }
+        },
+    )
+}
+fn wire__crate__provider__Provider_decline_invitation_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "Provider_decline_invitation",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<Provider>,
+            >>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, ()>((move || {
+                    let mut api_that_guard = None;
+                    let decode_indices_ =
+                        flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                            flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                &api_that, 0, false,
+                            ),
+                        ]);
+                    for i in decode_indices_ {
+                        match i {
+                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                            _ => unreachable!(),
+                        }
+                    }
+                    let api_that_guard = api_that_guard.unwrap();
+                    let output_ok = Result::<_, ()>::Ok({
+                        crate::provider::Provider::decline_invitation(&*api_that_guard);
+                    })?;
+                    Ok(output_ok)
+                })())
             }
         },
     )
@@ -327,6 +434,66 @@ fn wire__crate__provider__Provider_invite_impl(
                             api_family_id,
                             api_email,
                             api_role,
+                        )
+                        .await?;
+                        Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
+fn wire__crate__provider__Provider_leave_family_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "Provider_leave_family",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<Provider>,
+            >>::sse_decode(&mut deserializer);
+            let api_family_id = <i64>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, crate::error::ProviderError>(
+                    (move || async move {
+                        let mut api_that_guard = None;
+                        let decode_indices_ =
+                            flutter_rust_bridge::for_generated::lockable_compute_decode_order(
+                                vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                    &api_that, 0, false,
+                                )],
+                            );
+                        for i in decode_indices_ {
+                            match i {
+                                0 => {
+                                    api_that_guard =
+                                        Some(api_that.lockable_decode_async_ref().await)
+                                }
+                                _ => unreachable!(),
+                            }
+                        }
+                        let api_that_guard = api_that_guard.unwrap();
+                        let output_ok = crate::provider::Provider::leave_family(
+                            &*api_that_guard,
+                            api_family_id,
                         )
                         .await?;
                         Ok(output_ok)
@@ -1319,6 +1486,20 @@ impl SseDecode for crate::views::Invitation {
     }
 }
 
+impl SseDecode for crate::views::InvitationOffer {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_familyName = <String>::sse_decode(deserializer);
+        let mut var_invitedBy = <Option<String>>::sse_decode(deserializer);
+        let mut var_question = <String>::sse_decode(deserializer);
+        return crate::views::InvitationOffer {
+            family_name: var_familyName,
+            invited_by: var_invitedBy,
+            question: var_question,
+        };
+    }
+}
+
 impl SseDecode for crate::views::InvitationState {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -1477,11 +1658,11 @@ impl SseDecode for Option<i32> {
     }
 }
 
-impl SseDecode for Option<crate::views::Joined> {
+impl SseDecode for Option<crate::views::InvitationOffer> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         if (<bool>::sse_decode(deserializer)) {
-            return Some(<crate::views::Joined>::sse_decode(deserializer));
+            return Some(<crate::views::InvitationOffer>::sse_decode(deserializer));
         } else {
             return None;
         }
@@ -1521,13 +1702,13 @@ impl SseDecode for crate::session::Session {
         let mut var_token = <String>::sse_decode(deserializer);
         let mut var_expires = <String>::sse_decode(deserializer);
         let mut var_user = <crate::views::SessionUser>::sse_decode(deserializer);
-        let mut var_joined = <Option<crate::views::Joined>>::sse_decode(deserializer);
+        let mut var_offer = <Option<crate::views::InvitationOffer>>::sse_decode(deserializer);
         let mut var_invitationError = <Option<String>>::sse_decode(deserializer);
         return crate::session::Session {
             token: var_token,
             expires: var_expires,
             user: var_user,
-            joined: var_joined,
+            offer: var_offer,
             invitation_error: var_invitationError,
         };
     }
@@ -1561,6 +1742,7 @@ impl SseDecode for crate::views::SignInConfig {
         let mut var_facebookConfigured = <bool>::sse_decode(deserializer);
         let mut var_facebookAppId = <Option<String>>::sse_decode(deserializer);
         let mut var_testClientId = <Option<String>>::sse_decode(deserializer);
+        let mut var_passwordLogin = <bool>::sse_decode(deserializer);
         let mut var_anyConfigured = <bool>::sse_decode(deserializer);
         let mut var_notConfigured = <Vec<String>>::sse_decode(deserializer);
         return crate::views::SignInConfig {
@@ -1573,6 +1755,7 @@ impl SseDecode for crate::views::SignInConfig {
             facebook_configured: var_facebookConfigured,
             facebook_app_id: var_facebookAppId,
             test_client_id: var_testClientId,
+            password_login: var_passwordLogin,
             any_configured: var_anyConfigured,
             not_configured: var_notConfigured,
         };
@@ -1676,40 +1859,53 @@ fn pde_ffi_dispatcher_primary_impl(
 ) {
     // Codec=Pde (Serialization + dispatch), see doc to use other codecs
     match func_id {
-        1 => wire__crate__provider__Provider_add_todo_impl(port, ptr, rust_vec_len, data_len),
-        2 => wire__crate__provider__Provider_delete_todo_impl(port, ptr, rust_vec_len, data_len),
-        3 => wire__crate__provider__Provider_families_impl(port, ptr, rust_vec_len, data_len),
-        4 => wire__crate__provider__Provider_has_pending_invitation_impl(
+        1 => wire__crate__provider__Provider_accept_invitation_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        5 => wire__crate__provider__Provider_invite_impl(port, ptr, rust_vec_len, data_len),
-        6 => wire__crate__provider__Provider_lists_impl(port, ptr, rust_vec_len, data_len),
-        7 => wire__crate__provider__Provider_login_impl(port, ptr, rust_vec_len, data_len),
-        8 => wire__crate__provider__Provider_logout_impl(port, ptr, rust_vec_len, data_len),
-        9 => wire__crate__provider__Provider_new_nonce_impl(port, ptr, rust_vec_len, data_len),
-        10 => wire__crate__provider__Provider_open_impl(port, ptr, rust_vec_len, data_len),
-        11 => {
+        2 => wire__crate__provider__Provider_add_todo_impl(port, ptr, rust_vec_len, data_len),
+        3 => wire__crate__provider__Provider_decline_invitation_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        4 => wire__crate__provider__Provider_delete_todo_impl(port, ptr, rust_vec_len, data_len),
+        5 => wire__crate__provider__Provider_families_impl(port, ptr, rust_vec_len, data_len),
+        6 => wire__crate__provider__Provider_has_pending_invitation_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        7 => wire__crate__provider__Provider_invite_impl(port, ptr, rust_vec_len, data_len),
+        8 => wire__crate__provider__Provider_leave_family_impl(port, ptr, rust_vec_len, data_len),
+        9 => wire__crate__provider__Provider_lists_impl(port, ptr, rust_vec_len, data_len),
+        10 => wire__crate__provider__Provider_login_impl(port, ptr, rust_vec_len, data_len),
+        11 => wire__crate__provider__Provider_logout_impl(port, ptr, rust_vec_len, data_len),
+        12 => wire__crate__provider__Provider_new_nonce_impl(port, ptr, rust_vec_len, data_len),
+        13 => wire__crate__provider__Provider_open_impl(port, ptr, rust_vec_len, data_len),
+        14 => {
             wire__crate__provider__Provider_open_invitation_impl(port, ptr, rust_vec_len, data_len)
         }
-        12 => wire__crate__provider__Provider_people_impl(port, ptr, rust_vec_len, data_len),
-        13 => wire__crate__provider__Provider_refresh_impl(port, ptr, rust_vec_len, data_len),
-        14 => wire__crate__provider__Provider_rename_todo_impl(port, ptr, rust_vec_len, data_len),
-        15 => wire__crate__provider__Provider_resume_impl(port, ptr, rust_vec_len, data_len),
-        16 => wire__crate__provider__Provider_revoke_invitation_impl(
+        15 => wire__crate__provider__Provider_people_impl(port, ptr, rust_vec_len, data_len),
+        16 => wire__crate__provider__Provider_refresh_impl(port, ptr, rust_vec_len, data_len),
+        17 => wire__crate__provider__Provider_rename_todo_impl(port, ptr, rust_vec_len, data_len),
+        18 => wire__crate__provider__Provider_resume_impl(port, ptr, rust_vec_len, data_len),
+        19 => wire__crate__provider__Provider_revoke_invitation_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        17 => wire__crate__provider__Provider_set_todo_done_impl(port, ptr, rust_vec_len, data_len),
-        18 => {
+        20 => wire__crate__provider__Provider_set_todo_done_impl(port, ptr, rust_vec_len, data_len),
+        21 => {
             wire__crate__provider__Provider_sign_in_config_impl(port, ptr, rust_vec_len, data_len)
         }
-        19 => wire__crate__provider__Provider_sign_in_with_impl(port, ptr, rust_vec_len, data_len),
-        20 => wire__crate__provider__Provider_todos_impl(port, ptr, rust_vec_len, data_len),
+        22 => wire__crate__provider__Provider_sign_in_with_impl(port, ptr, rust_vec_len, data_len),
+        23 => wire__crate__provider__Provider_todos_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -1825,6 +2021,25 @@ impl flutter_rust_bridge::IntoIntoDart<crate::views::Invitation> for crate::view
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::views::InvitationOffer {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.family_name.into_into_dart().into_dart(),
+            self.invited_by.into_into_dart().into_dart(),
+            self.question.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::views::InvitationOffer {}
+impl flutter_rust_bridge::IntoIntoDart<crate::views::InvitationOffer>
+    for crate::views::InvitationOffer
+{
+    fn into_into_dart(self) -> crate::views::InvitationOffer {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::views::InvitationState {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -1909,7 +2124,7 @@ impl flutter_rust_bridge::IntoDart for crate::session::Session {
             self.token.into_into_dart().into_dart(),
             self.expires.into_into_dart().into_dart(),
             self.user.into_into_dart().into_dart(),
-            self.joined.into_into_dart().into_dart(),
+            self.offer.into_into_dart().into_dart(),
             self.invitation_error.into_into_dart().into_dart(),
         ]
         .into_dart()
@@ -1952,6 +2167,7 @@ impl flutter_rust_bridge::IntoDart for crate::views::SignInConfig {
             self.facebook_configured.into_into_dart().into_dart(),
             self.facebook_app_id.into_into_dart().into_dart(),
             self.test_client_id.into_into_dart().into_dart(),
+            self.password_login.into_into_dart().into_dart(),
             self.any_configured.into_into_dart().into_dart(),
             self.not_configured.into_into_dart().into_dart(),
         ]
@@ -2131,6 +2347,15 @@ impl SseEncode for crate::views::Invitation {
     }
 }
 
+impl SseEncode for crate::views::InvitationOffer {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.family_name, serializer);
+        <Option<String>>::sse_encode(self.invited_by, serializer);
+        <String>::sse_encode(self.question, serializer);
+    }
+}
+
 impl SseEncode for crate::views::InvitationState {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -2253,12 +2478,12 @@ impl SseEncode for Option<i32> {
     }
 }
 
-impl SseEncode for Option<crate::views::Joined> {
+impl SseEncode for Option<crate::views::InvitationOffer> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <bool>::sse_encode(self.is_some(), serializer);
         if let Some(value) = self {
-            <crate::views::Joined>::sse_encode(value, serializer);
+            <crate::views::InvitationOffer>::sse_encode(value, serializer);
         }
     }
 }
@@ -2289,7 +2514,7 @@ impl SseEncode for crate::session::Session {
         <String>::sse_encode(self.token, serializer);
         <String>::sse_encode(self.expires, serializer);
         <crate::views::SessionUser>::sse_encode(self.user, serializer);
-        <Option<crate::views::Joined>>::sse_encode(self.joined, serializer);
+        <Option<crate::views::InvitationOffer>>::sse_encode(self.offer, serializer);
         <Option<String>>::sse_encode(self.invitation_error, serializer);
     }
 }
@@ -2316,6 +2541,7 @@ impl SseEncode for crate::views::SignInConfig {
         <bool>::sse_encode(self.facebook_configured, serializer);
         <Option<String>>::sse_encode(self.facebook_app_id, serializer);
         <Option<String>>::sse_encode(self.test_client_id, serializer);
+        <bool>::sse_encode(self.password_login, serializer);
         <bool>::sse_encode(self.any_configured, serializer);
         <Vec<String>>::sse_encode(self.not_configured, serializer);
     }

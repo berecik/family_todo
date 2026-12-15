@@ -115,6 +115,34 @@ class Invitation {
           isPending == other.isPending;
 }
 
+/// What an invitation link offers, before anybody joins: the family, who invited (when the
+/// name is fit to show), and the question to ask, ready to show. The person answers it with
+/// `accept_invitation` or `decline_invitation`.
+class InvitationOffer {
+  final String familyName;
+  final String? invitedBy;
+  final String question;
+
+  const InvitationOffer({
+    required this.familyName,
+    this.invitedBy,
+    required this.question,
+  });
+
+  @override
+  int get hashCode =>
+      familyName.hashCode ^ invitedBy.hashCode ^ question.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is InvitationOffer &&
+          runtimeType == other.runtimeType &&
+          familyName == other.familyName &&
+          invitedBy == other.invitedBy &&
+          question == other.question;
+}
+
 /// An invitation on the organiser's screen: the row, whether it can still be accepted now
 /// (`Invitation.is_open(now)`, which takes the clock and so is no member of the row), and
 /// the user name of who joined with it.
@@ -266,6 +294,10 @@ class SignInConfig {
   final bool facebookConfigured;
   final String? facebookAppId;
   final String? testClientId;
+
+  /// Whether to show a password form: only a development service lets every user log in
+  /// with a password (the demo's users). Elsewhere it is staff's alone, and no form is shown.
+  final bool passwordLogin;
   final bool anyConfigured;
   final List<String> notConfigured;
 
@@ -279,6 +311,7 @@ class SignInConfig {
     required this.facebookConfigured,
     this.facebookAppId,
     this.testClientId,
+    required this.passwordLogin,
     required this.anyConfigured,
     required this.notConfigured,
   });
@@ -294,6 +327,7 @@ class SignInConfig {
       facebookConfigured.hashCode ^
       facebookAppId.hashCode ^
       testClientId.hashCode ^
+      passwordLogin.hashCode ^
       anyConfigured.hashCode ^
       notConfigured.hashCode;
 
@@ -311,6 +345,7 @@ class SignInConfig {
           facebookConfigured == other.facebookConfigured &&
           facebookAppId == other.facebookAppId &&
           testClientId == other.testClientId &&
+          passwordLogin == other.passwordLogin &&
           anyConfigured == other.anyConfigured &&
           notConfigured == other.notConfigured;
 }

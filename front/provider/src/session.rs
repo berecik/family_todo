@@ -16,7 +16,7 @@ use serde_json::json;
 
 use crate::error::{ErrorKind, ProviderError};
 use crate::http::{Api, Failure, FailureKind, Method, Transport};
-use crate::views::{Joined, SessionUser, SignInConfig};
+use crate::views::{InvitationOffer, SessionUser, SignInConfig};
 
 /// What a login gives: the token, to keep in the platform's secure storage and to give back to
 /// `resume` at the next start, when it expires (Django's text), and who logged in.
@@ -27,9 +27,10 @@ pub struct Session {
     pub token: String,
     pub expires: String,
     pub user: SessionUser,
-    /// The family joined by the invitation link that waited for this sign-in.
-    pub joined: Option<Joined>,
-    /// Why the link that waited could not be used, in words to show; the sign-in stands.
+    /// What the invitation link that waited for this sign-in offers: ask the person its
+    /// `question`, then `accept_invitation` or `decline_invitation`. Nobody has joined yet.
+    pub offer: Option<InvitationOffer>,
+    /// Why the link that waited cannot be used, in words to show; the sign-in stands.
     pub invitation_error: Option<String>,
 }
 
@@ -40,7 +41,7 @@ impl fmt::Debug for Session {
             .field("token", &"<redacted>")
             .field("expires", &self.expires)
             .field("user", &self.user)
-            .field("joined", &self.joined)
+            .field("offer", &self.offer)
             .field("invitation_error", &self.invitation_error)
             .finish()
     }

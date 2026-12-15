@@ -29,6 +29,8 @@ pub struct State {
     pub sign_ins: Vec<Value>,
     /// Whether Google is configured (`GET /auth/config`).
     pub google: bool,
+    /// Whether the service lets every user log in with a password (`PASSWORD_LOGIN=all`).
+    pub password_login: bool,
     issued: u32,
     next_id: i64,
 }
@@ -103,6 +105,7 @@ impl FakeService {
             let mut state = service.0.lock().unwrap();
             state.next_id = 100;
             state.google = true;
+            state.password_login = true;
             state.memberships = vec![(1, 1, "parent"), (2, 2, "parent"), (3, 1, "child")];
             for (id, family_id, title) in [
                 (10, 1, "Groceries"),
@@ -188,6 +191,7 @@ impl State {
                     "google": {"configured": self.google, "web_client_id": id, "ios_client_id": null},
                     "apple": {"configured": false, "services_id": null, "bundle_id": null},
                     "facebook": {"configured": false, "app_id": null},
+                    "password_login": self.password_login,
                 }),
             );
         }
@@ -345,6 +349,42 @@ impl State {
                 };
                 invitation["revoked_at"] = json!("2026-12-30T10:00:00+00:00");
                 invitation["is_open"] = json!(false);
+                no_content()
+            }
+            (Method::Post, ["invitations", "preview"]) => {
+                let found = self
+                    .invitations
+                    .iter()
+                    .find(|(i, link)| body["token"] == *link && i["is_open"] == true);
+                let Some((invitation, _)) = found else {
+                    return error(
+                        422,
+                        "invitation_refused",
+                        "this invitation link cannot be used: it was used already, was withdrawn, or has expired",
+                    );
+                };
+                let family = invitation["family_id"].as_i64().unwrap_or(-1);
+                let name = FAMILIES.iter().find(|f| f.0 == family).map(|f| f.1);
+                ok(200, json!({"family_name": name, "invited_by": "Demo Mom"}))
+            }
+            (Method::Post, ["families", _, "leave"]) => {
+                let Some(mine) = role(id(1)) else {
+                    return error(404, "not_found", "not found");
+                };
+                let parents = self
+                    .memberships
+                    .iter()
+                    .filter(|m| m.1 == id(1) && m.2 == "parent")
+                    .count();
+                if mine == "parent" && parents <= 1 {
+                    return error(
+                        422,
+                        "validation_failed",
+                        "you are the last organiser of this family and cannot leave it: invite another parent first, so that somebody can still invite and manage it",
+                    );
+                }
+                let family = id(1);
+                self.memberships.retain(|m| !(m.0 == user && m.1 == family));
                 no_content()
             }
             (Method::Post, ["invitations", "accept"]) => {

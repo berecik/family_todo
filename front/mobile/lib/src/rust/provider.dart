@@ -13,14 +13,20 @@ import 'views.dart';
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<Provider>>
 abstract class Provider implements RustOpaqueInterface {
+  /// The person accepted the offer: they join the family of the link that waits.
+  Future<Joined> acceptInvitation();
+
   Future<Todo> addTodo({required PlatformInt64 listId, required String title});
+
+  /// The person declined: the link's token is forgotten; the invitation is not touched.
+  Future<void> declineInvitation();
 
   Future<void> deleteTodo({required PlatformInt64 todoId});
 
   /// The user's families, by name.
   Future<List<Family>> families();
 
-  /// Whether an invitation link waits for a sign-in.
+  /// Whether an invitation link waits: for a sign-in, or for the person's answer.
   Future<bool> hasPendingInvitation();
 
   /// Invites `email` into the family, as `role` (`parent` or `child`; without: Django's
@@ -30,6 +36,10 @@ abstract class Provider implements RustOpaqueInterface {
     required String email,
     String? role,
   });
+
+  /// The user leaves a family. The service refuses the last organiser of a family, in words
+  /// to show.
+  Future<void> leaveFamily({required PlatformInt64 familyId});
 
   /// The lists of a family, in Django's order, with their `open_count`.
   Future<List<TodoList>> lists({required PlatformInt64 familyId});
@@ -52,10 +62,10 @@ abstract class Provider implements RustOpaqueInterface {
   static Future<Provider> open({required String baseUrl}) =>
       RustLib.instance.api.crateProviderProviderOpen(baseUrl: baseUrl);
 
-  /// An invitation link (`/i/<token>`) was opened. Signed in: the user joins the family now.
-  /// Not signed in: the token waits (in memory) for the next login or sign-in, and nothing is
-  /// answered: show the sign-in.
-  Future<Joined?> openInvitation({required String token});
+  /// An invitation link (`/i/<token>`) was opened. Nobody joins by this: the token waits (in
+  /// memory). Signed in: what the link offers, to ask the person. Not signed in: nothing is
+  /// answered; show the sign-in, whose session carries the offer.
+  Future<InvitationOffer?> openInvitation({required String token});
 
   /// A family's members, whether the user may invite, and (for an organiser) its invitations.
   Future<FamilyPeople> people({required PlatformInt64 familyId});
@@ -86,8 +96,8 @@ abstract class Provider implements RustOpaqueInterface {
 
   /// Signs in with what a provider's SDK gave: `provider` is `google`, `apple` or `facebook`;
   /// `token` an ID token with the `nonce` it was asked with, or, without a nonce, a Facebook
-  /// access token. A session as a login's; an invitation link that waited is accepted with it
-  /// (`joined` / `invitation_error` of the answer).
+  /// access token. A session as a login's; what an invitation link that waited offers comes
+  /// with it (`offer` / `invitation_error` of the answer), for the person to accept or decline.
   Future<Session> signInWith({
     required String provider,
     required String token,

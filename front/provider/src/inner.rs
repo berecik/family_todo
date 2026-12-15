@@ -11,14 +11,14 @@ use crate::error::{ErrorKind, ProviderError};
 use crate::http::{Api, Transport};
 use crate::session::{self, Session};
 use crate::source::AppStore;
-use crate::views::{FamilyPeople, Joined, Member, SessionUser, SignInConfig};
+use crate::views::{FamilyPeople, InvitationOffer, Joined, Member, SessionUser, SignInConfig};
 
 /// The provider over any transport.
 pub struct Inner<T> {
     api: Arc<Api<T>>,
     pub store: AppStore<T>,
-    /// The token of an invitation link opened while nobody was signed in: it waits here, in
-    /// memory only, and is accepted right after the next sign-in.
+    /// The token of an invitation link that was opened and not yet answered: it waits here, in
+    /// memory only, through the sign-in and until the person accepts or declines.
     pending_invitation: Mutex<Option<String>>,
 }
 
@@ -93,8 +93,8 @@ impl<T: Transport> Inner<T> {
         self.begin(asked, signed).await
     }
 
-    /// The session of a login or sign-in the service accepted: the invitation link that waited
-    /// is accepted first, then the user's data is read (with the family just joined).
+    /// The session of a login or sign-in the service accepted. An invitation link that waited
+    /// is looked at (never accepted: that is the person's to say) and the user's data is read.
     async fn begin(&self, asked: u64, signed: (String, String)) -> Result<Session, ProviderError> {
         let (token, expires) = signed;
         // The host gets this token only with a session of its own. When another session began
@@ -107,10 +107,10 @@ impl<T: Transport> Inner<T> {
                 "another session began during the login",
             ));
         };
-        let (joined, invitation_error) = match self.take_pending() {
+        let (offer, invitation_error) = match self.pending() {
             None => (None, None),
-            Some(link) => match self.accept(&link).await {
-                Ok(joined) => (Some(joined), None),
+            Some(link) => match self.offer(&link).await {
+                Ok(offer) => (Some(offer), None),
                 Err(error) => (None, Some(error.message)),
             },
         };
@@ -119,7 +119,7 @@ impl<T: Transport> Inner<T> {
                 token,
                 expires,
                 user,
-                joined,
+                offer,
                 invitation_error,
             }),
             Err(error) => {
@@ -130,51 +130,92 @@ impl<T: Transport> Inner<T> {
         }
     }
 
-    fn take_pending(&self) -> Option<String> {
-        let mut pending = self
-            .pending_invitation
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        pending.take()
-    }
-
-    /// Whether an invitation link waits for a sign-in.
-    pub fn has_pending_invitation(&self) -> bool {
+    fn pending(&self) -> Option<String> {
         let pending = self
             .pending_invitation
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        pending.is_some()
+        pending.clone()
     }
 
-    async fn accept(&self, link_token: &str) -> Result<Joined, ProviderError> {
-        let answer = self.data(self.store.accept(link_token)).await?;
-        Joined::of(&answer).ok_or_else(|| {
+    fn set_pending(&self, link_token: Option<String>) -> Option<String> {
+        let mut pending = self
+            .pending_invitation
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        std::mem::replace(&mut *pending, link_token)
+    }
+
+    /// Whether an invitation link waits: for a sign-in, or for the person's answer.
+    pub fn has_pending_invitation(&self) -> bool {
+        self.pending().is_some()
+    }
+
+    /// What the link of `link_token` offers. A link that cannot be used is forgotten.
+    async fn offer(&self, link_token: &str) -> Result<InvitationOffer, ProviderError> {
+        let answer = match self.data(self.store.preview(link_token)).await {
+            Ok(answer) => answer,
+            Err(error) => {
+                // unreachable or busy: the link may be good, it waits for another try
+                if !matches!(error.kind, ErrorKind::Unavailable | ErrorKind::RateLimited) {
+                    self.set_pending(None);
+                }
+                return Err(error);
+            }
+        };
+        InvitationOffer::of(&answer).ok_or_else(|| {
             ProviderError::new(
                 ErrorKind::Internal,
-                "/invitations/accept: the answer does not read",
+                "/invitations/preview: the answer does not read",
             )
         })
     }
 
-    /// An invitation link was opened, with this token. Signed in: the user joins the family at
-    /// once (the family, and its rows are read). Not signed in: the token waits for the next
-    /// sign-in and `None` is answered; show the sign-in.
+    /// An invitation link was opened, with this token. **Nobody joins by this**: the token
+    /// waits, and the answer is what to ask the person. Signed in: the offer (the family, who
+    /// invited, the question); answer it with [`Inner::accept_invitation`] or
+    /// [`Inner::decline_invitation`]. Not signed in: `None`; show the sign-in, whose session
+    /// carries the offer.
     pub async fn open_invitation(
         &self,
         link_token: String,
-    ) -> Result<Option<Joined>, ProviderError> {
+    ) -> Result<Option<InvitationOffer>, ProviderError> {
+        self.set_pending(Some(link_token.clone()));
         if !self.api.has_token() {
-            let mut pending = self
-                .pending_invitation
-                .lock()
-                .unwrap_or_else(|e| e.into_inner());
-            *pending = Some(link_token);
             return Ok(None);
         }
-        let joined = self.accept(&link_token).await?;
+        self.offer(&link_token).await.map(Some)
+    }
+
+    /// The person said yes: the user joins the family of the link that waits, and its rows are
+    /// read. The token is used up whatever the service answers.
+    pub async fn accept_invitation(&self) -> Result<Joined, ProviderError> {
+        let Some(link_token) = self.set_pending(None) else {
+            return Err(ProviderError::refused("No invitation is waiting."));
+        };
+        let answer = self.data(self.store.accept(&link_token)).await?;
+        let joined = Joined::of(&answer).ok_or_else(|| {
+            ProviderError::new(
+                ErrorKind::Internal,
+                "/invitations/accept: the answer does not read",
+            )
+        })?;
         self.data(self.store.sync()).await?;
-        Ok(Some(joined))
+        Ok(joined)
+    }
+
+    /// The person said no: the token is forgotten here. The service is told nothing, and the
+    /// invitation stays as it was.
+    pub fn decline_invitation(&self) {
+        self.set_pending(None);
+    }
+
+    /// The user leaves a family (the service refuses its last organiser, in its own words);
+    /// the family's rows are gone from the store.
+    pub async fn leave_family(&self, family_id: i64) -> Result<(), ProviderError> {
+        self.data(self.store.leave(family_id)).await?;
+        self.data(self.store.sync()).await?;
+        Ok(())
     }
 
     /// The members of a family, whether the user may invite, and (an organiser's) its

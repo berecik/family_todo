@@ -10,7 +10,9 @@ use crate::error::{ErrorKind, ProviderError};
 use crate::http::ReqwestTransport;
 use crate::inner::Inner;
 use crate::session::{Session, SignInNonce};
-use crate::views::{Family, FamilyPeople, Joined, SessionUser, SignInConfig, Todo, TodoList};
+use crate::views::{
+    Family, FamilyPeople, InvitationOffer, Joined, SessionUser, SignInConfig, Todo, TodoList,
+};
 
 /// The session and the data of Family Todo, for a front.
 ///
@@ -64,8 +66,8 @@ impl Provider {
 
     /// Signs in with what a provider's SDK gave: `provider` is `google`, `apple` or `facebook`;
     /// `token` an ID token with the `nonce` it was asked with, or, without a nonce, a Facebook
-    /// access token. A session as a login's; an invitation link that waited is accepted with it
-    /// (`joined` / `invitation_error` of the answer).
+    /// access token. A session as a login's; what an invitation link that waited offers comes
+    /// with it (`offer` / `invitation_error` of the answer), for the person to accept or decline.
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = signInWith))]
     pub async fn sign_in_with(
         &self,
@@ -76,18 +78,40 @@ impl Provider {
         self.inner.sign_in_with(&provider, &token, nonce).await
     }
 
-    /// An invitation link (`/i/<token>`) was opened. Signed in: the user joins the family now.
-    /// Not signed in: the token waits (in memory) for the next login or sign-in, and nothing is
-    /// answered: show the sign-in.
+    /// An invitation link (`/i/<token>`) was opened. Nobody joins by this: the token waits (in
+    /// memory). Signed in: what the link offers, to ask the person. Not signed in: nothing is
+    /// answered; show the sign-in, whose session carries the offer.
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = openInvitation))]
-    pub async fn open_invitation(&self, token: String) -> Result<Option<Joined>, ProviderError> {
+    pub async fn open_invitation(
+        &self,
+        token: String,
+    ) -> Result<Option<InvitationOffer>, ProviderError> {
         self.inner.open_invitation(token).await
     }
 
-    /// Whether an invitation link waits for a sign-in.
+    /// The person accepted the offer: they join the family of the link that waits.
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = acceptInvitation))]
+    pub async fn accept_invitation(&self) -> Result<Joined, ProviderError> {
+        self.inner.accept_invitation().await
+    }
+
+    /// The person declined: the link's token is forgotten; the invitation is not touched.
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = declineInvitation))]
+    pub fn decline_invitation(&self) {
+        self.inner.decline_invitation();
+    }
+
+    /// Whether an invitation link waits: for a sign-in, or for the person's answer.
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = hasPendingInvitation))]
     pub fn has_pending_invitation(&self) -> bool {
         self.inner.has_pending_invitation()
+    }
+
+    /// The user leaves a family. The service refuses the last organiser of a family, in words
+    /// to show.
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = leaveFamily))]
+    pub async fn leave_family(&self, family_id: i64) -> Result<(), ProviderError> {
+        self.inner.leave_family(family_id).await
     }
 
     /// A family's members, whether the user may invite, and (for an organiser) its invitations.

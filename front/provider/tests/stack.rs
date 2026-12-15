@@ -273,16 +273,28 @@ async fn invitations_and_sign_in_with_a_provider_on_the_real_stack() {
     // The invited person opens the link, signs in with the provider, and is a member: the
     // family's lists are theirs to see.
     let (first, session) = guest(&format!("guest-{run}"), Some(&link)).await;
-    let joined = session.joined.expect("joined by the link that waited");
+    // Signed in, and asked: nobody has joined by opening the link.
+    let offer = session.offer.expect("the link that waited is offered");
     assert_eq!(
-        (joined.family_name.as_str(), joined.role.as_str()),
-        ("Demo family", "child")
+        (offer.family_name.as_str(), offer.invited_by.as_deref()),
+        ("Demo family", Some("demo_mom"))
     );
     assert_eq!(session.invitation_error, None);
     assert!(
         session.user.username.starts_with("test_"),
         "{}",
         session.user.username
+    );
+    assert!(first.families().await.unwrap().is_empty());
+    assert_eq!(
+        organiser.people(family).await.unwrap().members.len(),
+        member_count
+    );
+    // The person accepts, and is a member: the family's lists are theirs to see.
+    let joined = first.accept_invitation().await.unwrap();
+    assert_eq!(
+        (joined.family_name.as_str(), joined.role.as_str()),
+        ("Demo family", "child")
     );
     let lists = first.lists(family).await.unwrap();
     assert_eq!(
@@ -302,26 +314,63 @@ async fn invitations_and_sign_in_with_a_provider_on_the_real_stack() {
         ErrorKind::Refused
     );
 
-    // The same person signing in again is the same user, and the link, opened again by them,
-    // is still "you are a member".
+    // The same person signing in again is the same user.
     let (again, session) = guest(&format!("guest-{run}"), None).await;
     assert_eq!(session.user.id, first.refresh().await.unwrap().id);
-    assert!(
-        again
-            .open_invitation(link.clone())
-            .await
-            .unwrap()
-            .unwrap()
-            .already_member
-    );
+    assert_eq!(again.families().await.unwrap().len(), 1);
 
-    // A used link is refused for anybody else; their sign-in stands, with no family.
+    // A used link is refused for anybody else, already when it is looked at; their sign-in
+    // stands, with no family.
     let (second, session) = guest(&format!("second-{run}"), Some(&link)).await;
-    assert_eq!(session.joined, None);
+    assert_eq!(session.offer, None);
     assert!(session.invitation_error.unwrap().contains("cannot be used"));
     assert!(second.families().await.unwrap().is_empty());
     let refused = second.open_invitation(link.clone()).await.unwrap_err();
     assert_eq!(refused.kind, ErrorKind::Refused);
+
+    // Somebody declines: nothing is told to the service, the link still works; and a member
+    // who joined leaves again, while the family's only organiser cannot.
+    let declined = format!("declined-{run}@example.org");
+    organiser
+        .invite(family, declined.clone(), None)
+        .await
+        .unwrap();
+    let declined_link = mailed_link(&declined).await;
+    assert!(
+        second
+            .open_invitation(declined_link.clone())
+            .await
+            .unwrap()
+            .is_some()
+    );
+    second.decline_invitation();
+    assert!(!second.has_pending_invitation());
+    assert!(second.families().await.unwrap().is_empty());
+    assert!(
+        second
+            .open_invitation(declined_link)
+            .await
+            .unwrap()
+            .is_some()
+    );
+    second.accept_invitation().await.unwrap();
+    assert_eq!(second.families().await.unwrap().len(), 1);
+    second.leave_family(family).await.unwrap();
+    assert!(second.families().await.unwrap().is_empty());
+    assert_eq!(
+        second.lists(family).await.unwrap_err().kind,
+        ErrorKind::NotFound
+    );
+    let neighbour = Provider::open(env("FRONT_API_URL")).unwrap();
+    neighbour
+        .login("demo_neighbour".into(), env("DEMO_PASSWORD"))
+        .await
+        .unwrap();
+    let theirs = neighbour.families().await.unwrap()[0].id;
+    let last = neighbour.leave_family(theirs).await.unwrap_err();
+    assert_eq!(last.kind, ErrorKind::Refused);
+    assert!(last.message.contains("last organiser"), "{}", last.message);
+    assert_eq!(neighbour.families().await.unwrap().len(), 1);
 
     // The organiser sees who joined, and revokes another invitation: its link is refused.
     let people = organiser.people(family).await.unwrap();

@@ -519,6 +519,10 @@ async fn the_sign_in_screen_learns_which_providers_are_configured() {
     );
     assert_eq!(config.not_configured, ["Apple", "Facebook"]);
     assert!(config.any_configured);
+    assert!(
+        config.password_login,
+        "the stand-in is a development service"
+    );
     assert_eq!(config.test_client_id, None);
     assert_eq!(service.requests(), ["GET /auth/config"]);
 
@@ -541,7 +545,7 @@ async fn a_sign_in_with_a_provider_is_a_session_as_a_login_is() {
         ("token-1", "demo_mom")
     );
     assert_eq!(
-        (session.joined.clone(), session.invitation_error.clone()),
+        (session.offer.clone(), session.invitation_error.clone()),
         (None, None)
     );
     assert_eq!(
@@ -607,7 +611,7 @@ async fn a_refused_sign_in_says_so_and_leaves_nobody_signed_in() {
 }
 
 #[tokio::test]
-async fn a_link_opened_before_the_sign_in_waits_and_is_accepted_right_after_it() {
+async fn a_link_opened_before_the_sign_in_waits_and_the_person_is_asked_after_it() {
     let (provider, service) = provider();
     let link = invited(&service, "new@example.org").await;
     // nobody is signed in: the token waits, in memory, and nothing is asked
@@ -620,18 +624,33 @@ async fn a_link_opened_before_the_sign_in_waits_and_is_accepted_right_after_it()
         .sign_in_with("google", &id_token("newcomer"), nonce)
         .await
         .unwrap();
+    // the link was looked at, not used: nobody has joined
     assert_eq!(
         service.requests(),
         [
             "POST /auth/provider",
-            "POST /invitations/accept",
-            "GET /me",
-            "GET /families/1/lists",
-            "GET /lists/10",
-            "GET /lists/11"
+            "POST /invitations/preview",
+            "GET /me"
         ]
     );
-    let joined = session.joined.unwrap();
+    let offer = session.offer.unwrap();
+    assert_eq!(
+        (offer.family_name.as_str(), offer.invited_by.as_deref()),
+        ("Demo family", Some("Demo Mom"))
+    );
+    assert_eq!(
+        offer.question,
+        "Join the family Demo family? Demo Mom invited you."
+    );
+    assert_eq!(session.invitation_error, None);
+    assert!(family_names(&provider).await.is_empty());
+    assert!(provider.has_pending_invitation());
+    assert_eq!(service.state().memberships.len(), 3);
+
+    // the person says yes: now they join, and see the family's lists at once
+    service.state().requests.clear();
+    let joined = provider.accept_invitation().await.unwrap();
+    assert_eq!(service.requests()[0], "POST /invitations/accept");
     assert_eq!(
         (
             joined.family_id,
@@ -641,52 +660,85 @@ async fn a_link_opened_before_the_sign_in_waits_and_is_accepted_right_after_it()
         (1, "Demo family", false)
     );
     assert_eq!(joined.message, "You are now a member of Demo family.");
-    assert_eq!(session.invitation_error, None);
-    // the member sees the family's lists at once
     assert_eq!(family_names(&provider).await, ["Demo family"]);
     assert_eq!(
         open_counts(&provider).await,
         counts(&[("Chores", 1), ("Groceries", 3)])
     );
-    // the token waited once: the next sign-in accepts nothing
+    // the token was used: nothing waits, a second yes has nothing to accept
     assert!(!provider.has_pending_invitation());
+    assert_eq!(
+        provider.accept_invitation().await.unwrap_err().kind,
+        ErrorKind::Refused
+    );
     service.state().requests.clear();
-    provider.login("newcomer", PASSWORD).await.unwrap();
+    let session = provider.login("newcomer", PASSWORD).await.unwrap();
+    assert_eq!(session.offer, None);
     assert!(
         !service
             .requests()
-            .contains(&"POST /invitations/accept".to_owned())
+            .iter()
+            .any(|r| r.contains("/invitations/"))
     );
 }
 
 #[tokio::test]
-async fn a_signed_in_user_accepts_at_once() {
+async fn a_signed_in_user_is_asked_and_joins_only_by_accepting() {
     let (provider, service) = signed_in("other_mom").await;
     let link = invited(&service, "other@example.org").await;
-    let joined = provider
+    let offer = provider
         .open_invitation(link.clone())
         .await
         .unwrap()
         .unwrap();
+    assert_eq!(offer.family_name, "Demo family");
+    assert_eq!(service.requests(), ["POST /invitations/preview"]);
+    assert_eq!(family_names(&provider).await, ["Other family"]);
+    assert!(provider.has_pending_invitation());
+
+    let joined = provider.accept_invitation().await.unwrap();
     assert_eq!(
         (joined.family_name.as_str(), joined.role.as_str()),
         ("Demo family", "child")
     );
     assert!(!provider.has_pending_invitation());
-    assert_eq!(service.requests()[0], "POST /invitations/accept");
     assert_eq!(
         family_names(&provider).await,
         ["Demo family", "Other family"]
     );
-    // again: a member already, said so, and still a success
-    let again = provider.open_invitation(link).await.unwrap().unwrap();
-    assert!(again.already_member);
-    assert_eq!(again.message, "You are already a member of Demo family.");
+}
+
+#[tokio::test]
+async fn declining_forgets_the_link_and_leaves_the_invitation_as_it_was() {
+    let (provider, service) = signed_in("other_mom").await;
+    let link = invited(&service, "other@example.org").await;
+    provider
+        .open_invitation(link.clone())
+        .await
+        .unwrap()
+        .unwrap();
+    service.state().requests.clear();
+    provider.decline_invitation();
+    // nothing was told to the service, nobody joined, and nothing waits any more
+    assert!(service.requests().is_empty());
+    assert!(!provider.has_pending_invitation());
+    assert_eq!(family_names(&provider).await, ["Other family"]);
+    assert_eq!(service.state().invitations[0].0["is_open"], true);
+    assert_eq!(
+        provider.accept_invitation().await.unwrap_err().kind,
+        ErrorKind::Refused
+    );
+    // the invitation is untouched: the link still works for whoever opens and accepts it
+    let (guest, _) = (Inner::new("http://service/", service.clone()), ());
+    guest.login("newcomer", PASSWORD).await.unwrap();
+    guest.open_invitation(link).await.unwrap().unwrap();
+    guest.accept_invitation().await.unwrap();
+    assert_eq!(family_names(&guest).await, ["Demo family"]);
 }
 
 #[tokio::test]
 async fn a_link_that_cannot_be_used_says_so_and_the_sign_in_still_stands() {
-    // at once
+    // while signed in
     let (provider, service) = signed_in("other_mom").await;
     let error = provider
         .open_invitation("no-such-link".to_owned())
@@ -698,9 +750,13 @@ async fn a_link_that_cannot_be_used_says_so_and_the_sign_in_still_stands() {
         "{}",
         error.message
     );
+    assert!(
+        !provider.has_pending_invitation(),
+        "a dead link does not wait"
+    );
     assert_eq!(family_names(&provider).await, ["Other family"]);
 
-    // through a sign-in: the session is given, with what happened to the link
+    // through a sign-in: the session is given, with what became of the link
     let (provider, _) = (Inner::new("http://service/", service.clone()), ());
     assert_eq!(
         provider
@@ -714,7 +770,7 @@ async fn a_link_that_cannot_be_used_says_so_and_the_sign_in_still_stands() {
         .sign_in_with("google", &id_token("newcomer"), nonce)
         .await
         .unwrap();
-    assert_eq!(session.joined, None);
+    assert_eq!(session.offer, None);
     assert!(session.invitation_error.unwrap().contains("cannot be used"));
     assert!(family_names(&provider).await.is_empty());
     assert!(!provider.has_pending_invitation());
@@ -735,7 +791,48 @@ async fn a_refused_sign_in_keeps_the_link_waiting_for_the_next_one() {
         .sign_in_with("google", &id_token("newcomer"), nonce())
         .await
         .unwrap();
-    assert!(session.joined.is_some());
+    assert!(session.offer.is_some());
+}
+
+#[tokio::test]
+async fn a_link_waits_while_the_service_cannot_be_reached() {
+    let (provider, service) = signed_in("other_mom").await;
+    let link = invited(&service, "other@example.org").await;
+    service.state().offline = true;
+    let error = provider.open_invitation(link).await.unwrap_err();
+    assert_eq!(error.kind, ErrorKind::Unavailable);
+    assert!(
+        provider.has_pending_invitation(),
+        "the link may be good: it waits"
+    );
+}
+
+#[tokio::test]
+async fn a_member_leaves_a_family_and_the_last_organiser_is_told_why_not() {
+    // demo_kid, a child of the Demo family, leaves it
+    let (provider, service) = signed_in("demo_kid").await;
+    assert_eq!(family_names(&provider).await, ["Demo family"]);
+    provider.leave_family(1).await.unwrap();
+    assert_eq!(service.requests()[0], "POST /families/1/leave");
+    assert!(family_names(&provider).await.is_empty());
+    // nothing of the family is held any more
+    assert!(provider.store.held_json("todos.TodoList").is_empty());
+    assert_eq!(
+        provider.leave_family(1).await.unwrap_err().kind,
+        ErrorKind::NotFound
+    );
+
+    // demo_mom is its only organiser: the service's words, and she stays
+    let (provider, _) = (Inner::new("http://service/", service.clone()), ());
+    provider.login("demo_mom", PASSWORD).await.unwrap();
+    let error = provider.leave_family(1).await.unwrap_err();
+    assert_eq!(error.kind, ErrorKind::Refused);
+    assert!(
+        error.message.contains("last organiser"),
+        "{}",
+        error.message
+    );
+    assert_eq!(family_names(&provider).await, ["Demo family"]);
 }
 
 fn emails(people: &FamilyPeople) -> Vec<(&str, bool)> {
@@ -801,6 +898,7 @@ async fn an_organiser_sees_members_and_invitations_invites_and_revokes() {
     let (guest, _) = (Inner::new("http://service/", service.clone()), ());
     guest.login("newcomer", PASSWORD).await.unwrap();
     guest.open_invitation(link).await.unwrap();
+    guest.accept_invitation().await.unwrap();
     let people = provider.people(1).await.unwrap();
     assert_eq!(
         people.invitations[0].accepted_by.as_deref(),

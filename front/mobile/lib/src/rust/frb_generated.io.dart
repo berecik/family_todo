@@ -56,7 +56,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   int dco_decode_box_autoadd_i_32(dynamic raw);
 
   @protected
-  Joined dco_decode_box_autoadd_joined(dynamic raw);
+  InvitationOffer dco_decode_box_autoadd_invitation_offer(dynamic raw);
 
   @protected
   int dco_decode_box_autoadd_u_32(dynamic raw);
@@ -78,6 +78,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Invitation dco_decode_invitation(dynamic raw);
+
+  @protected
+  InvitationOffer dco_decode_invitation_offer(dynamic raw);
 
   @protected
   InvitationState dco_decode_invitation_state(dynamic raw);
@@ -116,7 +119,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   int? dco_decode_opt_box_autoadd_i_32(dynamic raw);
 
   @protected
-  Joined? dco_decode_opt_box_autoadd_joined(dynamic raw);
+  InvitationOffer? dco_decode_opt_box_autoadd_invitation_offer(dynamic raw);
 
   @protected
   int? dco_decode_opt_box_autoadd_u_32(dynamic raw);
@@ -182,7 +185,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   int sse_decode_box_autoadd_i_32(SseDeserializer deserializer);
 
   @protected
-  Joined sse_decode_box_autoadd_joined(SseDeserializer deserializer);
+  InvitationOffer sse_decode_box_autoadd_invitation_offer(
+    SseDeserializer deserializer,
+  );
 
   @protected
   int sse_decode_box_autoadd_u_32(SseDeserializer deserializer);
@@ -204,6 +209,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Invitation sse_decode_invitation(SseDeserializer deserializer);
+
+  @protected
+  InvitationOffer sse_decode_invitation_offer(SseDeserializer deserializer);
 
   @protected
   InvitationState sse_decode_invitation_state(SseDeserializer deserializer);
@@ -244,7 +252,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   int? sse_decode_opt_box_autoadd_i_32(SseDeserializer deserializer);
 
   @protected
-  Joined? sse_decode_opt_box_autoadd_joined(SseDeserializer deserializer);
+  InvitationOffer? sse_decode_opt_box_autoadd_invitation_offer(
+    SseDeserializer deserializer,
+  );
 
   @protected
   int? sse_decode_opt_box_autoadd_u_32(SseDeserializer deserializer);
@@ -313,7 +323,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_box_autoadd_i_32(int self, SseSerializer serializer);
 
   @protected
-  void sse_encode_box_autoadd_joined(Joined self, SseSerializer serializer);
+  void sse_encode_box_autoadd_invitation_offer(
+    InvitationOffer self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_box_autoadd_u_32(int self, SseSerializer serializer);
@@ -335,6 +348,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_invitation(Invitation self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_invitation_offer(
+    InvitationOffer self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_invitation_state(
@@ -382,8 +401,8 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_opt_box_autoadd_i_32(int? self, SseSerializer serializer);
 
   @protected
-  void sse_encode_opt_box_autoadd_joined(
-    Joined? self,
+  void sse_encode_opt_box_autoadd_invitation_offer(
+    InvitationOffer? self,
     SseSerializer serializer,
   );
 

@@ -16,17 +16,18 @@ class Session {
   final String expires;
   final SessionUser user;
 
-  /// The family joined by the invitation link that waited for this sign-in.
-  final Joined? joined;
+  /// What the invitation link that waited for this sign-in offers: ask the person its
+  /// `question`, then `accept_invitation` or `decline_invitation`. Nobody has joined yet.
+  final InvitationOffer? offer;
 
-  /// Why the link that waited could not be used, in words to show; the sign-in stands.
+  /// Why the link that waited cannot be used, in words to show; the sign-in stands.
   final String? invitationError;
 
   const Session({
     required this.token,
     required this.expires,
     required this.user,
-    this.joined,
+    this.offer,
     this.invitationError,
   });
 
@@ -35,7 +36,7 @@ class Session {
       token.hashCode ^
       expires.hashCode ^
       user.hashCode ^
-      joined.hashCode ^
+      offer.hashCode ^
       invitationError.hashCode;
 
   @override
@@ -46,7 +47,7 @@ class Session {
           token == other.token &&
           expires == other.expires &&
           user == other.user &&
-          joined == other.joined &&
+          offer == other.offer &&
           invitationError == other.invitationError;
 }
 

@@ -472,6 +472,31 @@ impl<T: Transport> AppStore<T> {
         self.still(&held)
     }
 
+    /// `POST /invitations/preview`: what the link of this token offers (the family's name, who
+    /// invited), without using it. The token goes into the request and nowhere else.
+    pub async fn preview(&self, link_token: &str) -> Result<Value, StoreError> {
+        let held = self.held();
+        let body = serde_json::json!({"token": link_token});
+        self.call(
+            &held,
+            Method::Post,
+            "/invitations/preview",
+            Some(body),
+            "families.Invitation",
+        )
+        .await
+    }
+
+    /// `POST /families/{id}/leave`: the user is no longer a member of the family. Its rows
+    /// leave the memory with the next [`AppStore::sync`].
+    pub async fn leave(&self, family_id: i64) -> Result<(), StoreError> {
+        let held = self.held();
+        let path = format!("/families/{family_id}/leave");
+        self.call(&held, Method::Post, &path, None, "families.Family")
+            .await?;
+        self.still(&held)
+    }
+
     /// `POST /invitations/accept`: the user joins the family of the link whose token this is.
     /// The service's answer; the rows follow with the next [`AppStore::sync`]. The token goes
     /// into the request and nowhere else.

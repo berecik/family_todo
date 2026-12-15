@@ -138,6 +138,17 @@ view! {
 }
 
 view! {
+    /// What an invitation link offers, before anybody joins: the family, who invited (when the
+    /// name is fit to show), and the question to ask, ready to show. The person answers it with
+    /// `accept_invitation` or `decline_invitation`.
+    pub struct InvitationOffer {
+        pub family_name: String,
+        pub invited_by: Option<String>,
+        pub question: String,
+    }
+}
+
+view! {
     /// The family an invitation link led into, with the sentence to show.
     pub struct Joined {
         pub family_id: i64,
@@ -163,6 +174,9 @@ view! {
         pub facebook_configured: bool,
         pub facebook_app_id: Option<String>,
         pub test_client_id: Option<String>,
+        /// Whether to show a password form: only a development service lets every user log in
+        /// with a password (the demo's users). Elsewhere it is staff's alone, and no form is shown.
+        pub password_login: bool,
         pub any_configured: bool,
         pub not_configured: Vec<String>,
     }
@@ -186,12 +200,30 @@ impl SignInConfig {
             facebook_configured: facebook,
             facebook_app_id: id("facebook", "app_id"),
             test_client_id: id("test", "client_id").filter(|_| test),
+            password_login: answer["password_login"].as_bool().unwrap_or(false),
             any_configured: google || apple || facebook || test,
             not_configured: named
                 .iter()
                 .filter(|(_, configured)| !configured)
                 .map(|(name, _)| (*name).to_owned())
                 .collect(),
+        })
+    }
+}
+
+impl InvitationOffer {
+    /// Reads the service's answer to a previewed invitation.
+    pub fn of(answer: &Value) -> Option<InvitationOffer> {
+        let family_name = answer["family_name"].as_str()?.to_owned();
+        let invited_by = answer["invited_by"].as_str().map(str::to_owned);
+        let question = match &invited_by {
+            Some(name) => format!("Join the family {family_name}? {name} invited you."),
+            None => format!("Join the family {family_name}? Someone in this family invited you."),
+        };
+        Some(InvitationOffer {
+            family_name,
+            invited_by,
+            question,
         })
     }
 }
@@ -502,6 +534,20 @@ mod tests {
             (Some("123"), None)
         );
         assert!(SignInConfig::of(&json!({"google": {}})).is_none());
+        // a password form only where the service says every user may log in with one
+        assert!(!config.password_login);
+        let mut demo = answer.clone();
+        demo["password_login"] = json!(true);
+        assert!(SignInConfig::of(&demo).unwrap().password_login);
+        let offer =
+            InvitationOffer::of(&json!({"family_name": "Smiths", "invited_by": "Anna"})).unwrap();
+        assert_eq!(offer.question, "Join the family Smiths? Anna invited you.");
+        let offer =
+            InvitationOffer::of(&json!({"family_name": "Smiths", "invited_by": null})).unwrap();
+        assert_eq!(
+            offer.question,
+            "Join the family Smiths? Someone in this family invited you."
+        );
         // the test provider counts only where a test build of the service says it is configured
         let mut test = answer.clone();
         test["test"] = json!({"configured": true, "client_id": "tests"});
