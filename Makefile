@@ -3,7 +3,7 @@
 # tests need no environment.
 BACKEND = cd backend && DEBUG=$${DEBUG:-1} uv run
 
-.PHONY: up down migrate test test-backend test-api clean-test-dbs run-backend run-api admin seed purge-tokens bridge bridge-check
+.PHONY: up down migrate test test-backend test-api clean-test-dbs run-backend run-api admin seed purge-tokens bridge bridge-check demo demo-check
 
 up:
 	docker compose up -d --wait db
@@ -43,7 +43,8 @@ run-backend:
 admin:
 	$(BACKEND) python manage.py createsuperuser
 
-# Needs DEMO_PASSWORD in the environment: DEMO_PASSWORD=... make seed
+# The demo data (DEMO ONLY, DEBUG on): with DEMO_PASSWORD, that password; without it, a generated
+# one written to .demo/credentials.json.
 seed:
 	$(BACKEND) python manage.py seed_demo
 
@@ -63,3 +64,14 @@ bridge: migrate
 bridge-check: migrate
 	$(BRIDGE) export --output ../contract/models.json --check
 	$(BRIDGE) generate --target rust --out ../models_rs --check
+
+# Database, migrations, the demo data (once), the Django admin on :8000 and the API on :8088;
+# prints the URLs and the demo logins; Ctrl-C stops the servers.
+demo:
+	cd backend && uv run python ../scripts/demo.py run
+
+# The same stack on a database of its own (family_todo_demo_check, created again on every run)
+# and ports of its own (8010, 8098); compares Django, the generated Rust models (both stores) and
+# the API on the same rows, one line per check; exits 1 on any failure.
+demo-check:
+	cd backend && uv run python ../scripts/demo.py check
