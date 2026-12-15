@@ -214,7 +214,7 @@ front_web_e2e:
     npm_config_cache: $CI_PROJECT_DIR/.cache/npm
   cache:
     key:
-      files: [api/Cargo.lock, front/provider/Cargo.lock, front/web/package-lock.json]
+      files: [front/provider/Cargo.lock, front/web/package-lock.json]
       prefix: front-e2e
     paths: [api/target, front/provider/target, .cache/cargo, .cache/uv, .cache/python, .cache/npm]
     policy: $CACHE_POLICY
