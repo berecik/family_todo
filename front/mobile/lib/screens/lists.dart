@@ -83,6 +83,10 @@ class _ListsScreenState extends State<ListsScreen> {
                     ),
                   ],
                 ),
+                if (state.offer != null) ...[
+                  const SizedBox(height: 12),
+                  _Offer(offer: state.offer!),
+                ],
                 if (state.linkNotice != null) ...[
                   const SizedBox(height: 12),
                   if (state.linkRefused)
@@ -112,6 +116,61 @@ class _ListsScreenState extends State<ListsScreen> {
             );
           },
         ),
+      ),
+    );
+  }
+}
+
+/// The question an invitation link asks: nobody joins before "Join" is pressed. The family's
+/// and the inviter's names are text somebody typed, shown as text.
+class _Offer extends StatefulWidget {
+  const _Offer({required this.offer});
+
+  final InvitationOffer offer;
+
+  @override
+  State<_Offer> createState() => _OfferState();
+}
+
+class _OfferState extends State<_Offer> {
+  bool _busy = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final state = AppScope.of(context);
+    return Sheet(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            widget.offer.question,
+            key: const Key('offer-question'),
+            style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 12,
+            children: [
+              FilledButton(
+                key: const Key('offer-join'),
+                onPressed: _busy
+                    ? null
+                    : () async {
+                        setState(() => _busy = true);
+                        await state.acceptInvitation();
+                        if (mounted) setState(() => _busy = false);
+                      },
+                child: Text(_busy ? 'Joining…' : 'Join'),
+              ),
+              OutlinedButton(
+                key: const Key('offer-decline'),
+                onPressed: _busy ? null : state.declineInvitation,
+                child: const Text('Not now'),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }

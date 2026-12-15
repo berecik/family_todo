@@ -89,6 +89,28 @@ void main() {
       },
     );
 
+    testWidgets(
+      'shows no password form where the service keeps password login to staff',
+      (tester) async {
+        final provider = FakeProvider()
+          ..config = configured(google: true, passwordLogin: false);
+        await start(tester, provider: provider);
+        expect(find.text('Continue with Google'), findsOneWidget);
+        expect(find.byKey(const Key('username')), findsNothing);
+        expect(find.text('Sign in'), findsNothing);
+        await tester.pumpWidget(const SizedBox());
+
+        // nothing at all configured: said, and still no form
+        final none = FakeProvider()..config = configured(passwordLogin: false);
+        await start(tester, provider: none);
+        expect(
+          find.text('No way to sign in is configured on this server yet.'),
+          findsOneWidget,
+        );
+        expect(find.byKey(const Key('username')), findsNothing);
+      },
+    );
+
     testWidgets('shows a button per configured provider and names the others', (
       tester,
     ) async {
@@ -219,15 +241,26 @@ void main() {
     });
 
     testWidgets(
-      'that opens the app waits through the sign-in and is accepted right after',
+      'that opens the app waits through the sign-in, then asks, and only Join joins',
       (tester) async {
         final started = await start(tester, route: '/i/$link');
         expect(find.text('Sign in to accept your invitation.'), findsOneWidget);
         expect(await started.provider.hasPendingInvitation(), isTrue);
 
         await signInByPassword(tester);
+        // signed in: asked, with the family and who invited; nobody has joined
+        expect(
+          find.text('Join the family Smiths? Anna invited you.'),
+          findsOneWidget,
+        );
+        expect(started.provider.calls, isNot(contains('acceptInvitation')));
+        expect(find.text('SMITHS'), findsNothing);
+
+        await tester.tap(find.byKey(const Key('offer-join')));
+        await tester.pumpAndSettle();
         expect(find.text('You are now a member of Smiths.'), findsOneWidget);
         expect(find.text('SMITHS'), findsOneWidget);
+        expect(find.byKey(const Key('offer-question')), findsNothing);
         expect(await started.provider.hasPendingInvitation(), isFalse);
         await tester.tap(find.text('Dismiss'));
         await tester.pumpAndSettle();
@@ -236,23 +269,41 @@ void main() {
     );
 
     testWidgets(
-      'is accepted at once by a signed-in user, at start or while the app runs',
+      'asks a signed-in user too, at start or while the app runs: opening it joins nobody',
       (tester) async {
         final started = await start(tester, kept: token, route: '/i/$link');
-        expect(find.text('You are now a member of Smiths.'), findsOneWidget);
-        expect(find.text('SMITHS'), findsOneWidget);
+        expect(find.byKey(const Key('offer-question')), findsOneWidget);
         expect(started.provider.calls.take(2), ['resume', 'openInvitation']);
+        expect(started.provider.calls, isNot(contains('acceptInvitation')));
+        expect(find.text('SMITHS'), findsNothing);
 
-        // a second link, opened while the app shows a list: back to the lists, with its fate
+        // declined: the token is forgotten, the service is told nothing, nobody joins
+        await tester.tap(find.byKey(const Key('offer-decline')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('offer-question')), findsNothing);
+        expect(started.provider.calls, contains('declineInvitation'));
+        expect(started.provider.calls, isNot(contains('acceptInvitation')));
+        expect(await started.provider.hasPendingInvitation(), isFalse);
+        expect(find.text('SMITHS'), findsNothing);
+
+        // the link again, opened while the app shows a list: back to the lists, and asked
         await tester.tap(find.text('Groceries'));
         await tester.pumpAndSettle();
-        await tester.binding.handlePushRoute('/i/${'X' * 43}');
+        await tester.binding.handlePushRoute('/i/$link');
         await tester.pumpAndSettle();
         expect(find.text('Lists'), findsOneWidget);
+        await tester.tap(find.byKey(const Key('offer-join')));
+        await tester.pumpAndSettle();
+        expect(find.text('SMITHS'), findsOneWidget);
+
+        // a dead link opened while the app runs: its fate, and no question
+        await tester.binding.handlePushRoute('/i/${'X' * 43}');
+        await tester.pumpAndSettle();
         expect(
           find.textContaining('this invitation link cannot be used'),
           findsOneWidget,
         );
+        expect(find.byKey(const Key('offer-question')), findsNothing);
       },
     );
 
@@ -266,6 +317,7 @@ void main() {
         find.textContaining('this invitation link cannot be used'),
         findsOneWidget,
       );
+      expect(find.byKey(const Key('offer-question')), findsNothing);
       expect(find.text('SMITHS'), findsNothing);
     });
   });
@@ -326,6 +378,42 @@ void main() {
       expect(find.text('parent · Revoked'), findsOneWidget);
       expect(find.text('Revoke'), findsNothing);
     });
+
+    testWidgets(
+      'lets a member leave, asked twice, and says why the last organiser cannot',
+      (tester) async {
+        final started = await open(tester);
+        await tester.tap(find.byKey(const Key('leave-family')));
+        await tester.pumpAndSettle();
+        expect(find.text('Leave Demo family?'), findsOneWidget);
+        await tester.tap(find.text('Stay'));
+        await tester.pumpAndSettle();
+        expect(started.provider.calls, isNot(contains('leaveFamily 1')));
+
+        started.provider.lastOrganiser = true;
+        await tester.tap(find.byKey(const Key('leave-family')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('leave-confirm')));
+        await tester.pumpAndSettle();
+        expect(
+          find.textContaining('you are the last organiser of this family'),
+          findsOneWidget,
+        );
+        expect(find.text('Members and invitations'), findsOneWidget);
+
+        started.provider.lastOrganiser = false;
+        await tester.tap(find.byKey(const Key('leave-family')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('leave-confirm')));
+        await tester.pumpAndSettle();
+        expect(find.text('Lists'), findsOneWidget);
+        expect(
+          find.textContaining('You are not in a family yet.'),
+          findsOneWidget,
+        );
+        expect(started.provider.calls, contains('leaveFamily 1'));
+      },
+    );
 
     testWidgets('shows a member who is no organiser the members only', (
       tester,

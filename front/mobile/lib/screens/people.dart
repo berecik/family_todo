@@ -49,6 +49,39 @@ class _PeopleScreenState extends State<PeopleScreen> {
     }
   }
 
+  /// Leaving is the person's own to do, asked twice; the service refuses a family's last
+  /// organiser, in its own words.
+  Future<void> _leave() async {
+    final sure = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Leave ${widget.family.name}?'),
+        content: const Text(
+          'You will no longer see its lists. To come back you need a new invitation.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Stay'),
+          ),
+          TextButton(
+            key: const Key('leave-confirm'),
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Yes, leave'),
+          ),
+        ],
+      ),
+    );
+    if (sure != true || !mounted) return;
+    final navigator = Navigator.of(context);
+    var left = false;
+    await _act((state) async {
+      await state.leaveFamily(widget.family.id);
+      left = true;
+    });
+    if (left) navigator.popUntil((route) => route.isFirst);
+  }
+
   Future<void> _invite() => _act((state) async {
     final email = _email.text.trim();
     if (email.isEmpty) return;
@@ -210,6 +243,20 @@ class _PeopleScreenState extends State<PeopleScreen> {
                       ),
                     ),
                 ],
+                const SizedBox(height: 12),
+                Semantics(header: true, child: Text('YOU', style: section)),
+                const SizedBox(height: 8),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton(
+                    key: const Key('leave-family'),
+                    onPressed: _busy ? null : _leave,
+                    child: Text(
+                      'Leave family',
+                      style: TextStyle(color: p.danger),
+                    ),
+                  ),
+                ),
               ],
             ],
           );

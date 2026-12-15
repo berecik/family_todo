@@ -63,8 +63,12 @@ class AppState extends ChangeNotifier {
   /// An invitation link waits for the sign-in.
   bool invited = false;
 
-  /// What became of the invitation link the app was opened with, in the provider's words;
-  /// `linkRefused` says it could not be used.
+  /// What the invitation link offers a signed-in person: the question to ask before anybody
+  /// joins. Answered with [acceptInvitation] or [declineInvitation].
+  InvitationOffer? offer;
+
+  /// What became of the invitation link, in the provider's words; `linkRefused` says it could
+  /// not be used.
   String? linkNotice;
   bool linkRefused = false;
 
@@ -77,8 +81,9 @@ class AppState extends ChangeNotifier {
   }
 
   /// An invitation link was opened, with this token (a universal link / app link, at any time).
-  /// Signed in: the user joins the family at once. Signed out: the provider keeps the token
-  /// through the sign-in. The token is given to the provider and kept nowhere else.
+  /// Nobody joins by this. Signed in: the provider answers what the link offers, to ask the
+  /// person. Signed out: it keeps the token through the sign-in. The token is given to the
+  /// provider and kept nowhere else.
   Future<void> openLink(String token) async {
     if (phase == Phase.starting) {
       _waitingLink = token;
@@ -86,23 +91,51 @@ class AppState extends ChangeNotifier {
     }
     final asked = _epoch;
     try {
-      final joined = await provider.openInvitation(token: token);
+      final offered = await provider.openInvitation(token: token);
       if (asked != _epoch) return;
-      if (joined == null) {
-        invited = true;
-      } else {
-        linkNotice = joined.message;
-        linkRefused = false;
-        version++;
-      }
+      invited = offered == null;
+      offer = offered;
+      linkNotice = null;
+    } catch (thrown) {
+      final error = providerError(thrown);
+      if (asked != _epoch || error.kind == ErrorKind.superseded) return;
+      offer = null;
+      linkNotice = error.message;
+      linkRefused = true;
+    }
+    notifyListeners();
+  }
+
+  /// The person said yes to the offer: now, and only now, they join.
+  Future<void> acceptInvitation() async {
+    final asked = _epoch;
+    try {
+      final joined = await provider.acceptInvitation();
+      if (asked != _epoch) return;
+      linkNotice = joined.message;
+      linkRefused = false;
     } catch (thrown) {
       final error = providerError(thrown);
       if (asked != _epoch || error.kind == ErrorKind.superseded) return;
       linkNotice = error.message;
       linkRefused = true;
     }
+    offer = null;
+    version++;
     notifyListeners();
   }
+
+  /// The person said no: the token is forgotten, the service is told nothing.
+  Future<void> declineInvitation() async {
+    offer = null;
+    notifyListeners();
+    await provider.declineInvitation();
+  }
+
+  /// The user leaves a family. Throws a ProviderError (the service refuses a family's last
+  /// organiser, in words to show).
+  Future<void> leaveFamily(int familyId) =>
+      write((p) => p.leaveFamily(familyId: familyId));
 
   /// Which providers the service can sign somebody in with; null when it could not be asked.
   Future<SignInConfig?> signInConfig() async {
@@ -162,9 +195,11 @@ class AppState extends ChangeNotifier {
     }
     await tokens.write(session.token);
     version++;
+    // the link that waited: an offer to answer, or why it cannot be used. Nobody joined.
     invited = false;
-    linkNotice = session.joined?.message ?? session.invitationError;
-    linkRefused = session.joined == null && session.invitationError != null;
+    offer = session.offer;
+    linkNotice = session.invitationError;
+    linkRefused = session.invitationError != null;
     _set(Phase.in_, user: session.user);
   }
 
@@ -190,6 +225,8 @@ class AppState extends ChangeNotifier {
 
   Future<void> _ended(ProviderError? notice) async {
     _epoch++;
+    offer = null;
+    linkNotice = null;
     _set(Phase.out, notice: notice);
     await tokens.clear();
   }

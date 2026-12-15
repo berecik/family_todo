@@ -22,6 +22,7 @@ class _LoginScreenState extends State<LoginScreen> {
   /// could not be asked: the demo users' login is then all there is).
   SignInConfig? _config;
   bool _asked = false;
+  bool _answered = false;
 
   @override
   void didChangeDependencies() {
@@ -29,7 +30,11 @@ class _LoginScreenState extends State<LoginScreen> {
     if (_asked) return;
     _asked = true;
     AppScope.of(context).signInConfig().then((config) {
-      if (mounted) setState(() => _config = config);
+      if (!mounted) return;
+      setState(() {
+        _config = config;
+        _answered = true;
+      });
     });
   }
 
@@ -149,52 +154,61 @@ class _LoginScreenState extends State<LoginScreen> {
                             ),
                             const SizedBox(height: 10),
                           ],
-                          if (offered.isNotEmpty) ...[
+                          if (_asked && config == null && _answered)
+                            const ErrorNotice(
+                              "Can't reach the server to ask how to sign in. "
+                              'Check your connection and try again.',
+                            ),
+                          if (config != null &&
+                              !config.passwordLogin &&
+                              offered.isEmpty)
                             Text(
-                              'Staff and demo users sign in with a password:',
+                              'No way to sign in is configured on this server yet.',
                               style: muted,
                             ),
-                            const SizedBox(height: 10),
-                          ] else if (config != null) ...[
+                          // a development service (the demo): its users have passwords
+                          if (config != null && config.passwordLogin) ...[
                             Text(
                               'Demo users sign in with a password.',
                               style: muted,
                             ),
                             const SizedBox(height: 10),
+                            TextField(
+                              key: const Key('username'),
+                              controller: _username,
+                              decoration: const InputDecoration(
+                                labelText: 'Username',
+                              ),
+                              autocorrect: false,
+                              enableSuggestions: false,
+                              textCapitalization: TextCapitalization.none,
+                              autofillHints: const [AutofillHints.username],
+                              textInputAction: TextInputAction.next,
+                            ),
+                            const SizedBox(height: 14),
+                            TextField(
+                              key: const Key('password'),
+                              controller: _password,
+                              decoration: const InputDecoration(
+                                labelText: 'Password',
+                              ),
+                              obscureText: true,
+                              autofillHints: const [AutofillHints.password],
+                              textInputAction: TextInputAction.done,
+                              onSubmitted: (_) => _submit(),
+                            ),
                           ],
-                          TextField(
-                            key: const Key('username'),
-                            controller: _username,
-                            decoration: const InputDecoration(
-                              labelText: 'Username',
-                            ),
-                            autocorrect: false,
-                            enableSuggestions: false,
-                            textCapitalization: TextCapitalization.none,
-                            autofillHints: const [AutofillHints.username],
-                            textInputAction: TextInputAction.next,
-                          ),
-                          const SizedBox(height: 14),
-                          TextField(
-                            key: const Key('password'),
-                            controller: _password,
-                            decoration: const InputDecoration(
-                              labelText: 'Password',
-                            ),
-                            obscureText: true,
-                            autofillHints: const [AutofillHints.password],
-                            textInputAction: TextInputAction.done,
-                            onSubmitted: (_) => _submit(),
-                          ),
                           if (shown != null) ...[
                             const SizedBox(height: 14),
                             ErrorNotice(shown.message),
                           ],
-                          const SizedBox(height: 16),
-                          FilledButton(
-                            onPressed: _busy ? null : _submit,
-                            child: Text(_busy ? 'Signing in…' : 'Sign in'),
-                          ),
+                          if (config != null && config.passwordLogin) ...[
+                            const SizedBox(height: 16),
+                            FilledButton(
+                              onPressed: _busy ? null : _submit,
+                              child: Text(_busy ? 'Signing in…' : 'Sign in'),
+                            ),
+                          ],
                         ],
                       ),
                     ),

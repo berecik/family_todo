@@ -52,7 +52,10 @@ SignInConfig configured({
   bool google = false,
   bool apple = false,
   bool facebook = false,
+  bool passwordLogin =
+      true, // the stand-in is a development service, as the demo
 }) => SignInConfig(
+  passwordLogin: passwordLogin,
   googleConfigured: google,
   googleWebClientId: google ? 'web.apps.example' : null,
   googleIosClientId: google ? 'ios.apps.example' : null,
@@ -179,17 +182,17 @@ class FakeProvider implements Provider {
         return _session();
       });
 
-  /// The session of a login or sign-in: the link that waited is accepted with it.
+  /// The session of a login or sign-in: the link that waited is looked at, never accepted.
   Session _session() {
     token_ = token;
-    final waited = _pendingLink;
-    _pendingLink = null;
-    Joined? joined;
+    InvitationOffer? offer;
     String? invitationError;
+    final waited = _pendingLink;
     if (waited != null) {
       try {
-        joined = _accept(waited);
+        offer = _preview(waited);
       } on ProviderError catch (error) {
+        _pendingLink = null;
         invitationError = error.message;
       }
     }
@@ -197,10 +200,58 @@ class FakeProvider implements Provider {
       token: token,
       expires: '2027-01-14T10:00:00+00:00',
       user: _user,
-      joined: joined,
+      offer: offer,
       invitationError: invitationError,
     );
   }
+
+  /// What the good link offers.
+  InvitationOffer offer = const InvitationOffer(
+    familyName: 'Smiths',
+    invitedBy: 'Anna',
+    question: 'Join the family Smiths? Anna invited you.',
+  );
+
+  /// Set to make leaving refused, as the service refuses a family's last organiser.
+  bool lastOrganiser = false;
+
+  InvitationOffer _preview(String token) {
+    if (token != link || _linkUsed) {
+      throw failure(
+        ErrorKind.refused,
+        'this invitation link cannot be used: it was used already, was withdrawn, or has expired',
+      );
+    }
+    return offer;
+  }
+
+  @override
+  Future<Joined> acceptInvitation() => _answer('acceptInvitation', () {
+    final waited = _pendingLink;
+    _pendingLink = null;
+    if (waited == null) {
+      throw failure(ErrorKind.refused, 'No invitation is waiting.');
+    }
+    return _accept(waited);
+  });
+
+  @override
+  Future<void> declineInvitation() async {
+    calls.add('declineInvitation');
+    _pendingLink = null;
+  }
+
+  @override
+  Future<void> leaveFamily({required int familyId}) =>
+      _answer('leaveFamily $familyId', () {
+        if (lastOrganiser) {
+          throw failure(
+            ErrorKind.refused,
+            'you are the last organiser of this family and cannot leave it: invite another parent first',
+          );
+        }
+        families_ = families_.where((f) => f.id != familyId).toList();
+      });
 
   Joined _accept(String token) {
     if (token != link || _linkUsed) {
@@ -254,13 +305,16 @@ class FakeProvider implements Provider {
   });
 
   @override
-  Future<Joined?> openInvitation({required String token}) =>
+  Future<InvitationOffer?> openInvitation({required String token}) =>
       _answer('openInvitation', session: false, () {
-        if (token_ == null) {
-          _pendingLink = token;
-          return null;
+        _pendingLink = token;
+        if (token_ == null) return null;
+        try {
+          return _preview(token);
+        } on ProviderError {
+          _pendingLink = null;
+          rethrow;
         }
-        return _accept(token);
       });
 
   @override
