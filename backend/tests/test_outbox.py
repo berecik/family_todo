@@ -253,3 +253,72 @@ def test_the_admin_never_shows_a_waiting_token(queued, client, django_user_model
     for name, args in (("change", [row.pk]), ("changelist", [])):
         page = client.get(reverse(f"admin:accounts_outgoingemail_{name}", args=args)).content.decode()
         assert token not in page
+
+
+# --- the mailer of a deployment (DEBUG off): SMTP from the environment, never a development backend
+
+
+def deployed_settings(**env):
+    """The settings module as a deployment loads it (DEBUG off), with these mail variables."""
+    import json
+    import os
+    import subprocess
+    import sys
+
+    clean = {k: v for k, v in os.environ.items() if not k.startswith(("EMAIL_", "DEFAULT_FROM")) and k != "DEBUG"}
+    clean.update(SECRET_KEY="a-test-key-that-is-not-the-insecure-one", POSTGRES_PASSWORD="x", **env)
+    code = (
+        "import json; from family_todo import settings as s; "
+        "print(json.dumps([s.MAILERS['default'], s.MAIL_CONFIGURED, s.MAIL_MISSING, s.DEFAULT_FROM_EMAIL]))"
+    )
+    out = subprocess.run([sys.executable, "-c", code], env=clean, capture_output=True, text=True, check=True)
+    return json.loads(out.stdout)
+
+
+def test_a_deployment_never_has_a_development_mailer():
+    mailer, configured, missing, _ = deployed_settings()
+    assert mailer["BACKEND"] == "django.core.mail.backends.smtp.EmailBackend"
+    # nothing was set: not configured, and it says what is missing
+    assert not configured and missing == ["EMAIL_HOST", "DEFAULT_FROM_EMAIL"]
+    # a file path or a console is a development thing: ignored with DEBUG off
+    mailer, _, _, _ = deployed_settings(EMAIL_FILE_PATH="/tmp/mails")
+    assert mailer["BACKEND"] == "django.core.mail.backends.smtp.EmailBackend"
+
+
+def test_a_deployments_mailer_is_the_environments():
+    mailer, configured, missing, sender = deployed_settings(
+        EMAIL_HOST="smtp.example.org",
+        EMAIL_PORT="2525",
+        EMAIL_HOST_USER="mailer",
+        EMAIL_HOST_PASSWORD="not-a-real-password",
+        EMAIL_USE_TLS="1",
+        DEFAULT_FROM_EMAIL="Family Todo <todo@example.org>",
+    )
+    assert mailer == {
+        "BACKEND": "django.core.mail.backends.smtp.EmailBackend",
+        "OPTIONS": {
+            "host": "smtp.example.org",
+            "port": 2525,
+            "username": "mailer",
+            "password": "not-a-real-password",
+            "use_tls": True,
+            "timeout": 20,
+        },
+    }
+    assert configured and missing == [] and sender == "Family Todo <todo@example.org>"
+    # a host without a sender is half a configuration
+    _, configured, missing, _ = deployed_settings(EMAIL_HOST="smtp.example.org")
+    assert not configured and missing == ["DEFAULT_FROM_EMAIL"]
+
+
+def test_send_outbox_fails_loudly_and_keeps_the_rows_when_mail_is_not_configured(queued, settings):
+    row, token = queued
+    settings.MAIL_CONFIGURED, settings.MAIL_MISSING = False, ["EMAIL_HOST", "DEFAULT_FROM_EMAIL"]
+    from django.core.management.base import CommandError
+
+    with pytest.raises(CommandError, match="EMAIL_HOST, DEFAULT_FROM_EMAIL"):
+        call_command("send_outbox", stdout=StringIO())
+    row.refresh_from_db()
+    # nothing sent, nothing dropped, nothing counted as an attempt: it waits for a retry
+    assert (row.token, row.sent_at, row.attempts, row.retry_at) == (token, None, 0, None)
+    assert OutgoingEmail.objects.count() == 1 and not mail.outbox

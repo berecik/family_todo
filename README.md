@@ -183,7 +183,10 @@ values; **only `FACEBOOK_APP_SECRET`, the mail password and Django's `SECRET_KEY
 **Mail** (the invitations).
 
 - [ ] An SMTP account: `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`,
-      `EMAIL_USE_TLS`, and `DEFAULT_FROM_EMAIL` (a sender the mail service lets you use).
+      `EMAIL_USE_TLS`, and `DEFAULT_FROM_EMAIL` (a sender the mail service lets you use). With
+      `DEBUG` off the mailer is SMTP from these variables and nothing else; while `EMAIL_HOST`
+      or `DEFAULT_FROM_EMAIL` is missing, `send_outbox` fails with a message naming it and the
+      invitations' mails wait in the outbox.
 - [ ] Run `manage.py send_outbox --loop 5` beside the API (or `send_outbox` from cron).
 
 **Google** ([Google Cloud console](https://console.cloud.google.com/), APIs & Services, Credentials).

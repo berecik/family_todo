@@ -121,7 +121,11 @@ def drain(limit: int = 100) -> Drained:
     own. A mail that failed waits `backoff` before it is tried again, MAX_ATTEMPTS times in all."""
     clean_up()
     if not settings.MAIL_CONFIGURED:
-        raise NotConfigured("No mail service is configured: set EMAIL_HOST (and its user and password).")
+        missing = ", ".join(getattr(settings, "MAIL_MISSING", None) or ["EMAIL_HOST"])
+        raise NotConfigured(
+            f"Mail is not configured: set {missing} (and the SMTP user and password). "
+            "Nothing was sent; the outbox is as it was and is sent by the next run."
+        )
     invitation_link("")  # refuse before touching a row when no address is configured
     drained = Drained()
     due = models.Q(retry_at__isnull=True) | models.Q(retry_at__lte=timezone.now())

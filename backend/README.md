@@ -104,8 +104,9 @@ sends it again rather than never. A mail that fails is tried again after 1, 4, 1
 outbox row (a bridge secret field, on no admin page), and is emptied when the mail is sent or
 given up on, and when the invitation is accepted, revoked or has expired (by the API at once, and
 by every `send_outbox` run, also where no mail service is configured); rows are deleted after 30
-days. The invitation keeps the token's SHA-256. Without `WEB_BASE_URL` (outside `DEBUG`) or a mail
-service the command refuses to run and leaves the outbox as it is.
+days. The invitation keeps the token's SHA-256. With `DEBUG` off the mailer is always SMTP, from the
+environment only; without `WEB_BASE_URL`, `EMAIL_HOST` or `DEFAULT_FROM_EMAIL` the command fails,
+naming what is missing, and leaves the outbox as it is for a later run.
 
 The admin can create an invitation too (the link is shown once, on the page that answers the
 form: not in a message, which Django would put in a cookie, and the page is not stored) and
