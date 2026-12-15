@@ -7,6 +7,7 @@ export type {
   Family,
   FamilyPeople,
   Invitation,
+  InvitationOffer,
   InvitationState,
   Joined,
   Member,

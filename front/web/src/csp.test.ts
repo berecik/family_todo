@@ -1,6 +1,17 @@
 import { describe, expect, it } from "vitest";
 
+import { readFileSync } from "node:fs";
+
 import { policyFor } from "../vite.config";
+
+describe("the page", () => {
+  it("tells no other site where it came from (an invitation link's token is in the address)", () => {
+    const html = readFileSync("index.html", "utf8");
+    expect(html).toContain('<meta name="referrer" content="no-referrer" />');
+    // before any script or style the page loads
+    expect(html.indexOf('name="referrer"')).toBeLessThan(html.indexOf("<script"));
+  });
+});
 
 describe("the built app's Content-Security-Policy", () => {
   it("is closed to every other origin by default", () => {

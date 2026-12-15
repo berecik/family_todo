@@ -1,3 +1,5 @@
+import { useState } from "react";
+
 import { useSession } from "./hooks";
 import { useRoute } from "./route";
 import { Lists } from "./screens/Lists";
@@ -5,6 +7,37 @@ import { Login } from "./screens/Login";
 import { People } from "./screens/People";
 import { Todos } from "./screens/Todos";
 import { isTestBuild, sdks as realSdks, type Sdks } from "./signin/sdk";
+
+/** The question an invitation link asks: nobody joins before "Join" is pressed. */
+function Offer() {
+  const session = useSession();
+  const [busy, setBusy] = useState(false);
+  if (!session.offer) return null;
+  return (
+    <div className="page page--flush">
+      <section className="card form" role="dialog" aria-label="Invitation">
+        {/* the family's and the inviter's names are text somebody typed: shown as text, here,
+            to the person who decides */}
+        <p className="offer__question">{session.offer.question}</p>
+        <div className="offer__answers">
+          <button
+            className="button button--primary"
+            disabled={busy}
+            onClick={() => {
+              setBusy(true);
+              void session.acceptInvitation().finally(() => setBusy(false));
+            }}
+          >
+            {busy ? "Joining…" : "Join"}
+          </button>
+          <button className="button" disabled={busy} onClick={session.declineInvitation}>
+            Not now
+          </button>
+        </div>
+      </section>
+    </div>
+  );
+}
 
 /**
  * `sdks` are the providers' sign-in SDKs (the tests give fakes); `testIdp` says whether this
@@ -50,6 +83,7 @@ export function App({ sdks = realSdks, testIdp = isTestBuild }: { sdks?: Sdks; t
           Sign out
         </button>
       </header>
+      {session.offer && <Offer />}
       {session.invitation && (
         <div className="page page--flush">
           <p role={session.invitation.refused ? "alert" : "status"} className={session.invitation.refused ? "notice notice--error notice--row" : "notice notice--row"}>

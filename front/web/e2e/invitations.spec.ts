@@ -55,7 +55,10 @@ async function invite(page: Page, email: string): Promise<string> {
   const row = page.getByRole("list", { name: "Invitations" }).getByRole("listitem").filter({ hasText: email });
   await expect(row).toContainText("Open");
   const mail = await mailTo(email);
-  expect(mail).toContain("Demo family");
+  // fixed wording: the mail names neither the family nor who invited
+  expect(mail).toContain("You have been invited to join a family on Family Todo");
+  expect(mail).not.toContain("Demo family");
+  expect(mail).not.toContain("demo_mom");
   return linkIn(mail);
 }
 
@@ -83,6 +86,14 @@ test("an organiser invites, the mailed link is opened, and after sign-in the mem
   usedLink = await invite(mom, email);
 
   const guest = await openAndSignIn(browser, usedLink, `guest-${run}`);
+  // signed in, and asked: the family and who invited. Nobody has joined yet.
+  const question = guest.getByRole("dialog", { name: "Invitation" });
+  await expect(question).toHaveText(/Join the family Demo family\? demo_mom invited you\./);
+  await expect(guest.getByText("You are not in a family yet.")).toBeVisible();
+  await mom.reload();
+  await expect(mom.getByRole("list", { name: "Members" }).getByRole("listitem")).toHaveCount(3);
+  // the person says yes
+  await question.getByRole("button", { name: "Join" }).click();
   await expect(guest.getByRole("status")).toHaveText(/You are now a member of Demo family\./);
   await expect(guest.getByRole("heading", { name: "Demo family" })).toBeVisible();
   await expect(guest.getByRole("link", { name: /^Groceries/ })).toBeVisible();
@@ -133,9 +144,10 @@ test("a revoked link is refused", async ({ browser }) => {
   await expect(late.getByText("You are not in a family yet.")).toBeVisible();
 });
 
-test("a signed-in user who opens a link joins at once", async ({ browser }) => {
+test("a signed-in user who opens a link is asked: declines, then accepts, then leaves", async ({ browser }) => {
   const mom = await organiser(browser);
-  const link = await invite(mom, `second-${run}@example.org`);
+  const email = `second-${run}@example.org`;
+  const link = await invite(mom, email);
   // somebody who signed in before, with no family
   const page = await (await browser.newContext()).newPage();
   await page.goto("/");
@@ -143,6 +155,47 @@ test("a signed-in user who opens a link joins at once", async ({ browser }) => {
   await page.getByRole("button", { name: "Continue with the test provider" }).click();
   await expect(page.getByText("You are not in a family yet.")).toBeVisible();
   await page.goto(link);
+  // opening the link joins nobody: the person is asked
+  const question = page.getByRole("dialog", { name: "Invitation" });
+  await expect(question).toHaveText(/Join the family Demo family\?/);
+  await expect(page.getByText("You are not in a family yet.")).toBeVisible();
+
+  // declined: nothing happens, and the invitation is as it was
+  await question.getByRole("button", { name: "Not now" }).click();
+  await expect(question).toHaveCount(0);
+  await expect(page.getByText("You are not in a family yet.")).toBeVisible();
+  await mom.reload();
+  const row = mom.getByRole("list", { name: "Invitations" }).getByRole("listitem").filter({ hasText: email });
+  await expect(row).toContainText("Open");
+
+  // opened again and accepted: a member
+  await page.goto(link);
+  await page.getByRole("dialog", { name: "Invitation" }).getByRole("button", { name: "Join" }).click();
   await expect(page.getByRole("status")).toHaveText(/You are now a member of Demo family\./);
   await expect(page.getByRole("link", { name: /^Groceries/ })).toBeVisible();
+
+  // and they leave again, by themselves: asked twice, then nothing of the family is theirs
+  await page.getByRole("link", { name: "Members and invitations of Demo family" }).click();
+  await page.getByRole("button", { name: "Leave family" }).click();
+  await page.getByRole("button", { name: "Yes, leave" }).click();
+  await expect(page.getByText("You are not in a family yet.")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Demo family" })).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByText("You are not in a family yet.")).toBeVisible();
+  await mom.reload();
+  await expect(mom.getByRole("list", { name: "Members" })).not.toContainText(`second`);
+});
+
+test("the only organiser of a family cannot leave it, and is told why", async ({ browser }) => {
+  const page = await (await browser.newContext()).newPage();
+  await page.goto("/");
+  await page.getByLabel("Username").fill("demo_neighbour");
+  await page.getByLabel("Password").fill(password);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.getByRole("link", { name: "Members and invitations of Demo neighbours" }).click();
+  await page.getByRole("button", { name: "Leave family" }).click();
+  await page.getByRole("button", { name: "Yes, leave" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "you are the last organiser of this family" })).toBeVisible();
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Demo neighbours" })).toBeVisible();
 });

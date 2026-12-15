@@ -16,6 +16,7 @@ import {
   type DataProvider,
   type Family,
   type FamilyPeople,
+  type InvitationOffer,
   type ProviderError,
   type Session,
   type SessionUser,
@@ -36,11 +37,23 @@ interface SessionState {
   notice: ProviderError | null;
   /** An invitation link waits for the sign-in. */
   invited: boolean;
-  /** What became of the invitation link this page was opened with, in the provider's words. */
+  /**
+   * What the invitation link offers a signed-in person: the question to ask before anybody
+   * joins. Answered with `acceptInvitation` or `declineInvitation`.
+   */
+  offer: InvitationOffer | null;
+  /** What became of the invitation link, in the provider's words. */
   invitation: { text: string; refused: boolean } | null;
 }
 
-const OUT: SessionState = { phase: "out", user: null, notice: null, invited: false, invitation: null };
+const OUT: SessionState = {
+  phase: "out",
+  user: null,
+  notice: null,
+  invited: false,
+  offer: null,
+  invitation: null,
+};
 
 interface Data {
   provider: DataProvider;
@@ -52,6 +65,8 @@ interface Data {
   changed(): void;
   login(username: string, password: string): Promise<void>;
   signInWith(provider: string, token: string, nonce?: string): Promise<void>;
+  acceptInvitation(): Promise<void>;
+  declineInvitation(): void;
   dismissInvitation(): void;
   logout(): Promise<void>;
   start(): void;
@@ -97,18 +112,21 @@ export function DataRoot({
     setSession((was) => ({ ...OUT, notice, invited: was.invited }));
   }, []);
 
-  /** Gives the link's token to the provider, once: what happened, for the session's state. */
-  const openLink = useCallback(async (): Promise<Pick<SessionState, "invited" | "invitation">> => {
+  /**
+   * Gives the link's token to the provider, once. Nobody joins by this: signed in, the provider
+   * answers what the link offers (to ask the person); signed out, it keeps the token through
+   * the sign-in.
+   */
+  const openLink = useCallback(async (): Promise<Pick<SessionState, "invited" | "offer" | "invitation">> => {
     const token = link.current;
-    if (token === null) return { invited: provider.hasPendingInvitation(), invitation: null };
+    if (token === null) return { invited: provider.hasPendingInvitation(), offer: null, invitation: null };
     link.current = null;
     try {
-      const joined = await provider.openInvitation(token);
-      return joined
-        ? { invited: false, invitation: { text: joined.message, refused: false } }
-        : { invited: true, invitation: null };
+      const offer = await provider.openInvitation(token);
+      return { invited: offer === undefined, offer: offer ?? null, invitation: null };
     } catch (thrown) {
-      return { invited: false, invitation: { text: providerError(thrown).message, refused: true } };
+      const error = providerError(thrown);
+      return { invited: false, offer: null, invitation: { text: error.message, refused: true } };
     }
   }, [provider]);
 
@@ -127,11 +145,10 @@ export function DataRoot({
     setSession({ ...OUT, phase: "starting" });
     provider.resume(token).then(
       async (user) => {
-        // signed in: the link is accepted at once, and the family it led into is read
+        // signed in: the person is asked what the link offers; nothing is accepted here
         const link = await openLink();
         if (asked !== epoch.current) return;
-        setSession({ phase: "in", user, notice: null, ...link });
-        if (link.invitation) setVersion((v) => v + 1);
+        setSession({ phase: "in", user, notice: null, ...link, invited: false });
       },
       (thrown) => {
         const error = providerError(thrown);
@@ -186,12 +203,10 @@ export function DataRoot({
         throw providerError(thrown);
       }
       tokenStore.write(session.token);
-      const invitation = session.joined
-        ? { text: session.joined.message, refused: false }
-        : session.invitation_error
-          ? { text: session.invitation_error, refused: true }
-          : null;
-      setSession({ phase: "in", user: session.user, notice: null, invited: false, invitation });
+      // the link that waited: an offer to answer, or why it cannot be used. Nobody joined.
+      const invitation = session.invitation_error ? { text: session.invitation_error, refused: true } : null;
+      const offer = session.offer ?? null;
+      setSession({ phase: "in", user: session.user, notice: null, invited: false, offer, invitation });
       changed();
     },
     [provider, changed],
@@ -209,6 +224,29 @@ export function DataRoot({
 
   const dismissInvitation = useCallback(() => setSession((was) => ({ ...was, invitation: null })), []);
 
+  /** The person said yes to the offer: now, and only now, they join. */
+  const acceptInvitation = useCallback(async () => {
+    const asked = epoch.current;
+    let invitation;
+    try {
+      const joined = await provider.acceptInvitation();
+      invitation = { text: joined.message, refused: false };
+    } catch (thrown) {
+      const error = providerError(thrown);
+      if (error.kind === "Superseded") return;
+      invitation = { text: error.message, refused: true };
+    }
+    if (asked !== epoch.current) return;
+    setSession((was) => ({ ...was, offer: null, invitation }));
+    changed();
+  }, [provider, changed]);
+
+  /** The person said no: the token is forgotten, the service is told nothing. */
+  const declineInvitation = useCallback(() => {
+    provider.declineInvitation();
+    setSession((was) => ({ ...was, offer: null }));
+  }, [provider]);
+
   const logout = useCallback(async () => {
     // logged out here whatever the service answers
     ended(null);
@@ -216,8 +254,34 @@ export function DataRoot({
   }, [provider, ended]);
 
   const data = useMemo(
-    () => ({ provider, session, version, run, changed, login, signInWith, dismissInvitation, logout, start }),
-    [provider, session, version, run, changed, login, signInWith, dismissInvitation, logout, start],
+    () => ({
+      provider,
+      session,
+      version,
+      run,
+      changed,
+      login,
+      signInWith,
+      acceptInvitation,
+      declineInvitation,
+      dismissInvitation,
+      logout,
+      start,
+    }),
+    [
+      provider,
+      session,
+      version,
+      run,
+      changed,
+      login,
+      signInWith,
+      acceptInvitation,
+      declineInvitation,
+      dismissInvitation,
+      logout,
+      start,
+    ],
   );
   return <DataContext.Provider value={data}>{children}</DataContext.Provider>;
 }
@@ -233,8 +297,18 @@ export function shown(thrown: unknown): ProviderError | null {
 
 /** The session: who is logged in, and logging in and out. */
 export function useSession() {
-  const { session, login, signInWith, dismissInvitation, logout, start } = useData();
-  return { ...session, login, signInWith, dismissInvitation, logout, retry: start };
+  const { session, login, signInWith, acceptInvitation, declineInvitation, dismissInvitation, logout, start } =
+    useData();
+  return {
+    ...session,
+    login,
+    signInWith,
+    acceptInvitation,
+    declineInvitation,
+    dismissInvitation,
+    logout,
+    retry: start,
+  };
 }
 
 /**
@@ -333,6 +407,7 @@ export function useActions() {
       deleteTodo: write((p, todoId: bigint) => p.deleteTodo(todoId)),
       invite: write((p, familyId: bigint, email: string, role: string) => p.invite(familyId, email, role)),
       revokeInvitation: write((p, familyId: bigint, id: bigint) => p.revokeInvitation(familyId, id)),
+      leaveFamily: write((p, familyId: bigint) => p.leaveFamily(familyId)),
       /** Reads the user's data again from the service. */
       refresh: write((p) => p.refresh()),
     };

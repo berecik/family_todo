@@ -138,18 +138,27 @@ export function Login({ sdks, testIdp }: { sdks: Sdks; testIdp: boolean }) {
         {signIn.config && signIn.config.not_configured.length > 0 && (
           <p className="quiet small">Not configured on this server: {signIn.config.not_configured.join(", ")}.</p>
         )}
-        {providers.every((p) => p.name === "test") ? (
-          // no provider (the demo, or the service could not be asked): the demo users' login
-          <>
-            {signIn.config && <p className="quiet small">Demo users sign in with a password.</p>}
-            <PasswordForm onError={setError} focus />
-          </>
-        ) : (
-          <details className="more">
-            <summary>Sign in with a password</summary>
-            <p className="quiet small">For staff and demo users. Members sign in with a provider above.</p>
-            <PasswordForm onError={setError} focus={false} />
-          </details>
+        {signIn.config === null && (
+          <p className="notice notice--error" role="alert">
+            Can't reach the server to ask how to sign in. Check your connection and reload.
+          </p>
+        )}
+        {signIn.config?.password_login &&
+          (providers.every((p) => p.name === "test") ? (
+            // a development service (the demo) with no provider: the demo users' login
+            <>
+              <p className="quiet small">Demo users sign in with a password.</p>
+              <PasswordForm onError={setError} focus />
+            </>
+          ) : (
+            <details className="more">
+              <summary>Sign in with a password</summary>
+              <p className="quiet small">For the demo's users. Members sign in with a provider above.</p>
+              <PasswordForm onError={setError} focus={false} />
+            </details>
+          ))}
+        {signIn.config && !signIn.config.password_login && providers.length === 0 && (
+          <p className="quiet small">No way to sign in is configured on this server yet.</p>
         )}
       </div>
     </main>

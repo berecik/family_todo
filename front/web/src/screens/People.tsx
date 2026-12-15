@@ -111,6 +111,54 @@ function InvitationRow({ familyId, state }: { familyId: bigint; state: Invitatio
   );
 }
 
+/** Leaving is the person's own to do, asked twice; the service refuses a family's last organiser. */
+function Leave({ familyId, name }: { familyId: bigint; name: string }) {
+  const { leaveFamily } = useActions();
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<ProviderError | null>(null);
+
+  async function leave() {
+    setBusy(true);
+    setError(null);
+    try {
+      await leaveFamily(familyId);
+      window.location.hash = "#/";
+    } catch (thrown) {
+      setError(visible(thrown));
+      setBusy(false);
+      setAsking(false);
+    }
+  }
+
+  return (
+    <section className="card form" aria-label="Leave family">
+      {error && (
+        <p role="alert" className="notice notice--error">
+          {error.message}
+        </p>
+      )}
+      {asking ? (
+        <>
+          <p>Leave {name}? You will no longer see its lists. To come back you need a new invitation.</p>
+          <div className="offer__answers">
+            <button className="button button--danger" disabled={busy} onClick={() => void leave()}>
+              {busy ? "Leaving…" : "Yes, leave"}
+            </button>
+            <button className="button" disabled={busy} onClick={() => setAsking(false)}>
+              Stay
+            </button>
+          </div>
+        </>
+      ) : (
+        <button className="button button--quiet button--danger" onClick={() => setAsking(true)}>
+          Leave family
+        </button>
+      )}
+    </section>
+  );
+}
+
 /** A family's members, and for an organiser its invitations: invite by email, revoke. */
 export function People({ familyId }: { familyId: bigint }) {
   const people = usePeople(familyId);
@@ -160,6 +208,8 @@ export function People({ familyId }: { familyId: bigint }) {
           ) : (
             <p className="quiet card">Only an organiser of the family invites.</p>
           )}
+          <h2 className="section">You</h2>
+          <Leave familyId={familyId} name={family?.name ?? "this family"} />
         </>
       )}
     </main>

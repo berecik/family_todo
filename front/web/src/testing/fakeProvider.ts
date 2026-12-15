@@ -4,6 +4,7 @@ import type {
   DataProvider,
   Family,
   FamilyPeople,
+  InvitationOffer,
   InvitationState,
   Joined,
   ProviderError,
@@ -57,6 +58,8 @@ const none: SignInConfig = {
   facebook_configured: false,
   facebook_app_id: undefined,
   test_client_id: undefined,
+  // the stand-in is a development service, as the demo: its users log in with a password
+  password_login: true,
   any_configured: false,
   not_configured: ["Google", "Apple", "Facebook"],
 };
@@ -149,30 +152,40 @@ export class FakeProvider implements DataProvider {
     });
   }
 
-  /** The session of a login or sign-in: the link that waited is accepted with it. */
+  /** The session of a login or sign-in: the link that waited is looked at, never accepted. */
   private session(): Session {
     this.token = TOKEN;
-    const link = this.pendingLink;
-    this.pendingLink = null;
-    let joined: Joined | undefined;
+    let offer: InvitationOffer | undefined;
     let invitation_error: string | undefined;
-    if (link !== null) {
+    if (this.pendingLink !== null) {
       try {
-        joined = this.accept(link);
+        offer = this.preview(this.pendingLink);
       } catch (error) {
+        this.pendingLink = null;
         invitation_error = (error as ProviderError).message;
       }
     }
-    return { token: TOKEN, expires: "2027-01-14T10:00:00+00:00", user, joined, invitation_error };
+    return { token: TOKEN, expires: "2027-01-14T10:00:00+00:00", user, offer, invitation_error };
+  }
+
+  private refusal(): ProviderError {
+    return failure("Refused", "this invitation link cannot be used: it was used already, was withdrawn, or has expired");
+  }
+
+  /** What the good link offers. */
+  offer: InvitationOffer = {
+    family_name: "Smiths",
+    invited_by: "Anna",
+    question: "Join the family Smiths? Anna invited you.",
+  };
+
+  private preview(link: string): InvitationOffer {
+    if (link !== LINK || this.linkUsed) throw this.refusal();
+    return this.offer;
   }
 
   private accept(link: string): Joined {
-    if (link !== LINK || this.linkUsed) {
-      throw failure(
-        "Refused",
-        "this invitation link cannot be used: it was used already, was withdrawn, or has expired",
-      );
-    }
+    if (link !== LINK || this.linkUsed) throw this.refusal();
     this.linkUsed = true;
     this.families_ = [...this.families_, { id: 2n, name: "Smiths" }];
     return {
@@ -203,13 +216,42 @@ export class FakeProvider implements DataProvider {
     });
   }
 
-  openInvitation(token: string): Promise<Joined | undefined> {
+  openInvitation(token: string): Promise<InvitationOffer | undefined> {
     return this.answer("openInvitation", false, () => {
-      if (!this.token) {
-        this.pendingLink = token;
-        return undefined;
+      this.pendingLink = token;
+      if (!this.token) return undefined;
+      try {
+        return this.preview(token);
+      } catch (error) {
+        this.pendingLink = null;
+        throw error;
       }
-      return this.accept(token);
+    });
+  }
+
+  acceptInvitation(): Promise<Joined> {
+    return this.answer("acceptInvitation", true, () => {
+      const link = this.pendingLink;
+      this.pendingLink = null;
+      if (link === null) throw failure("Refused", "No invitation is waiting.");
+      return this.accept(link);
+    });
+  }
+
+  declineInvitation(): void {
+    this.calls.push("declineInvitation");
+    this.pendingLink = null;
+  }
+
+  /** Set to make leaving refused, as the service refuses a family's last organiser. */
+  lastOrganiser = false;
+
+  leaveFamily(family_id: bigint): Promise<void> {
+    return this.answer(`leaveFamily ${family_id}`, true, () => {
+      if (this.lastOrganiser) {
+        throw failure("Refused", "you are the last organiser of this family and cannot leave it: invite another parent first");
+      }
+      this.families_ = this.families_.filter((f) => f.id !== family_id);
     });
   }
 

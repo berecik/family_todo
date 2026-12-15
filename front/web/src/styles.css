@@ -461,3 +461,14 @@ input:not([type="checkbox"]):focus-visible {
   border: 1px solid var(--line);
   border-radius: 10px;
 }
+
+.offer__question {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.offer__answers {
+  display: flex;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}

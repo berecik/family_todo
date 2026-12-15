@@ -41,6 +41,31 @@ describe("the sign-in screen", () => {
     expect(document.querySelectorAll("script[src]")).toHaveLength(0);
   });
 
+  it("shows no password form where the service keeps password login to staff", async () => {
+    const provider = new FakeProvider();
+    provider.config = { ...configured("google"), password_login: false };
+    start(provider, fakeSdks().sdks);
+    expect(await screen.findByRole("button", { name: "Continue with Google" })).toBeInTheDocument();
+    expect(screen.queryByLabelText("Username")).not.toBeInTheDocument();
+    expect(screen.queryByText("Sign in with a password")).not.toBeInTheDocument();
+    document.body.innerHTML = "";
+
+    // nothing at all configured: said, and still no form
+    const none = new FakeProvider();
+    none.config = { ...configured(), password_login: false };
+    start(none, fakeSdks().sdks);
+    expect(await screen.findByText("No way to sign in is configured on this server yet.")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Username")).not.toBeInTheDocument();
+  });
+
+  it("shows no password form when the service cannot be asked", async () => {
+    const provider = new FakeProvider();
+    provider.failNext = { kind: "Unavailable", message: "x", retry_after_secs: undefined, detail: "x" };
+    start(provider, fakeSdks().sdks);
+    expect(await screen.findByText(/Can't reach the server/)).toBeInTheDocument();
+    expect(screen.queryByLabelText("Username")).not.toBeInTheDocument();
+  });
+
   it("shows a button per configured provider and names the others", async () => {
     const provider = new FakeProvider();
     provider.config = configured("google", "facebook");
