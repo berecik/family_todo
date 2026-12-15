@@ -1,7 +1,7 @@
 //! `POST /auth/login` and `POST /auth/logout`.
 
 use std::fmt;
-use std::time::Instant;
+use tokio::time::Instant;
 
 use axum::Json;
 use axum::extract::State;
@@ -46,25 +46,30 @@ pub async fn login(
     ApiJson(request): ApiJson<LoginRequest>,
 ) -> Result<impl IntoResponse, ApiError> {
     let now = Instant::now();
-    if let Err(wait) = state.limiter.check(&request.username, addr, now) {
-        tracing::warn!(client = ?addr, "login attempts limited");
-        return Err(ApiError::RateLimited {
-            retry_after_secs: limiter::retry_after_secs(wait),
-        });
-    }
-    let LoginRequest { username, password } = request;
-    let user = match auth::authenticate(&state, &username, password).await {
-        Ok(user) => {
-            state.limiter.succeeded(&username, addr);
-            user
-        }
-        Err(error) => {
-            if matches!(error, ApiError::InvalidCredentials) {
-                state.limiter.failed(&username, addr, now);
-            }
-            return Err(error);
+    // Reserve before verifying: parallel attempts cannot all pass the check before one counts.
+    let reservation = match state.limiter.reserve(&request.username, addr, now) {
+        Ok(reservation) => reservation,
+        Err(wait) => {
+            tracing::warn!(client = ?addr, "login attempts limited");
+            return Err(ApiError::RateLimited {
+                retry_after_secs: limiter::retry_after_secs(wait),
+            });
         }
     };
+    // Account-wide slow-down, the same for a right and a wrong password.
+    let delay = state.limiter.delay(&request.username, now);
+    let LoginRequest { username, password } = request;
+    let outcome = auth::authenticate(&state, &username, password).await;
+    match &outcome {
+        Ok(_) => state.limiter.succeeded(reservation),
+        Err(ApiError::InvalidCredentials) => state.limiter.failed(reservation, now),
+        Err(_) => state.limiter.release(reservation),
+    }
+    if !delay.is_zero() {
+        tracing::info!(delay_ms = delay.as_millis() as u64, "login slowed down");
+        tokio::time::sleep(delay).await;
+    }
+    let user = outcome?;
     let (token, expires) = auth::issue_token(&state, &user).await?;
     Ok((
         [(header::CACHE_CONTROL, "no-store")],

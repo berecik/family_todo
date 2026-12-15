@@ -13,12 +13,21 @@ pub const DEFAULT_BIND: &str = "127.0.0.1:8088";
 pub const DEFAULT_TOKEN_TTL_DAYS: i64 = 30;
 const MAX_TOKEN_TTL_DAYS: i64 = 365;
 
-/// Failed logins allowed in one window: for one user name from one client address, for one
-/// address whatever the names, and for all requests whose address is unknown together.
+// The login limiter (`auth/limiter.rs`), all in one place. In one window:
+/// failed logins for one user name from one client address (an IPv6 address counts as its /64);
 pub const LOGIN_FAILURES_PER_PAIR: u32 = 10;
+/// failed logins from one client address, whatever the names;
 pub const LOGIN_FAILURES_PER_ADDRESS: u32 = 30;
+/// failed logins of all requests whose client address is unknown, together;
 pub const LOGIN_FAILURES_UNKNOWN_ADDRESS: u32 = 30;
+/// failed logins for one user name from anywhere after which every login for it is slowed down
+/// (never refused): by `LOGIN_SLOWDOWN_STEP` per failure over it, at most `LOGIN_SLOWDOWN_MAX`.
+pub const LOGIN_SLOWDOWN_AFTER: u32 = 20;
+pub const LOGIN_SLOWDOWN_STEP: Duration = Duration::from_millis(250);
+pub const LOGIN_SLOWDOWN_MAX: Duration = Duration::from_secs(5);
 pub const LOGIN_WINDOW: Duration = Duration::from_secs(5 * 60);
+/// At most this many keys in each of the limiter's maps.
+pub const LOGIN_LIMITER_MAX_KEYS: usize = 10_000;
 
 #[derive(Clone)]
 pub struct Config {
@@ -42,6 +51,10 @@ pub struct RateLimit {
     pub per_address: u32,
     pub unknown_address: u32,
     pub window: Duration,
+    pub account_threshold: u32,
+    pub account_step: Duration,
+    pub account_max_delay: Duration,
+    pub max_keys: usize,
 }
 
 impl Default for RateLimit {
@@ -51,6 +64,10 @@ impl Default for RateLimit {
             per_address: LOGIN_FAILURES_PER_ADDRESS,
             unknown_address: LOGIN_FAILURES_UNKNOWN_ADDRESS,
             window: LOGIN_WINDOW,
+            account_threshold: LOGIN_SLOWDOWN_AFTER,
+            account_step: LOGIN_SLOWDOWN_STEP,
+            account_max_delay: LOGIN_SLOWDOWN_MAX,
+            max_keys: LOGIN_LIMITER_MAX_KEYS,
         }
     }
 }
@@ -171,15 +188,9 @@ mod tests {
         assert_eq!(c.bind.to_string(), DEFAULT_BIND);
         assert_eq!(c.token_ttl, chrono::TimeDelta::days(30));
         assert!(c.allowed_origins.is_empty());
-        assert_eq!(
-            c.login_limit,
-            RateLimit {
-                per_pair: 10,
-                per_address: 30,
-                unknown_address: 30,
-                window: Duration::from_secs(300)
-            }
-        );
+        assert_eq!(c.login_limit, RateLimit::default());
+        assert_eq!(c.login_limit.per_pair, 10);
+        assert_eq!(c.login_limit.window, Duration::from_secs(300));
         assert!(c.trusted_proxy_header.is_none());
     }
 

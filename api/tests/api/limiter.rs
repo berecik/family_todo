@@ -175,3 +175,101 @@ async fn without_a_client_address_one_global_bucket_counts() {
         StatusCode::OK
     );
 }
+
+/// Parallel attempts reserve their slot before the password is verified: far more requests than
+/// the limit, at once, and at most the limit reach the PBKDF2 verification.
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
+async fn parallel_attempts_cannot_overrun_the_limit() {
+    let app = TestApp::start().await;
+    let mut tasks = tokio::task::JoinSet::new();
+    for _ in 0..50 {
+        let router = app.router();
+        tasks.spawn(async move {
+            let mut request = Request::builder()
+                .method(Method::POST)
+                .uri("/auth/login")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({"username": "anna", "password": "wrong"}).to_string(),
+                ))
+                .unwrap();
+            request
+                .extensions_mut()
+                .insert(axum::extract::ConnectInfo(addr(1)));
+            tower::ServiceExt::oneshot(router, request)
+                .await
+                .unwrap()
+                .status()
+        });
+    }
+    let statuses = tasks.join_all().await;
+    let refused = statuses
+        .iter()
+        .filter(|s| **s == StatusCode::UNAUTHORIZED)
+        .count();
+    let limited = statuses
+        .iter()
+        .filter(|s| **s == StatusCode::TOO_MANY_REQUESTS)
+        .count();
+    assert_eq!(
+        (refused, limited),
+        (
+            LOGIN_FAILURES_PER_PAIR as usize,
+            50 - LOGIN_FAILURES_PER_PAIR as usize
+        )
+    );
+    let verified = app
+        .state
+        .counters
+        .attempts
+        .load(std::sync::atomic::Ordering::Relaxed);
+    assert_eq!(verified, u64::from(LOGIN_FAILURES_PER_PAIR));
+}
+
+/// Failures for one name from many addresses never block it, but slow every login for it down,
+/// a right password included.
+#[tokio::test]
+async fn failures_from_everywhere_slow_the_account_down_without_locking_it() {
+    let app = TestApp::start_with(RateLimit {
+        account_threshold: 2,
+        account_step: Duration::from_millis(300),
+        account_max_delay: Duration::from_millis(600),
+        ..RateLimit::default()
+    })
+    .await;
+    let password = app.world.passwords["anna"].clone();
+    for i in 0..5 {
+        assert_eq!(
+            login_from(&app, addr(100 + i), "anna", "wrong")
+                .await
+                .status,
+            StatusCode::UNAUTHORIZED
+        );
+    }
+    // 5 failures, 3 over the threshold: 900 ms, capped at 600 ms; right or wrong alike
+    let started = std::time::Instant::now();
+    assert_eq!(
+        login_from(&app, addr(150), "anna", &password).await.status,
+        StatusCode::OK
+    );
+    assert!(
+        started.elapsed() >= Duration::from_millis(600),
+        "{:?}",
+        started.elapsed()
+    );
+    let started = std::time::Instant::now();
+    assert_eq!(
+        login_from(&app, addr(151), "anna", "wrong").await.status,
+        StatusCode::UNAUTHORIZED
+    );
+    assert!(started.elapsed() >= Duration::from_millis(600));
+    // another user is not slowed down by it
+    let started = std::time::Instant::now();
+    assert_eq!(
+        login_from(&app, addr(152), "ben", &app.world.passwords["ben"])
+            .await
+            .status,
+        StatusCode::OK
+    );
+    assert!(started.elapsed() < Duration::from_millis(600));
+}

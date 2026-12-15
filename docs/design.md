@@ -73,9 +73,11 @@ The shared models derive from the bridge's `SharedModel` once that exists (bridg
 - A hash upgrade by Django (more iterations after a Django upgrade, rewritten when the user
   logs in through Django) changes the stored value too and so invalidates the tokens; this
   costs one fresh login.
-- Failed logins are limited per client address and per pair of user name and address, never per
-  user name alone (which would let anyone lock a user out); a success clears the pair; requests
-  without a known address share one bucket. A small in-memory limiter in the first version, not
+- Failed logins are limited per client address (an IPv6 address by its /64) and per pair of user
+  name and address, never per user name alone (which would let anyone lock a user out); a
+  success clears the pair; requests without a known address share one bucket. Failures for one
+  name from anywhere only slow its logins down (capped), never refuse them. An attempt reserves
+  its slot before the password is verified. A small in-memory limiter in the first version, not
   enough for several service instances nor against guessing spread over many addresses. Behind a
   proxy the client address comes from a configured header only (`TRUSTED_PROXY_HEADER`).
 - Passwords, tokens, their hashes and fingerprints are never logged.

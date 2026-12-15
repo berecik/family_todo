@@ -442,6 +442,11 @@ impl TestApp {
         r.body["token"].as_str().unwrap().to_owned()
     }
 
+    /// The router, for requests sent from tasks of their own.
+    pub fn router(&self) -> Router {
+        self.router.clone()
+    }
+
     pub fn store(&self) -> &django_orm_bridge::SeaOrmStore {
         &self.state.store
     }

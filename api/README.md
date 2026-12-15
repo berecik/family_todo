@@ -83,17 +83,24 @@ From the environment; **nothing reads a `.env` file** (see [../.env.example](../
 
 ## The login limiter
 
-Failed logins are counted in memory, per client address (30 in 5 minutes) and per pair of user
-name and client address (10 in 5 minutes; a successful login clears the pair). Then the answer is
-429 with `Retry-After`. Never per user name alone: wrong passwords sent from one place cannot lock
-a user out everywhere. Requests whose address is unknown share one bucket (30 in 5 minutes). The
-numbers are constants in `src/config.rs`.
+In memory, three mechanisms (constants in `src/config.rs`; a window is 5 minutes):
+
+| Key | Limit | Then |
+| --- | --- | --- |
+| client address (IPv6: its /64) | 30 failed logins | 429 with `Retry-After` |
+| user name + client address | 10 failed logins; a success clears it | 429 with `Retry-After` |
+| user name, from anywhere | over 20 failed logins | every login for the name, right or wrong, answers 250 ms later per failure over 20, at most 5 s; never refused; a success does not clear it |
+
+Never a hard limit per user name alone: wrong passwords sent from anywhere cannot lock a user out.
+An attempt reserves its slot before the password is verified, so parallel requests cannot pass
+the check together. Requests whose address is unknown share one bucket (30). Each map keeps at
+most 10 000 keys (expired first, then the oldest go), so the limiter cannot be made to eat memory.
 
 What it does not cover:
 
-- it lives in one process: several instances of the service each count on their own;
-- guessing spread over many addresses (a botnet) is not stopped by it: only by strong passwords,
-  and by limits in front of the service;
+- several instances of the service each count on their own (a shared store would be needed);
+- a large distributed attack (many addresses, many names) is only slowed down per name: strong
+  passwords and limits in front of the service are what stop it;
 - behind a reverse proxy every client has the proxy's address, so one client can exhaust the
   address bucket for all. Set `TRUSTED_PROXY_HEADER` to the header the proxy writes (the last
   entry of a list is taken) and make sure the proxy overwrites it. It is off by default:
