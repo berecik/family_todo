@@ -152,6 +152,20 @@ async fn an_organiser_invites_and_the_email_with_the_link_is_queued_with_it() {
         )
         .await;
     assert_eq!(list.body[0]["accepted_by"]["username"], "dora");
+    assert_eq!(
+        list.body[0]["accepted_by_id"],
+        json!(app.world.user("dora"))
+    );
+    // /me says who may invite, so no front repeats the rule
+    let organiser = |me: &Value| me["families"][0]["organiser"].clone();
+    assert_eq!(
+        organiser(&app.call(Method::GET, "/me", Some(&anna), None).await.body),
+        true
+    );
+    assert_eq!(
+        organiser(&app.call(Method::GET, "/me", Some(&dora), None).await.body),
+        false
+    );
     assert_eq!(list.body[0]["is_open"], false);
     assert!(!has_key(&list.body, "token_hash") && !has_key(&list.body, "password"));
 }

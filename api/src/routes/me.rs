@@ -26,6 +26,9 @@ pub struct FamilyOut {
     #[serde(flatten)]
     pub family: family::Model,
     pub role: String,
+    /// Whether the user is an organiser of this family: may invite (`policy::ORGANISER_ROLE`).
+    /// Said here, so no front repeats the rule.
+    pub organiser: bool,
     pub members: Vec<MemberOut>,
 }
 
@@ -78,6 +81,7 @@ pub async fn me(State(state): State<AppState>, auth: AuthUser) -> Result<Json<Me
             members.sort_by(|a, b| a.user.username.cmp(&b.user.username));
             FamilyOut {
                 family,
+                organiser: role == crate::policy::ORGANISER_ROLE,
                 role,
                 members,
             }

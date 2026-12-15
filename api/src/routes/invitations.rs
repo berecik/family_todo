@@ -49,7 +49,8 @@ pub struct NewInvitation {
     pub role: Option<String>,
 }
 
-/// An invitation as an organiser sees it. Never the token nor its hash.
+/// An invitation as an organiser sees it: every field of the model but the token's hash (so
+/// the fronts' store reads it as a row), with who joined and `is_open`. Never the token.
 #[derive(Serialize)]
 pub struct InvitationOut {
     pub id: i64,
@@ -61,7 +62,8 @@ pub struct InvitationOut {
     pub created: DateTime,
     #[serde(with = "django_orm_bridge::serde_datetime")]
     pub expires: DateTime,
-    /// Who joined with it.
+    pub accepted_by_id: Option<i32>,
+    /// Who joined with it (the user of `accepted_by_id`, as the API shows a user).
     pub accepted_by: Option<UserOut>,
     #[serde(with = "django_orm_bridge::serde_datetime::option")]
     pub accepted_at: Option<DateTime>,
@@ -81,6 +83,7 @@ fn out(row: invitation::Model, accepted_by: Option<UserOut>, now: DateTime) -> I
         invited_by_id: row.invited_by_id,
         created: row.created,
         expires: row.expires,
+        accepted_by_id: row.accepted_by_id,
         accepted_by,
         accepted_at: row.accepted_at,
         revoked_at: row.revoked_at,

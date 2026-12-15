@@ -206,7 +206,7 @@ async fn me_shows_the_user_and_their_families_without_secrets() {
         json!({
             "user": {"id": ben_id, "username": "ben", "first_name": "BEN", "last_name": ""},
             "families": [{
-                "id": smiths, "name": "Smiths", "role": "child",
+                "id": smiths, "name": "Smiths", "role": "child", "organiser": false,
                 "members": [
                     {"id": anna, "username": "anna", "first_name": "ANNA", "last_name": "", "role": "parent"},
                     {"id": ben_id, "username": "ben", "first_name": "BEN", "last_name": "", "role": "child"},
