@@ -1,11 +1,13 @@
-from django.contrib import admin, messages
+from django.contrib import admin
 from django.contrib.auth import get_user_model
 from django.contrib.auth.admin import UserAdmin
 from django.db.models import QuerySet
 from django.http import HttpRequest
+from django.template.response import TemplateResponse
 from django.utils import timezone
 
 from accounts import outbox
+from accounts.models import OutgoingEmail
 from todos.models import TodoList
 
 from .models import Family, Invitation, Membership
@@ -76,18 +78,32 @@ class InvitationAdmin(admin.ModelAdmin):
         obj.pk, obj._state.adding = invitation.pk, False
         outbox.queue_invitation(invitation, token)
         try:
-            link = outbox.invitation_link(token)
+            request._invitation_link = outbox.invitation_link(token)
         except outbox.NotConfigured as error:
-            self.message_user(request, f"The mail waits in the outbox: {error}", messages.WARNING)
-            return
-        self.message_user(
-            request,
-            f"The link, shown only now: {link} . Its mail to {invitation.email} is in the outbox "
-            "(manage.py send_outbox sends it).",
-            messages.WARNING,
-        )
+            request._invitation_link = None
+            request._invitation_problem = str(error)
+
+    def response_add(self, request: HttpRequest, obj: Invitation, post_url_continue=None):
+        """The link, once, on the page that answers the form: not in a message (Django keeps
+        those in a cookie until the next page) and not after a redirect. The page is not stored."""
+        context = {
+            **self.admin_site.each_context(request),
+            "title": "Invitation created",
+            "opts": self.opts,
+            "invitation": obj,
+            "link": getattr(request, "_invitation_link", None),
+            "problem": getattr(request, "_invitation_problem", ""),
+        }
+        response = TemplateResponse(request, "admin/families/invitation/created.html", context)
+        response["Cache-Control"] = "no-store"
+        response["Referrer-Policy"] = "no-referrer"
+        return response
 
     @admin.action(description="Revoke selected invitations", permissions=["delete"])
     def revoke(self, request: HttpRequest, queryset: QuerySet[Invitation]) -> None:
-        count = queryset.filter(accepted_at__isnull=True, revoked_at__isnull=True).update(revoked_at=timezone.now())
+        pending = queryset.filter(accepted_at__isnull=True, revoked_at__isnull=True)
+        ids = list(pending.values_list("pk", flat=True))
+        count = Invitation.objects.filter(pk__in=ids).update(revoked_at=timezone.now())
+        # the unsent mail of a revoked invitation forgets the link's token at once
+        OutgoingEmail.objects.filter(invitation_id__in=ids).exclude(token="").update(token="", last_error="not open")
         self.message_user(request, f"Revoked {count} invitation(s).")

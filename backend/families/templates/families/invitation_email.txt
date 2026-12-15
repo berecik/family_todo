@@ -1,15 +1,17 @@
-{% autoescape off %}{{ inviter }} invites you to the family "{{ family }}" on Family Todo
+{% autoescape off %}Invitation to the family "{{ family }}" on Family Todo
 Hello,
 
-{{ inviter }} invites you to join the family "{{ family }}"
+{{ inviter }} invited you to join the family
+"{{ family }}"
 on Family Todo, where a family shares its todo lists.
 
-Open this link and sign in with Google, Apple or Facebook:
+Open this link and sign in with Google, Apple or Facebook. You are
+asked whether you want to join before anything happens:
 
 {{ link }}
 
 The link works once, until {{ expires|date:"j F Y, H:i" }} UTC.
-Whoever opens it first joins the family, so do not pass it on.
+Whoever opens it first can join the family, so do not pass it on.
 
 If you did not expect this invitation, ignore this email:
 nothing happens without the link.

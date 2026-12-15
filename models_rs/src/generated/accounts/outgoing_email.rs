@@ -21,6 +21,8 @@ pub struct Model {
     #[serde(with = "django_orm_bridge::serde_datetime::option")]
     pub sent_at: Option<django_orm_bridge::types::DateTime>,
     pub attempts: i16,
+    #[serde(with = "django_orm_bridge::serde_datetime::option")]
+    pub retry_at: Option<django_orm_bridge::types::DateTime>,
     pub last_error: String,
 }
 
@@ -35,6 +37,7 @@ impl std::fmt::Debug for Model {
             .field("created", &self.created)
             .field("sent_at", &self.sent_at)
             .field("attempts", &self.attempts)
+            .field("retry_at", &self.retry_at)
             .field("last_error", &self.last_error)
             .finish()
     }
@@ -52,6 +55,7 @@ pub trait OutgoingEmailLike {
     fn created(&self) -> django_orm_bridge::types::DateTime;
     fn sent_at(&self) -> Option<django_orm_bridge::types::DateTime>;
     fn attempts(&self) -> i16;
+    fn retry_at(&self) -> Option<django_orm_bridge::types::DateTime>;
     fn last_error(&self) -> &str;
 
     /// The families.Invitation of `invitation`, from the store (Django's `self.invitation`).
@@ -99,6 +103,10 @@ impl OutgoingEmailLike for Model {
 
     fn attempts(&self) -> i16 {
         self.attempts
+    }
+
+    fn retry_at(&self) -> Option<django_orm_bridge::types::DateTime> {
+        self.retry_at
     }
 
     fn last_error(&self) -> &str {
@@ -164,6 +172,12 @@ impl django_orm_bridge::BridgeModel for Model {
             false,
         ),
         django_orm_bridge::FieldMeta::new(
+            "retry_at",
+            "retry_at",
+            django_orm_bridge::FieldKind::DateTime,
+            true,
+        ),
+        django_orm_bridge::FieldMeta::new(
             "last_error",
             "last_error",
             django_orm_bridge::FieldKind::Text,
@@ -205,6 +219,7 @@ pub mod fields {
     pub const CREATED: Field<Model, django_orm_bridge::types::DateTime> = Field::new("created");
     pub const SENT_AT: Field<Model, Option<django_orm_bridge::types::DateTime>> = Field::new("sent_at");
     pub const ATTEMPTS: Field<Model, i16> = Field::new("attempts");
+    pub const RETRY_AT: Field<Model, Option<django_orm_bridge::types::DateTime>> = Field::new("retry_at");
     pub const LAST_ERROR: Field<Model, String> = Field::new("last_error");
     pub const INVITATION: Rel<Model, crate::generated::families::invitation::Model> = Rel::new("invitation");
 }
@@ -253,6 +268,8 @@ pub struct New {
     pub sent_at: Option<django_orm_bridge::types::DateTime>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub attempts: Option<i16>,
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "django_orm_bridge::serde_datetime::option")]
+    pub retry_at: Option<django_orm_bridge::types::DateTime>,
     pub last_error: String,
 }
 
@@ -277,6 +294,8 @@ pub struct Changes {
     pub sent_at: Option<Option<django_orm_bridge::types::DateTime>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub attempts: Option<i16>,
+    #[serde(default, skip_serializing_if = "Option::is_none", serialize_with = "changes_serde::retry_at_ser", deserialize_with = "changes_serde::retry_at_de")]
+    pub retry_at: Option<Option<django_orm_bridge::types::DateTime>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_error: Option<String>,
 }
@@ -292,6 +311,7 @@ impl std::fmt::Debug for New {
             .field("created", &self.created)
             .field("sent_at", &self.sent_at)
             .field("attempts", &self.attempts)
+            .field("retry_at", &self.retry_at)
             .field("last_error", &self.last_error)
             .finish()
     }
@@ -307,6 +327,7 @@ impl std::fmt::Debug for Changes {
             .field("created", &self.created)
             .field("sent_at", &self.sent_at)
             .field("attempts", &self.attempts)
+            .field("retry_at", &self.retry_at)
             .field("last_error", &self.last_error)
             .finish()
     }
@@ -333,6 +354,17 @@ mod changes_serde {
     }
 
     pub fn sent_at_de<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Option<django_orm_bridge::types::DateTime>>, D::Error> {
+        django_orm_bridge::serde_datetime::option::deserialize(d).map(Some)
+    }
+
+    pub fn retry_at_ser<S: serde::Serializer>(value: &Option<Option<django_orm_bridge::types::DateTime>>, s: S) -> Result<S::Ok, S::Error> {
+        match value {
+            Some(inner) => django_orm_bridge::serde_datetime::option::serialize(inner, s),
+            None => s.serialize_none(),
+        }
+    }
+
+    pub fn retry_at_de<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Option<django_orm_bridge::types::DateTime>>, D::Error> {
         django_orm_bridge::serde_datetime::option::deserialize(d).map(Some)
     }
 }
@@ -467,6 +499,7 @@ impl django_orm_bridge::SeaOrmModel for Model {
             created: new.created.map_or(sea_orm::ActiveValue::NotSet, sea_orm::ActiveValue::Set),
             sent_at: new.sent_at.map_or(sea_orm::ActiveValue::NotSet, |v| sea_orm::ActiveValue::Set(Some(v))),
             attempts: new.attempts.map_or(sea_orm::ActiveValue::NotSet, sea_orm::ActiveValue::Set),
+            retry_at: new.retry_at.map_or(sea_orm::ActiveValue::NotSet, |v| sea_orm::ActiveValue::Set(Some(v))),
             last_error: sea_orm::ActiveValue::Set(new.last_error),
         }
     }
@@ -481,6 +514,7 @@ impl django_orm_bridge::SeaOrmModel for Model {
             created: changes.created.map_or(sea_orm::ActiveValue::NotSet, sea_orm::ActiveValue::Set),
             sent_at: changes.sent_at.map_or(sea_orm::ActiveValue::NotSet, sea_orm::ActiveValue::Set),
             attempts: changes.attempts.map_or(sea_orm::ActiveValue::NotSet, sea_orm::ActiveValue::Set),
+            retry_at: changes.retry_at.map_or(sea_orm::ActiveValue::NotSet, sea_orm::ActiveValue::Set),
             last_error: changes.last_error.map_or(sea_orm::ActiveValue::NotSet, sea_orm::ActiveValue::Set),
         }
     }

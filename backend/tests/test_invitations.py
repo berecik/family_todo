@@ -112,9 +112,12 @@ def test_admin_creates_an_invitation_shows_the_link_once_and_queues_the_email(st
     response = staff_client.post(
         reverse("admin:families_invitation_add"),
         {"family": family.pk, "email": "carla@example.org", "role": "child"},
-        follow=True,
     )
-    assert response.status_code == 200
+    # the link is on the page that answers the form, once: not in a redirect, not in a message
+    # (Django keeps messages in a cookie), and the page is not to be stored
+    assert response.status_code == 200 and "no-store" in response["Cache-Control"]
+    assert not list(response.wsgi_request._messages)
+    assert "messages" not in response.cookies and "messages" not in staff_client.cookies
     invitation = Invitation.objects.get()
     assert invitation.invited_by.username == "root"
     text = response.content.decode()
@@ -151,3 +154,15 @@ def test_admin_revokes(staff_client, issued, family, user, other_user):
     accepted.refresh_from_db()
     assert invitation.revoked_at is not None and not invitation.is_open(timezone.now())
     assert accepted.revoked_at is None  # what was used is history, not revoked
+
+
+def test_admin_revoke_forgets_the_token_of_the_unsent_mail(staff_client, issued):
+    from accounts import outbox
+
+    invitation, token = issued
+    row = outbox.queue_invitation(invitation, token)
+    staff_client.post(
+        reverse("admin:families_invitation_changelist"), {"action": "revoke", "_selected_action": [invitation.pk]}
+    )
+    row.refresh_from_db()
+    assert row.token == ""

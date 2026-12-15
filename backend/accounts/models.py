@@ -54,7 +54,9 @@ class OutgoingEmail(SharedModel):
     text is written once, in Django, and a mail is queued exactly when its invitation exists.
 
     `token` is the link's token in clear, which the mail needs: it is here only until the mail
-    is sent (or given up on), then emptied. It is a secret field: never in JSON nor Debug.
+    is sent or given up on, or its invitation is accepted, revoked or expired, then emptied
+    (`accounts.outbox`). It is a secret field: never in JSON nor Debug, on no admin page. Rows
+    are deleted after `outbox.KEEP_DAYS` days.
     """
 
     class Kind(models.TextChoices):
@@ -69,6 +71,8 @@ class OutgoingEmail(SharedModel):
     created = models.DateTimeField(auto_now_add=True, db_default=Now())
     sent_at = models.DateTimeField(null=True, blank=True)
     attempts = models.PositiveSmallIntegerField(default=0, db_default=0)
+    # After a failed send: not tried again before this (the wait grows with every failure).
+    retry_at = models.DateTimeField(null=True, blank=True)
     last_error = models.CharField(max_length=100, blank=True, db_default="")
 
     ORM_BRIDGE_SECRET_FIELDS = ["token"]

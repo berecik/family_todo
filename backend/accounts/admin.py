@@ -37,9 +37,9 @@ class AuthTokenAdmin(admin.ModelAdmin):
 class OutgoingEmailAdmin(admin.ModelAdmin):
     """The outbox, to look at: what waits, what was sent, what failed. Never the token."""
 
-    fields = ("kind", "to", "invitation", "created", "sent_at", "attempts", "last_error")
+    fields = ("kind", "to", "invitation", "created", "sent_at", "attempts", "retry_at", "last_error")
     readonly_fields = fields
-    list_display = ("to", "kind", "created", "sent_at", "attempts", "last_error")
+    list_display = ("to", "kind", "created", "sent_at", "attempts", "retry_at", "last_error")
     list_filter = ("kind", "sent_at")
 
     def has_add_permission(self, request: HttpRequest) -> bool:

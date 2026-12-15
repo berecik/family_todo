@@ -325,6 +325,24 @@
         {
           "auto_now": false,
           "auto_now_add": false,
+          "class": "django.db.models.DateTimeField",
+          "column": "retry_at",
+          "db_type": "timestamp with time zone",
+          "default": {
+            "kind": "none"
+          },
+          "max_length": null,
+          "name": "retry_at",
+          "null": true,
+          "pk": false,
+          "sample": null,
+          "secret": false,
+          "target_class": null,
+          "unique": false
+        },
+        {
+          "auto_now": false,
+          "auto_now_add": false,
           "class": "django.db.models.CharField",
           "column": "last_error",
           "db_type": "varchar(100)",
@@ -1600,12 +1618,13 @@
     }
   ],
   "schema": {
-    "hash": "cace10e0c362bc4e124f70d4762f1397faad100d4c84bc6d0a37e7f6fd52b6d6",
+    "hash": "b20215153393a79b84aebef5dbdd6ec9a2af9b7ee9db8e7bdb338ec0dfd29322",
     "migrations": {
       "accounts": [
         "0001_initial",
         "0002_token_fingerprint_and_db_defaults",
-        "0003_outgoing_email"
+        "0003_outgoing_email",
+        "0004_outbox_retry_at"
       ],
       "auth": [
         "0001_initial",

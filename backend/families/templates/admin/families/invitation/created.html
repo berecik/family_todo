@@ -1,0 +1,14 @@
+{% extends "admin/base_site.html" %}
+{% load admin_urls %}
+{% block content %}
+<p>The invitation of <strong>{{ invitation.email }}</strong> to <strong>{{ invitation.family }}</strong> was created,
+and its email is in the outbox (<code>manage.py send_outbox</code> sends it).</p>
+{% if link %}
+<p>Its link, <strong>shown only now</strong> (the database keeps its hash, not the link):</p>
+<p><code>{{ link }}</code></p>
+<p>Whoever opens it first can join the family: pass it on only to the person invited.</p>
+{% else %}
+<p class="errornote">{{ problem }}</p>
+{% endif %}
+<p><a href="{% url opts|admin_urlname:'changelist' %}">Back to the invitations</a></p>
+{% endblock %}

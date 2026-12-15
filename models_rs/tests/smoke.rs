@@ -126,7 +126,8 @@ async fn every_model_inserts_reads_updates_and_deletes() -> Result<(), Box<dyn s
         token: Set(Some("5".to_string())),
         sent_at: Set(Some(django_orm_bridge::types::DateTime::parse_from_rfc3339("2000-01-08T00:00:00+00:00").unwrap())),
         attempts: Set(8),
-        last_error: Set("9".to_string()),
+        retry_at: Set(Some(django_orm_bridge::types::DateTime::parse_from_rfc3339("2000-01-10T00:00:00+00:00").unwrap())),
+        last_error: Set("a".to_string()),
         ..Default::default()
     };
     let accounts_outgoing_email = accounts_outgoing_email_values.clone().insert(&db).await?;
@@ -137,6 +138,7 @@ async fn every_model_inserts_reads_updates_and_deletes() -> Result<(), Box<dyn s
     assert_eq!(&found.token, accounts_outgoing_email_values.token.as_ref(), "accounts.OutgoingEmail.token");
     assert_eq!(&found.sent_at, accounts_outgoing_email_values.sent_at.as_ref(), "accounts.OutgoingEmail.sent_at");
     assert_eq!(&found.attempts, accounts_outgoing_email_values.attempts.as_ref(), "accounts.OutgoingEmail.attempts");
+    assert_eq!(&found.retry_at, accounts_outgoing_email_values.retry_at.as_ref(), "accounts.OutgoingEmail.retry_at");
     assert_eq!(&found.last_error, accounts_outgoing_email_values.last_error.as_ref(), "accounts.OutgoingEmail.last_error");
     let mut changed: models::accounts::outgoing_email::ActiveModel = found.into();
     changed.kind = Set("3".to_string());
