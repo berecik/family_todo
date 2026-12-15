@@ -240,11 +240,19 @@ front_mobile:
   image: ghcr.io/cirruslabs/flutter:3.50.1
   variables:
     PUB_CACHE: $CI_PROJECT_DIR/.cache/pub
+    # the cache is written by the default branch only; other pipelines read it
+    CACHE_POLICY: pull
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      variables:
+        CACHE_POLICY: pull-push
+    - when: on_success
   cache:
     key:
       files: [front/mobile/pubspec.lock]
       prefix: front-mobile
     paths: [.cache/pub]
+    policy: $CACHE_POLICY
   script:
     - cd front/mobile
     - flutter pub get --enforce-lockfile
