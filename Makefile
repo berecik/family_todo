@@ -3,7 +3,9 @@
 # tests need no environment.
 BACKEND = cd backend && DEBUG=$${DEBUG:-1} uv run
 
-.PHONY: up down migrate test test-backend test-api clean-test-dbs run-backend run-api admin seed purge-tokens bridge bridge-check
+.PHONY: up down migrate test test-backend test-api clean-test-dbs run-backend run-api admin seed purge-tokens bridge bridge-check \
+	front-wasm front-web front-web-build front-mobile front-mobile-bindings front-test front-provider-targets \
+	front-test-stack front-e2e front-mobile-e2e
 
 up:
 	docker compose up -d --wait db
@@ -63,3 +65,60 @@ bridge: migrate
 bridge-check: migrate
 	$(BRIDGE) export --output ../contract/models.json --check
 	$(BRIDGE) generate --target rust --out ../models_rs --check
+
+# --- The front layer (front/): one Rust provider, the React app (WebAssembly), the Flutter app.
+# Needs Node, wasm-pack, Flutter and flutter_rust_bridge_codegen 2.11.1 (README, "The front layer").
+WEB = cd front/web &&
+MOBILE = cd front/mobile &&
+# Runs a command against a throw-away stack of its own: a database on the server of `make up`,
+# migrated and seeded by Django, and the Rust service on it (front/scripts/with-stack.sh).
+STACK = front/scripts/with-stack.sh
+
+# The provider as WebAssembly, with its TypeScript types, into front/web/src/wasm/.
+front-wasm:
+	$(WEB) npm install && npm run wasm
+
+# The web app on http://127.0.0.1:5173, on the service of `make run-api` (API_TARGET for another).
+front-web: front-wasm
+	$(WEB) npm run dev
+
+front-web-build: front-wasm
+	$(WEB) npm run build
+
+# The Flutter app on a simulator or a device (DEVICE=<id of `flutter devices`>), on the service
+# of `make run-api` (API_URL=https://... for another).
+front-mobile:
+	$(MOBILE) flutter run $(if $(DEVICE),-d $(DEVICE)) $(if $(API_URL),--dart-define=API_URL=$(API_URL))
+
+# The Dart bindings and front/provider/src/frb_generated.rs, after the provider's API changed.
+front-mobile-bindings:
+	$(MOBILE) flutter_rust_bridge_codegen generate
+
+# Every test that needs no service: the provider (also linted for wasm32), the web app's types
+# and unit tests, the Flutter app's analysis and widget tests.
+front-test:
+	cd front/provider && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
+	cd front/provider && cargo clippy --target wasm32-unknown-unknown -- -D warnings
+	$(MAKE) front-wasm
+	$(WEB) npm run typecheck && npm test
+	$(MOBILE) flutter pub get && flutter analyze && flutter test
+
+# The provider checked for the host, wasm32, iOS and Android (what is not installed is named).
+front-provider-targets:
+	front/scripts/check-targets.sh
+
+# Against the real stack (needs `make up`): the provider with its real transport, then the web
+# app in a headless Chromium (`npm run e2e:install` in front/web once).
+front-test-stack:
+	$(STACK) sh -c 'cd front/provider && cargo test --test stack -- --include-ignored'
+	$(MAKE) front-e2e
+
+front-e2e: front-web-build
+	$(STACK) sh -c 'cd front/web && npm run e2e'
+
+# The Flutter app with the real provider on a simulator or an emulator, against the real stack:
+# make front-mobile-e2e DEVICE=<id of `flutter devices`>. An Android emulator reaches its host
+# at 10.0.2.2: add HOST=10.0.2.2.
+front-mobile-e2e:
+	@test -n "$(DEVICE)" || { echo "usage: make front-mobile-e2e DEVICE=<id of flutter devices>"; exit 2; }
+	$(STACK) front/scripts/mobile-e2e.sh $(DEVICE) $(or $(HOST),127.0.0.1)
