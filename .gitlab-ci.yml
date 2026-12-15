@@ -230,7 +230,8 @@ front_web_e2e:
     - npm run wasm
     # the browser runs a TEST build (dist-test: it has the stack's test identity provider)
     - ../scripts/with-stack.sh sh -c 'VITE_TEST_IDP_URL=$TEST_IDP_URL npm run build:test && npm run e2e'
-    - (cd ../../backend && uv run python -m unittest ../front/scripts/test_link_files.py)
+    # from the repository root: unittest takes a path below the working directory only
+    - (cd ../.. && uv run --project backend python -m unittest front/scripts/test_link_files.py)
   artifacts:
     when: on_failure
     paths: [front/web/test-results]
