@@ -1,0 +1,29 @@
+name: family_todo
+description: "Family Todo: the Flutter app, on the Rust provider (front/provider) through flutter_rust_bridge."
+publish_to: 'none'
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: ^1.1.0
+  # the same version as the codegen that wrote lib/src/rust/ and the Rust crate's dependency
+  flutter_rust_bridge: 2.11.1
+  # builds front/provider for the device (cargokit); named as the crate, because the bindings
+  # look for the library under the crate's name
+  family_todo_front:
+    path: rust_builder
+  # the session's token: the Keychain on iOS, encrypted preferences on Android
+  flutter_secure_storage: ^11.2.0
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  integration_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true

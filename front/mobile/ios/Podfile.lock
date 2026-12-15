@@ -1,0 +1,22 @@
+PODS:
+  - family_todo_front (0.0.1):
+    - Flutter
+  - Flutter (1.0.0)
+
+DEPENDENCIES:
+  - family_todo_front (from `.symlinks/plugins/family_todo_front/ios`)
+  - Flutter (from `Flutter`)
+
+EXTERNAL SOURCES:
+  family_todo_front:
+    :path: ".symlinks/plugins/family_todo_front/ios"
+  Flutter:
+    :path: Flutter
+
+SPEC CHECKSUMS:
+  family_todo_front: 5619f898c9676ecc121adab109ba5d9ce96f9f86
+  Flutter: 71a624a5bc0c04062bf19101d501e466baf2fb47
+
+PODFILE CHECKSUM: 3ba3a73b1b12adcf321a227a745625fe0888cc82
+
+COCOAPODS: 1.17.0
