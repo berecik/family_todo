@@ -3,7 +3,7 @@
 # tests need no environment.
 BACKEND = cd backend && DEBUG=$${DEBUG:-1} uv run
 
-.PHONY: up down migrate test-backend run-backend admin seed bridge bridge-check
+.PHONY: up down migrate test test-backend test-api run-backend run-api admin seed bridge bridge-check
 
 up:
 	docker compose up -d --wait db
@@ -15,8 +15,18 @@ down:
 migrate:
 	$(BACKEND) python manage.py migrate
 
+test: test-backend test-api
+
 test-backend:
 	cd backend && uv run pytest -q -W error
+
+# Needs `make up`: every test copies a database Django migrated (the template is made once).
+test-api:
+	cd api && cargo test
+
+# The Rust service on http://127.0.0.1:8088 (BIND), on the database Django migrated.
+run-api:
+	cd api && cargo run
 
 run-backend:
 	$(BACKEND) python manage.py runserver
