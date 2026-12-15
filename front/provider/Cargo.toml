@@ -1,0 +1,41 @@
+[package]
+name = "family_todo_front"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.94"
+publish = false
+description = "Family Todo: the one data provider of the fronts (React through WebAssembly, Flutter through flutter_rust_bridge), on the models generated from the Django models"
+license = "MIT"
+
+# lib: tests and other Rust; cdylib: WebAssembly and Android; staticlib: iOS.
+[lib]
+crate-type = ["lib", "cdylib", "staticlib"]
+
+[dependencies]
+# The data: the crate generated from the Django models, plain (no SeaORM), and its stores.
+family-todo-models = { path = "../../models_rs" }
+django_orm_bridge = "0.4"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+
+# The web face: wasm-bindgen exports the provider, tsify writes the TypeScript types of what it
+# returns, the browser's fetch carries the requests.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "0.2.130"
+wasm-bindgen-futures = "0.4.80"
+tsify = { version = "0.5.8", default-features = false, features = ["js"] }
+serde-wasm-bindgen = "0.6.5"
+reqwest = { version = "0.12", default-features = false }
+
+# The Flutter face: flutter_rust_bridge (the version of the codegen that wrote
+# src/frb_generated.rs and front/mobile/lib/src/rust/), requests on its Tokio runtime.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+flutter_rust_bridge = "=2.11.1"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+
+[dev-dependencies]
+tokio = { version = "1.54.2", features = ["macros", "rt-multi-thread"] }
+
+[lints.rust]
+# flutter_rust_bridge's generated code asks for this cfg.
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(frb_expand)'] }

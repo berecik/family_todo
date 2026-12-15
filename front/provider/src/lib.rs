@@ -1,0 +1,28 @@
+//! Family Todo's front data provider: ONE crate for both fronts.
+//!
+//! ```text
+//! React (front/web)      wasm-bindgen + tsify   \
+//!                                                 >  provider::Provider  ->  app  ->  generated models (models_rs)
+//! Flutter (front/mobile) flutter_rust_bridge    /                             |
+//!                                                                           Store  <-  source (temporary: the HTTP API)
+//! ```
+//!
+//! - [`app`]: what the app does with the data, once, against the generated models and a store.
+//! - [`views`]: the plain structs that cross to the fronts (a row and its members' values).
+//! - [`session`]: login and logout.
+//! - [`error`]: the one error the fronts see.
+//! - [`source`]: **temporary until django_orm_bridge 0.5**: the store over the service's first API.
+//! - [`provider`]: the type the fronts hold.
+
+pub mod app;
+pub mod error;
+pub mod http;
+pub mod provider;
+pub mod session;
+pub mod source;
+pub mod views;
+
+#[cfg(test)]
+mod provider_tests;
+#[cfg(test)]
+mod testing;
