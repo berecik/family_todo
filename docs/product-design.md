@@ -12,7 +12,9 @@ selected for an item. Authorisation works fully with Google, Apple and Facebook,
 
 1. **The organiser** creates a family (signing in with Google, Apple or Facebook) and types the email
    addresses of the people to invite.
-2. **The invited person** gets an email with a link. The link opens the app (mobile: the installed app,
+2. **The invited person** gets an email with a link. The email carries no text chosen by a user
+   (neither the family's nor the inviter's name): who invites and into which family is shown in the
+   app after signing in, with Accept and Decline. A member can leave a family again. The link opens the app (mobile: the installed app,
    otherwise the web app). They sign in with Google, Apple or Facebook and are a member of that family.
    No password is ever created or typed.
 3. **Any member** adds an item to a list ("milk") and may attach shop types to it ("supermarket",
