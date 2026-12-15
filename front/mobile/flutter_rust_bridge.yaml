@@ -1,0 +1,6 @@
+# The Dart bindings of the provider (front/provider), written by
+# `flutter_rust_bridge_codegen generate` (`make front-mobile-bindings`) into lib/src/rust/ and
+# into front/provider/src/frb_generated.rs. Never edit either by hand.
+rust_root: ../provider/
+rust_input: crate::provider
+dart_output: lib/src/rust

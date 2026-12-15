@@ -1,0 +1,6 @@
+node_modules/
+dist/
+# built by `npm run wasm` (wasm-pack) from front/provider: the module and its TypeScript types
+src/wasm/
+test-results/
+playwright-report/

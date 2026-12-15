@@ -44,3 +44,15 @@ Instructions for coding agents working in this repository.
   (`COMMENT ON DATABASE`); keep it that way. Never `make destroy-database-of-every-checkout` or
   `docker compose down -v` without the user's word: the container is shared by every checkout.
 - Read `docs/design.md` before changing behaviour.
+- **The fronts write nothing about the data twice** (`front/`): what the app does with the data is
+  written once in `front/provider/src/app.rs`, against the generated models and a `Store`; the web
+  and mobile apps call the provider through their one layer (`front/web/src/hooks.tsx`,
+  `front/mobile/lib/state.dart`) and never declare a model, compute a decorated member's value, or
+  make a request. Their types are generated (`front/web/src/wasm/`, `front/mobile/lib/src/rust/`,
+  `front/provider/src/frb_generated.rs`): never edit them; after changing the provider's API run
+  `make front-mobile-bindings`. A field added to a model shown by the fronts is added to its view in
+  `front/provider/src/views.rs` (a test fails until it is).
+- **A session's answers stay in that session** (`front/provider/src/source.rs`): anything that
+  awaits the service works on the `Held` it took at its start and checks `still()` after every
+  await, so nothing of one user reaches the next one's store. Keep that rule in whatever replaces
+  the file.

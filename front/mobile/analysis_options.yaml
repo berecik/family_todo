@@ -1,0 +1,9 @@
+include: package:flutter_lints/flutter.yaml
+
+analyzer:
+  exclude:
+    - build/**
+    - android/**
+    - ios/**
+    # the vendored build plugin (cargokit) is a package of its own, with its own dependencies
+    - rust_builder/**

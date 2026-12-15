@@ -217,6 +217,26 @@ async fn me_shows_the_user_and_their_families_without_secrets() {
 }
 
 #[tokio::test]
+async fn me_lists_families_in_djangos_order() {
+    let app = TestApp::start().await;
+    // made after the Smiths, so the keys do not give the order: Family.Meta.ordering does
+    app.django(json!([
+        {"op": "family", "name": "Zebras", "members": [["ben", "parent"]]},
+        {"op": "family", "name": "Alphas", "members": [["ben", "child"]]},
+    ]))
+    .await;
+    let ben = app.token("ben").await;
+    let r = app.call(Method::GET, "/me", Some(&ben), None).await;
+    let names: Vec<&str> = r.body["families"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["Alphas", "Smiths", "Zebras"]);
+}
+
+#[tokio::test]
 async fn lists_of_a_family() {
     let app = TestApp::start().await;
     let anna = app.token("anna").await;

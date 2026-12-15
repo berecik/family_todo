@@ -8,6 +8,8 @@ class Family(SharedModel):
 
     class Meta:
         verbose_name_plural = "families"
+        # The order every layer shows families in: the Rust models carry it as their default.
+        ordering = ["name", "id"]
 
     def __str__(self) -> str:
         return self.name
