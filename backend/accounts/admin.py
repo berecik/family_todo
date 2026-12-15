@@ -1,0 +1,28 @@
+from django.contrib import admin
+from django.db.models import QuerySet
+from django.http import HttpRequest
+
+from .models import AuthToken
+
+
+@admin.register(AuthToken)
+class AuthTokenAdmin(admin.ModelAdmin):
+    """Tokens are written by the Rust service; here they can only be inspected and revoked."""
+
+    fields = ("user", "created", "expires", "last_used")
+    readonly_fields = fields
+    list_display = ("user", "created", "expires", "last_used")
+    list_filter = ("expires",)
+    search_fields = ("user__username",)
+    actions = ["revoke"]
+
+    def has_add_permission(self, request: HttpRequest) -> bool:
+        return False
+
+    def has_change_permission(self, request: HttpRequest, obj: AuthToken | None = None) -> bool:
+        return False
+
+    @admin.action(description="Revoke selected tokens")
+    def revoke(self, request: HttpRequest, queryset: QuerySet[AuthToken]) -> None:
+        count, _ = queryset.delete()
+        self.message_user(request, f"Revoked {count} token(s).")
