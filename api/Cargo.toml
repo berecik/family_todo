@@ -1,0 +1,49 @@
+[package]
+name = "family-todo-api"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.94"
+publish = false
+description = "Family Todo: the Rust service that authenticates against Django's password hashes and serves the todo API"
+license = "MIT"
+
+[dependencies]
+# The web layer.
+axum = { version = "0.8.9", features = ["macros"] }
+tokio = { version = "1.54.2", features = ["macros", "rt-multi-thread", "signal"] }
+tower-http = { version = "0.7.1", features = ["cors", "trace"] }
+tracing = "0.1.45"
+tracing-subscriber = { version = "0.3.24", features = ["env-filter"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+chrono = "0.4.46"
+thiserror = "2.0.21"
+
+# The data: the crate generated from the Django models, as SeaORM entities, on SeaOrmStore.
+family-todo-models = { path = "../models_rs", features = ["seaorm"] }
+django_orm_bridge = { version = "0.3", features = ["seaorm"] }
+sea-orm = { version = "1.1.20", default-features = false, features = ["sqlx-postgres", "runtime-tokio-rustls"] }
+
+# Passwords (Django's PBKDF2-SHA256) and tokens.
+pbkdf2 = "0.13.0"
+sha2 = "0.11.3"
+base64 = "0.23.1"
+subtle = "2.6.1"
+getrandom = "0.4.4"
+hex = "0.4.3"
+
+[dev-dependencies]
+http-body-util = "0.1.5"
+tokio = { version = "1.54.2", features = ["process", "time"] }
+tower = { version = "0.5.3", features = ["util"] }
+
+# PBKDF2 with Django's 1 500 000 iterations takes seconds without optimisation: build the
+# hashing crates optimised in the dev and test profiles too.
+[profile.dev.package.pbkdf2]
+opt-level = 3
+[profile.dev.package.sha2]
+opt-level = 3
+[profile.dev.package.hmac]
+opt-level = 3
+[profile.dev.package.digest]
+opt-level = 3
