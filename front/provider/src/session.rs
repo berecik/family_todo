@@ -77,10 +77,12 @@ pub async fn login<T: Transport>(
     Ok((text("token")?, text("expires")?))
 }
 
-/// `POST /auth/logout`: the service deletes the token. A token it no longer knows is logged out
+/// `POST /auth/logout` with `token` (named, not the session's: by now the session may be
+/// another): the service deletes the token. A token it no longer knows is logged out
 /// already.
-pub async fn logout<T: Transport>(api: &Api<T>) -> Result<(), ProviderError> {
-    match api.call(Method::Post, "/auth/logout", None).await {
+pub async fn logout<T: Transport>(api: &Api<T>, token: String) -> Result<(), ProviderError> {
+    let told = api.call_as(Some(token), Method::Post, "/auth/logout", None);
+    match told.await {
         Ok(_) => Ok(()),
         Err(failure) if failure.kind == FailureKind::Unauthorized => Ok(()),
         Err(failure) => Err(failed(failure)),

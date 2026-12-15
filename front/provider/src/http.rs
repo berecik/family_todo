@@ -5,6 +5,7 @@
 
 use std::future::Future;
 use std::sync::RwLock;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use django_orm_bridge::{MaybeSend, MaybeSync};
 use serde_json::Value;
@@ -78,6 +79,9 @@ pub struct Api<T> {
     base_url: String,
     transport: T,
     token: RwLock<Option<String>>,
+    /// Counts the sessions: every change of the token starts another. What was asked under one
+    /// generation is not for the next (see `source::AppStore`).
+    generation: AtomicU64,
 }
 
 impl<T: Transport> Api<T> {
@@ -86,29 +90,49 @@ impl<T: Transport> Api<T> {
             base_url: base_url.trim_end_matches('/').to_owned(),
             transport,
             token: RwLock::new(None),
+            generation: AtomicU64::new(0),
         }
     }
 
-    pub fn set_token(&self, token: Option<String>) {
-        *self.token.write().unwrap_or_else(|e| e.into_inner()) = token;
+    /// Changes the token, which starts another session: its generation.
+    pub fn set_token(&self, token: Option<String>) -> u64 {
+        let mut held = self.token.write().unwrap_or_else(|e| e.into_inner());
+        *held = token;
+        self.generation.fetch_add(1, Ordering::SeqCst) + 1
+    }
+
+    pub fn token(&self) -> Option<String> {
+        self.token.read().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     pub fn has_token(&self) -> bool {
-        self.token
-            .read()
-            .unwrap_or_else(|e| e.into_inner())
-            .is_some()
+        self.token().is_some()
     }
 
-    /// Sends the request with the token; the JSON of a 2xx answer (none for 204).
+    /// Which session this is: it changes whenever the token does.
+    pub fn generation(&self) -> u64 {
+        self.generation.load(Ordering::SeqCst)
+    }
+
+    /// Sends the request with the session's token; the JSON of a 2xx answer (none for 204).
     pub async fn call(
         &self,
         method: Method,
         path: &str,
         body: Option<Value>,
     ) -> Result<Option<Value>, Failure> {
-        // cloned out: no lock is held across the await
-        let token = self.token.read().unwrap_or_else(|e| e.into_inner()).clone();
+        self.call_as(self.token(), method, path, body).await
+    }
+
+    /// The same with a token given (to give back one that never became the session's).
+    pub async fn call_as(
+        &self,
+        token: Option<String>,
+        method: Method,
+        path: &str,
+        body: Option<Value>,
+    ) -> Result<Option<Value>, Failure> {
+        // the token is a clone: no lock is held across the await
         let request = Request {
             method,
             url: format!("{}{path}", self.base_url),

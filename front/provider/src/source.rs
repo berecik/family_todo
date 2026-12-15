@@ -13,8 +13,14 @@
 //! answers users as `id` and names only, which is no whole row, so `auth.User` and
 //! `families.Membership` stay unheld and answer `NotCached`); one round trip instead of one per
 //! list on [`AppStore::sync`]; changes made by others without a `sync`.
+//!
+//! **Sessions do not leak into each other.** Every change of the token ([`AppStore::start`])
+//! starts a new generation and empties the memory at once, under one lock. An operation that
+//! awaits the service holds the generation, token and memory it began with (`Held`) and checks
+//! the generation after every await: a `sync`, a write or a re-read that is answered after a
+//! logout, or after another user's login, is dropped. The remote store must keep this rule.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, RwLock};
 
 use django_orm_bridge::{BridgeModel, Deleted, MemoryStore, ModelMeta, Query, Store, StoreError};
@@ -27,9 +33,25 @@ use crate::views::SessionUser;
 pub struct AppStore<T> {
     api: Arc<Api<T>>,
     memory: RwLock<Arc<MemoryStore>>,
-    /// The service answered 401 to a request of the store. `StoreError` has no variant for
-    /// "not authenticated" (a finding for 0.5), so it is kept here for the provider to ask.
-    session_ended: AtomicBool,
+    /// The generation of the session whose token the service refused (401), 0 for none.
+    /// `StoreError` has no variant for "not authenticated" (a finding for 0.5), so it is kept
+    /// here for the provider to ask.
+    refused_generation: AtomicU64,
+}
+
+/// What one operation holds of the session it began in: its generation, its token and its
+/// memory. **Everything that awaits the service works on this, never on the store's current
+/// state**: when the answer comes, the user may have logged out, or another may have logged in.
+/// The operation then finds its generation over ([`AppStore::still`]): it returns no row, and
+/// whatever it wrote went to a memory no session reads any more.
+struct Held {
+    generation: u64,
+    token: Option<String>,
+    memory: Arc<MemoryStore>,
+}
+
+fn session_over() -> StoreError {
+    refused("the session has ended".to_owned())
 }
 
 /// The models whose every reachable row a `sync` loads; the others answer `NotCached`.
@@ -75,6 +97,10 @@ const ROUTES: &[Route] = &[
         list_field: None,
     },
 ];
+
+fn empty() -> MemoryStore {
+    MemoryStore::new(family_todo_models::registry())
+}
 
 fn refused(text: String) -> StoreError {
     StoreError::Refused(text)
@@ -173,33 +199,64 @@ impl<T: Transport> AppStore<T> {
     pub fn new(api: Arc<Api<T>>) -> AppStore<T> {
         AppStore {
             api,
-            memory: RwLock::new(Arc::new(MemoryStore::new(family_todo_models::registry()))),
-            session_ended: AtomicBool::new(false),
+            memory: RwLock::new(Arc::new(empty())),
+            refused_generation: AtomicU64::new(0),
         }
     }
 
-    fn memory(&self) -> Arc<MemoryStore> {
-        self.memory
-            .read()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone()
+    /// The session as it is now, for one operation.
+    fn held(&self) -> Held {
+        // under the memory's lock, which `start` holds while it changes the token: the three
+        // belong to one session
+        let memory = self.memory.read().unwrap_or_else(|e| e.into_inner());
+        Held {
+            generation: self.api.generation(),
+            token: self.api.token(),
+            memory: memory.clone(),
+        }
     }
 
-    fn replace(&self, memory: MemoryStore) {
-        *self.memory.write().unwrap_or_else(|e| e.into_inner()) = Arc::new(memory);
+    /// Whether `held`'s session is still the store's.
+    fn still(&self, held: &Held) -> Result<(), StoreError> {
+        if self.api.generation() == held.generation {
+            Ok(())
+        } else {
+            Err(session_over())
+        }
     }
 
-    /// Forgets every row (at logout).
-    pub fn clear(&self) {
-        self.replace(MemoryStore::new(family_todo_models::registry()));
+    /// Starts another session: the token changes (None: logged out) and every row is forgotten
+    /// at once, together. Its generation.
+    pub fn start(&self, token: Option<String>) -> u64 {
+        let mut memory = self.memory.write().unwrap_or_else(|e| e.into_inner());
+        *memory = Arc::new(empty());
+        self.api.set_token(token)
     }
 
-    /// Whether the service refused the token since this was last asked.
-    pub fn take_session_ended(&self) -> bool {
-        self.session_ended.swap(false, Ordering::Relaxed)
+    /// [`AppStore::start`], if the session is still the one of `generation`; whether it was.
+    pub fn start_if(&self, generation: u64, token: Option<String>) -> Option<u64> {
+        let mut memory = self.memory.write().unwrap_or_else(|e| e.into_inner());
+        if self.api.generation() != generation {
+            return None;
+        }
+        *memory = Arc::new(empty());
+        Some(self.api.set_token(token))
     }
 
-    fn failed(&self, failure: Failure, label: &str) -> StoreError {
+    /// The rows of a model the store holds now.
+    #[cfg(test)]
+    pub(crate) fn held_json(&self, label: &str) -> Vec<Value> {
+        self.held().memory.rows_json(label).unwrap()
+    }
+
+    /// When the service refused the token of the session that is still the store's: ends it
+    /// (no token, no rows) and says so.
+    pub fn end_if_refused(&self) -> bool {
+        let refused = self.refused_generation.load(Ordering::SeqCst);
+        refused != 0 && self.start_if(refused, None).is_some()
+    }
+
+    fn failed(&self, failure: Failure, label: &str, held: &Held) -> StoreError {
         match failure.kind {
             FailureKind::Unreachable | FailureKind::Busy | FailureKind::RateLimited => {
                 StoreError::Unavailable(failure.message)
@@ -209,15 +266,19 @@ impl<T: Transport> AppStore<T> {
             },
             FailureKind::Refused => refused(failure.message),
             FailureKind::Unauthorized | FailureKind::InvalidCredentials => {
-                self.session_ended.store(true, Ordering::Relaxed);
-                refused("the session has ended".to_owned())
+                self.refused_generation
+                    .store(held.generation, Ordering::SeqCst);
+                session_over()
             }
             FailureKind::Unexpected => StoreError::Backend(failure.message),
         }
     }
 
+    /// One request of `held`'s session, with its token. An answer that comes when the session
+    /// is over is dropped, whatever it says (a 401 for the old token is not the new session's).
     async fn call(
         &self,
+        held: &Held,
         method: Method,
         path: &str,
         body: Option<Value>,
@@ -225,28 +286,33 @@ impl<T: Transport> AppStore<T> {
     ) -> Result<Value, StoreError> {
         let answer = self
             .api
-            .call(method, path, body)
-            .await
-            .map_err(|f| self.failed(f, label))?;
-        Ok(answer.unwrap_or(Value::Null))
+            .call_as(held.token.clone(), method, path, body)
+            .await;
+        self.still(held)?;
+        Ok(answer
+            .map_err(|f| self.failed(f, label, held))?
+            .unwrap_or(Value::Null))
     }
 
     /// Reads everything the user may see into a fresh memory and swaps it in: their families,
     /// each family's lists with `open_count`, each list's todos. The user the token belongs to.
     pub async fn sync(&self) -> Result<SessionUser, StoreError> {
-        let fresh = MemoryStore::new(family_todo_models::registry());
-        let me = self.call(Method::Get, "/me", None, "auth.User").await?;
+        let held = self.held();
+        let fresh = empty();
+        let me = self
+            .call(&held, Method::Get, "/me", None, "auth.User")
+            .await?;
         let user: SessionUser = serde_json::from_value(me["user"].clone())
             .map_err(|_| StoreError::Backend("/me: the user does not read".to_owned()))?;
         for family in load(&fresh, "families.Family", &items(&me["families"], "/me")?)? {
             let path = format!("/families/{}/lists", in_path(&family["id"]));
             let lists = self
-                .call(Method::Get, &path, None, "families.Family")
+                .call(&held, Method::Get, &path, None, "families.Family")
                 .await?;
             for list in load(&fresh, "todos.TodoList", &items(&lists, &path)?)? {
                 let path = format!("/lists/{}", in_path(&list["id"]));
                 let detail = self
-                    .call(Method::Get, &path, None, "todos.TodoList")
+                    .call(&held, Method::Get, &path, None, "todos.TodoList")
                     .await?;
                 load(&fresh, "todos.Todo", &items(&detail["todos"], &path)?)?;
             }
@@ -254,32 +320,37 @@ impl<T: Transport> AppStore<T> {
         for label in HELD {
             fresh.mark_complete_label(label)?;
         }
-        self.replace(fresh);
+        // The swap and the check are one step (the lock `start` takes): rows read for a session
+        // that is over are never put in.
+        let mut memory = self.memory.write().unwrap_or_else(|e| e.into_inner());
+        self.still(&held)?;
+        *memory = Arc::new(fresh);
         Ok(user)
     }
 
     /// After a write to a todo: the list again, for the database's `open_count` (never counted
     /// here) and for todos others changed. The write itself is done and answered; when this
     /// read fails the count stays as it was until the next `sync`, rather than failing a write
-    /// that happened.
-    async fn reread_list(&self, list_id: &Value) {
+    /// that happened. It writes into `held`'s memory only: after a logout that is no one's.
+    async fn reread_list(&self, held: &Held, list_id: &Value) {
         let path = format!("/lists/{}", in_path(list_id));
-        let Ok(detail) = self.call(Method::Get, &path, None, "todos.TodoList").await else {
+        let read = self.call(held, Method::Get, &path, None, "todos.TodoList");
+        let Ok(detail) = read.await else {
             return;
         };
-        let memory = self.memory();
+        let memory = &held.memory;
         let Ok(answered) = items(&detail["todos"], &path) else {
             return;
         };
-        if load(&memory, "todos.TodoList", std::slice::from_ref(&detail)).is_err() {
+        if load(memory, "todos.TodoList", std::slice::from_ref(&detail)).is_err() {
             return;
         }
-        let Ok(todos) = load(&memory, "todos.Todo", &answered) else {
+        let Ok(todos) = load(memory, "todos.Todo", &answered) else {
             return;
         };
         // todos of the list that the service no longer has
-        let held = memory.rows_json("todos.Todo").unwrap_or_default();
-        for gone in held
+        let rows = memory.rows_json("todos.Todo").unwrap_or_default();
+        for gone in rows
             .iter()
             .filter(|t| &t["list_id"] == list_id && !todos.iter().any(|a| a["id"] == t["id"]))
         {
@@ -292,17 +363,18 @@ impl<T: Transport> AppStore<T> {
     }
 }
 
+/// The reads are answered from the memory of the session they began in.
 impl<T: Transport> Store for AppStore<T> {
     async fn get<M: BridgeModel>(&self, pk: M::Pk) -> Result<Option<M>, StoreError> {
-        self.memory().get::<M>(pk).await
+        self.held().memory.get::<M>(pk).await
     }
 
     async fn list<M: BridgeModel>(&self, query: Query<M>) -> Result<Vec<M>, StoreError> {
-        self.memory().list(query).await
+        self.held().memory.list(query).await
     }
 
     async fn count<M: BridgeModel>(&self, query: Query<M>) -> Result<u64, StoreError> {
-        self.memory().count(query).await
+        self.held().memory.count(query).await
     }
 
     async fn expression_values<M: BridgeModel>(
@@ -310,11 +382,12 @@ impl<T: Transport> Store for AppStore<T> {
         name: &str,
         pks: Vec<M::Pk>,
     ) -> Result<Vec<(M::Pk, Value)>, StoreError> {
-        self.memory().expression_values::<M>(name, pks).await
+        self.held().memory.expression_values::<M>(name, pks).await
     }
 
     /// `objects.create`: the service applies Django's defaults and answers the row.
     async fn insert<M: BridgeModel>(&self, new: M::New) -> Result<M, StoreError> {
+        let held = self.held();
         let route = route::<M>()?;
         let (parent, before, after, taken) = route.create.ok_or_else(|| {
             refused(format!(
@@ -330,19 +403,16 @@ impl<T: Transport> Store for AppStore<T> {
         };
         let parent = given.remove(parent).unwrap_or(Value::Null);
         let path = format!("{before}{}{after}", in_path(&parent));
+        let body = Some(body(M::LABEL, given, taken)?);
         let answered = self
-            .call(
-                Method::Post,
-                &path,
-                Some(body(M::LABEL, given, taken)?),
-                M::LABEL,
-            )
+            .call(&held, Method::Post, &path, body, M::LABEL)
             .await?;
-        let mut rows = load(&self.memory(), M::LABEL, &[answered])?;
+        let mut rows = load(&held.memory, M::LABEL, &[answered])?;
         let row = rows.pop().unwrap_or(Value::Null);
         if let Some(field) = route.list_field {
-            self.reread_list(&row[field]).await;
+            self.reread_list(&held, &row[field]).await;
         }
+        self.still(&held)?;
         read(row)
     }
 
@@ -352,6 +422,7 @@ impl<T: Transport> Store for AppStore<T> {
         pk: M::Pk,
         changes: M::Changes,
     ) -> Result<M, StoreError> {
+        let held = self.held();
         let route = route::<M>()?;
         let (before, taken) = route.update.ok_or_else(|| {
             refused(format!(
@@ -365,7 +436,7 @@ impl<T: Transport> Store for AppStore<T> {
                 M::LABEL
             )));
         };
-        let memory = self.memory();
+        let memory = &held.memory;
         if given.is_empty() {
             // no changes: nothing written
             return memory
@@ -376,15 +447,8 @@ impl<T: Transport> Store for AppStore<T> {
                 });
         }
         let path = format!("{before}{}", in_path(&json(&pk, M::LABEL)?));
-        let answered = match self
-            .call(
-                Method::Patch,
-                &path,
-                Some(body(M::LABEL, given, taken)?),
-                M::LABEL,
-            )
-            .await
-        {
+        let body = Some(body(M::LABEL, given, taken)?);
+        let answered = match self.call(&held, Method::Patch, &path, body, M::LABEL).await {
             Ok(answered) => answered,
             Err(gone @ StoreError::DoesNotExist { .. }) => {
                 // deleted elsewhere: the memory no longer shows it either
@@ -393,16 +457,18 @@ impl<T: Transport> Store for AppStore<T> {
             }
             Err(other) => return Err(other),
         };
-        let mut rows = load(&memory, M::LABEL, &[answered])?;
+        let mut rows = load(memory, M::LABEL, &[answered])?;
         let row = rows.pop().unwrap_or(Value::Null);
         if let Some(field) = route.list_field {
-            self.reread_list(&row[field]).await;
+            self.reread_list(&held, &row[field]).await;
         }
+        self.still(&held)?;
         read(row)
     }
 
     /// `delete()`: the service deletes as Django does; the memory follows with the same rules.
     async fn delete<M: BridgeModel>(&self, pk: M::Pk) -> Result<Deleted, StoreError> {
+        let held = self.held();
         let route = route::<M>()?;
         let before = route.delete.ok_or_else(|| {
             refused(format!(
@@ -410,21 +476,25 @@ impl<T: Transport> Store for AppStore<T> {
                 M::LABEL
             ))
         })?;
-        let memory = self.memory();
-        let held = match memory.get::<M>(pk.clone()).await? {
+        let memory = &held.memory;
+        let row = match memory.get::<M>(pk.clone()).await? {
             Some(row) => json(&row, M::LABEL)?,
             None => Value::Null,
         };
         let path = format!("{before}{}", in_path(&json(&pk, M::LABEL)?));
-        match self.call(Method::Delete, &path, None, M::LABEL).await {
+        match self
+            .call(&held, Method::Delete, &path, None, M::LABEL)
+            .await
+        {
             // gone already (deleted elsewhere): nothing was deleted, as the contract says
             Ok(_) | Err(StoreError::DoesNotExist { .. }) => {}
             Err(other) => return Err(other),
         }
         let deleted = memory.delete::<M>(pk).await?;
-        if let Some(field) = route.list_field.filter(|_| !held.is_null()) {
-            self.reread_list(&held[field]).await;
+        if let Some(field) = route.list_field.filter(|_| !row.is_null()) {
+            self.reread_list(&held, &row[field]).await;
         }
+        self.still(&held)?;
         Ok(deleted)
     }
 

@@ -128,22 +128,23 @@ impl<T: Transport> Inner<T> {
         }
     }
 
+    /// Ends the session here: no token, no rows, at once.
     fn forget(&self) {
-        self.api.set_token(None);
-        self.store.clear();
+        self.store.start(None);
     }
 
-    /// A store's error as the fronts see it; when the service refused the token, the session is
-    /// over here too.
+    /// A store's error as the fronts see it; when the service refused the session's token, the
+    /// session is over here too.
     fn failed(&self, error: StoreError) -> ProviderError {
-        if self.store.take_session_ended() {
-            self.forget();
+        if self.store.end_if_refused() {
             return ProviderError::new(ErrorKind::Unauthorized, error.to_string());
         }
         error.into()
     }
 
-    /// Runs one of the app's functions for a logged-in user.
+    /// Runs one of the app's functions for a logged-in user. What it answers belongs to the
+    /// session it began in: when that session is over by the end (a logout, another login),
+    /// nothing of it is returned.
     pub async fn data<V>(
         &self,
         work: impl Future<Output = Result<V, StoreError>>,
@@ -151,32 +152,46 @@ impl<T: Transport> Inner<T> {
         if !self.api.has_token() {
             return Err(ProviderError::new(ErrorKind::Unauthorized, "not logged in"));
         }
-        work.await.map_err(|e| self.failed(e))
+        let generation = self.api.generation();
+        let done = work.await;
+        if self.api.generation() != generation {
+            return Err(ProviderError::new(
+                ErrorKind::Unauthorized,
+                "the session ended while the service answered",
+            ));
+        }
+        done.map_err(|e| self.failed(e))
     }
 
     pub async fn login(&self, username: &str, password: &str) -> Result<Session, ProviderError> {
-        self.forget();
+        let asked = self.store.start(None);
         let (token, expires) = session::login(&self.api, username, password).await?;
-        self.api.set_token(Some(token.clone()));
-        match self.store.sync().await {
+        // The host gets this token only with a session of its own. When another session began
+        // while the service answered (a second login), or reading the data fails, it is given
+        // back rather than left valid.
+        let Some(generation) = self.store.start_if(asked, Some(token.clone())) else {
+            let _ = session::logout(&self.api, token).await;
+            return Err(ProviderError::new(
+                ErrorKind::Unauthorized,
+                "another session began during the login",
+            ));
+        };
+        match self.data(self.store.sync()).await {
             Ok(user) => Ok(Session {
                 token,
                 expires,
                 user,
             }),
             Err(error) => {
-                // The host never gets this token: give it back rather than leave it valid.
-                let _ = session::logout(&self.api).await;
-                let error = self.failed(error);
-                self.forget();
+                let _ = session::logout(&self.api, token).await;
+                self.store.start_if(generation, None);
                 Err(error)
             }
         }
     }
 
     pub async fn resume(&self, token: String) -> Result<SessionUser, ProviderError> {
-        self.forget();
-        self.api.set_token(Some(token));
+        self.store.start(Some(token));
         self.refresh().await
     }
 
@@ -184,13 +199,13 @@ impl<T: Transport> Inner<T> {
         self.data(self.store.sync()).await
     }
 
+    /// Forgets the session at once, then tells the service.
     pub async fn logout(&self) -> Result<(), ProviderError> {
-        let told = if self.api.has_token() {
-            session::logout(&self.api).await
-        } else {
-            Ok(())
-        };
+        let token = self.api.token();
         self.forget();
-        told
+        match token {
+            Some(token) => session::logout(&self.api, token).await,
+            None => Ok(()),
+        }
     }
 }

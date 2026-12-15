@@ -318,3 +318,149 @@ async fn the_services_store_refuses_what_the_service_has_no_endpoint_for() {
     assert_eq!(same, row);
     assert!(service.requests().is_empty());
 }
+
+// A request of one session that is answered after that session ended (a logout, or another
+// user's login) must leave nothing in the store, return no row and not touch the new session.
+
+/// The titles of every list and todo the store holds, and its families' names.
+fn held(provider: &Inner<FakeService>) -> Vec<String> {
+    let mut found = Vec::new();
+    for (label, key) in [
+        ("families.Family", "name"),
+        ("todos.TodoList", "title"),
+        ("todos.Todo", "title"),
+    ] {
+        found.extend(
+            provider
+                .store
+                .held_json(label)
+                .iter()
+                .map(|row| row[key].as_str().unwrap().to_owned()),
+        );
+    }
+    found.sort();
+    found
+}
+
+const OTHERS: [&str; 3] = ["Other family", "Secret plans", "Surprise party"];
+
+#[tokio::test]
+async fn a_sync_answered_after_logout_puts_nothing_in_the_store() {
+    let (provider, service) = logged_in().await;
+    let hold = service.hold("GET /lists/11", false);
+    let (synced, ()) = tokio::join!(provider.refresh(), async {
+        hold.arrived.notified().await;
+        provider.logout().await.unwrap();
+        // logout clears the store at once, not when the sync ends
+        assert!(held(&provider).is_empty());
+        hold.release.notify_one();
+    });
+    assert_eq!(synced.unwrap_err().kind, ErrorKind::Unauthorized);
+    assert!(held(&provider).is_empty(), "{:?}", held(&provider));
+}
+
+#[tokio::test]
+async fn a_sync_of_the_previous_user_answered_after_the_next_login_is_dropped() {
+    let (provider, service) = logged_in().await;
+    let hold = service.hold("GET /lists/11", false);
+    let (synced, ()) = tokio::join!(provider.refresh(), async {
+        hold.arrived.notified().await;
+        provider.login("other_mom", PASSWORD).await.unwrap();
+        hold.release.notify_one();
+    });
+    // no row and no user of the first session comes back
+    assert_eq!(synced.unwrap_err().kind, ErrorKind::Unauthorized);
+    assert_eq!(held(&provider), OTHERS);
+    // and the new session goes on
+    let families = provider.data(app::families(&provider.store)).await.unwrap();
+    assert_eq!(families[0].name, "Other family");
+}
+
+#[tokio::test]
+async fn a_write_answered_after_the_next_login_returns_nothing_and_stores_nothing() {
+    // the answer to the write itself is late
+    let (provider, service) = logged_in().await;
+    let hold = service.hold("POST /lists/10/todos", false);
+    let (made, ()) = tokio::join!(
+        provider.data(app::add_todo(&provider.store, 10, "Eggs")),
+        async {
+            hold.arrived.notified().await;
+            provider.login("other_mom", PASSWORD).await.unwrap();
+            hold.release.notify_one();
+        }
+    );
+    assert_eq!(made.unwrap_err().kind, ErrorKind::Unauthorized);
+    assert_eq!(held(&provider), OTHERS);
+
+    // the re-read after the write is late
+    let (provider, service) = logged_in().await;
+    let hold = service.hold("GET /lists/10", false);
+    let (done, ()) = tokio::join!(
+        provider.data(app::set_todo_done(&provider.store, 20, true)),
+        async {
+            hold.arrived.notified().await;
+            provider.login("other_mom", PASSWORD).await.unwrap();
+            hold.release.notify_one();
+        }
+    );
+    assert_eq!(done.unwrap_err().kind, ErrorKind::Unauthorized);
+    assert_eq!(held(&provider), OTHERS);
+
+    // a delete, whose memory follows only after the answer
+    let (provider, service) = logged_in().await;
+    let hold = service.hold("DELETE /todos/20", false);
+    let (deleted, ()) = tokio::join!(
+        provider.data(app::delete_todo(&provider.store, 20)),
+        async {
+            hold.arrived.notified().await;
+            provider.login("other_mom", PASSWORD).await.unwrap();
+            hold.release.notify_one();
+        }
+    );
+    assert_eq!(deleted.unwrap_err().kind, ErrorKind::Unauthorized);
+    assert_eq!(held(&provider), OTHERS);
+}
+
+#[tokio::test]
+async fn a_refusal_of_the_previous_sessions_token_does_not_end_the_next_session() {
+    let (provider, service) = logged_in().await;
+    // the service reads its tokens only when it answers: by then token-1 is deleted
+    let hold = service.hold("GET /lists/11", true);
+    let (synced, ()) = tokio::join!(provider.refresh(), async {
+        hold.arrived.notified().await;
+        provider.logout().await.unwrap();
+        provider.login("other_mom", PASSWORD).await.unwrap();
+        hold.release.notify_one();
+    });
+    assert_eq!(synced.unwrap_err().kind, ErrorKind::Unauthorized);
+    // the 401 was the old session's: the new one still reads and writes
+    assert_eq!(held(&provider), OTHERS);
+    provider
+        .data(app::add_todo(&provider.store, 30, "Balloons"))
+        .await
+        .unwrap();
+    provider.refresh().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_login_answered_after_another_login_does_not_take_the_session_over() {
+    let (provider, service) = provider();
+    let hold = service.hold("POST /auth/login", false);
+    let (first, ()) = tokio::join!(provider.login("demo_mom", PASSWORD), async {
+        hold.arrived.notified().await;
+        provider.login("other_mom", PASSWORD).await.unwrap();
+        hold.release.notify_one();
+    });
+    assert_eq!(first.unwrap_err().kind, ErrorKind::Unauthorized);
+    assert_eq!(held(&provider), OTHERS);
+    let families = provider.data(app::families(&provider.store)).await.unwrap();
+    assert_eq!(families[0].name, "Other family");
+    // the token the late login was given is given back, not left valid
+    let left: Vec<i64> = service
+        .state()
+        .tokens
+        .iter()
+        .map(|(_, user)| *user)
+        .collect();
+    assert_eq!(left, [2]);
+}

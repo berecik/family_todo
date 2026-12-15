@@ -5,6 +5,7 @@
 use std::sync::{Arc, Mutex};
 
 use serde_json::{Value, json};
+use tokio::sync::Notify;
 
 use crate::http::{Method, Request, Response, Transport, Unreachable};
 
@@ -15,12 +16,31 @@ pub struct State {
     pub offline: bool,
     /// Every request, as `"GET /me"`.
     pub requests: Vec<String>,
-    pub tokens: Vec<String>,
+    /// The tokens given out, each with its user's id.
+    pub tokens: Vec<(String, i64)>,
+    hold: Option<Hold>,
     pub lists: Vec<Value>,
     pub todos: Vec<Value>,
     issued: u32,
     next_id: i64,
 }
+
+/// One request the service is slow to answer: see [`FakeService::hold`].
+#[derive(Clone)]
+pub struct Hold {
+    request: String,
+    late: bool,
+    /// Notified when the request has arrived.
+    pub arrived: Arc<Notify>,
+    /// Notify it to let the answer go.
+    pub release: Arc<Notify>,
+}
+
+/// `(user id, username, family id, family name)`: two users who share nothing.
+const USERS: &[(i64, &str, i64, &str)] = &[
+    (1, "demo_mom", 1, "Demo family"),
+    (2, "other_mom", 2, "Other family"),
+];
 
 #[derive(Clone, Default)]
 pub struct FakeService(pub Arc<Mutex<State>>);
@@ -59,9 +79,13 @@ impl FakeService {
         {
             let mut state = service.0.lock().unwrap();
             state.next_id = 100;
-            for (id, title) in [(10, "Groceries"), (11, "Chores")] {
+            for (id, family_id, title) in [
+                (10, 1, "Groceries"),
+                (11, 1, "Chores"),
+                (30, 2, "Secret plans"),
+            ] {
                 state.lists.push(json!({
-                    "id": id, "family_id": 1, "title": title, "created_by_id": 1, "created": stamp(0),
+                    "id": id, "family_id": family_id, "title": title, "created_by_id": 1, "created": stamp(0),
                 }));
             }
             for (id, list_id, title, done) in [
@@ -70,6 +94,7 @@ impl FakeService {
                 (22, 10, "Apples", false),
                 (23, 11, "Take out the trash", false),
                 (24, 11, "Tidy the living room", true),
+                (40, 30, "Surprise party", false),
             ] {
                 state.todos.push(json!({
                     "id": id, "list_id": list_id, "title": title, "done": done, "due": null,
@@ -86,6 +111,21 @@ impl FakeService {
 
     pub fn requests(&self) -> Vec<String> {
         self.state().requests.clone()
+    }
+
+    /// Makes the service slow for the next `request` (as `"GET /lists/10"`): it is answered only
+    /// when `release` is notified; `arrived` tells that it is waiting. `late`: the service also
+    /// reads its state only then (a token deleted meanwhile is refused); otherwise the answer is
+    /// made on arrival and only delivered late.
+    pub fn hold(&self, request: &str, late: bool) -> Hold {
+        let hold = Hold {
+            request: request.to_owned(),
+            late,
+            arrived: Arc::new(Notify::new()),
+            release: Arc::new(Notify::new()),
+        };
+        self.state().hold = Some(hold.clone());
+        hold
     }
 }
 
@@ -116,53 +156,81 @@ impl State {
         let body = request.body.clone().unwrap_or(Value::Null);
 
         if (request.method, path) == (Method::Post, "/auth/login") {
-            if body["username"] != "demo_mom" || body["password"] != PASSWORD {
+            let user = USERS.iter().find(|u| body["username"] == u.1);
+            let Some(user) = user.filter(|_| body["password"] == PASSWORD) else {
                 return error(401, "invalid_credentials", "invalid username or password");
-            }
+            };
             self.issued += 1;
             let token = format!("token-{}", self.issued);
-            self.tokens.push(token.clone());
+            self.tokens.push((token.clone(), user.0));
             return ok(
                 200,
                 json!({"token": token, "expires": "2027-01-14T10:00:00+00:00"}),
             );
         }
-        let Some(token) = request.token.as_ref().filter(|t| self.tokens.contains(t)) else {
+        let known = |t: &String| {
+            self.tokens
+                .iter()
+                .find(|(token, _)| token == t)
+                .map(|(_, user)| *user)
+        };
+        let Some((token, user)) = request
+            .token
+            .clone()
+            .and_then(|t| known(&t).map(|user| (t, user)))
+        else {
             return error(401, "unauthorized", "authentication required");
         };
+        let &(_, username, family, family_name) =
+            USERS.iter().find(|u| u.0 == user).expect("a user");
+        // a list of another family is "not found", as the service's policy answers
+        let mine = |list: &Value| list["family_id"] == family;
+        let my_list = |id: i64| self.lists.iter().any(|l| l["id"] == id && mine(l));
+        let my_todo = |id: i64| {
+            self.todos
+                .iter()
+                .any(|t| t["id"] == id && my_list(t["list_id"].as_i64().unwrap_or(-1)))
+        };
+        let (list_is_mine, todo_is_mine) = (my_list(id(1)), my_todo(id(1)));
         match (request.method, parts.as_slice()) {
             (Method::Post, ["auth", "logout"]) => {
-                let token = token.clone();
-                self.tokens.retain(|t| *t != token);
+                self.tokens.retain(|(t, _)| *t != token);
                 no_content()
             }
             (Method::Get, ["me"]) => ok(
                 200,
                 json!({
-                    "user": {"id": 1, "username": "demo_mom", "first_name": "Demo", "last_name": "Mom"},
-                    "families": [{"id": 1, "name": "Demo family", "role": "parent", "members": [
-                        {"id": 1, "username": "demo_mom", "first_name": "Demo", "last_name": "Mom", "role": "parent"},
+                    "user": {"id": user, "username": username, "first_name": "Demo", "last_name": "Mom"},
+                    "families": [{"id": family, "name": family_name, "role": "parent", "members": [
+                        {"id": user, "username": username, "first_name": "Demo", "last_name": "Mom", "role": "parent"},
                     ]}],
                 }),
             ),
-            (Method::Get, ["families", _, "lists"]) if id(1) == 1 => {
-                ok(200, self.lists.iter().map(|l| self.list_out(l)).collect())
-            }
-            (Method::Get, ["lists", _]) => match self.lists.iter().find(|l| l["id"] == id(1)) {
-                Some(list) => {
-                    let mut out = self.list_out(list);
-                    out["todos"] = self
-                        .todos
-                        .iter()
-                        .filter(|t| t["list_id"] == id(1))
-                        .cloned()
-                        .collect();
-                    ok(200, out)
+            (Method::Get, ["families", _, "lists"]) if id(1) == family => ok(
+                200,
+                self.lists
+                    .iter()
+                    .filter(|l| mine(l))
+                    .map(|l| self.list_out(l))
+                    .collect(),
+            ),
+            (Method::Get, ["lists", _]) => {
+                match self.lists.iter().find(|l| l["id"] == id(1) && mine(l)) {
+                    Some(list) => {
+                        let mut out = self.list_out(list);
+                        out["todos"] = self
+                            .todos
+                            .iter()
+                            .filter(|t| t["list_id"] == id(1))
+                            .cloned()
+                            .collect();
+                        ok(200, out)
+                    }
+                    None => error(404, "not_found", "not found"),
                 }
-                None => error(404, "not_found", "not found"),
-            },
+            }
             (Method::Post, ["lists", _, "todos"]) => {
-                if !self.lists.iter().any(|l| l["id"] == id(1)) {
+                if !list_is_mine {
                     return error(404, "not_found", "not found");
                 }
                 let title = body["title"].as_str().unwrap_or("").trim().to_owned();
@@ -178,13 +246,14 @@ impl State {
                     "id": self.next_id, "list_id": id(1), "title": title, "done": false,
                     "due": body.get("due").cloned().unwrap_or(Value::Null),
                     "assigned_to_id": body.get("assigned_to_id").cloned().unwrap_or(Value::Null),
-                    "created_by_id": 1, "created": stamp(self.next_id), "updated": stamp(self.next_id),
+                    "created_by_id": user, "created": stamp(self.next_id), "updated": stamp(self.next_id),
                 });
                 self.todos.push(todo.clone());
                 ok(201, todo)
             }
             (Method::Patch, ["todos", _]) => {
-                let Some(todo) = self.todos.iter_mut().find(|t| t["id"] == id(1)) else {
+                let found = self.todos.iter_mut().find(|t| t["id"] == id(1));
+                let Some(todo) = found.filter(|_| todo_is_mine) else {
                     return error(404, "not_found", "not found");
                 };
                 let Some(changes) = body.as_object() else {
@@ -210,11 +279,10 @@ impl State {
                 ok(200, todo.clone())
             }
             (Method::Delete, ["todos", _]) => {
-                let before = self.todos.len();
-                self.todos.retain(|t| t["id"] != id(1));
-                if self.todos.len() == before {
+                if !todo_is_mine {
                     return error(404, "not_found", "not found");
                 }
+                self.todos.retain(|t| t["id"] != id(1));
                 no_content()
             }
             _ => error(404, "not_found", "not found"),
@@ -224,17 +292,27 @@ impl State {
 
 impl Transport for FakeService {
     async fn send(&self, request: Request) -> Result<Response, Unreachable> {
-        let mut state = self.state();
         let method = format!("{:?}", request.method).to_uppercase();
         let path = request
             .url
             .strip_prefix("http://service")
-            .unwrap_or(&request.url)
-            .to_owned();
-        state.requests.push(format!("{method} {path}"));
-        if state.offline {
-            return Err(Unreachable("connection refused".to_owned()));
+            .unwrap_or(&request.url);
+        let line = format!("{method} {path}");
+        // the lock is not held while the answer waits
+        let (answer, hold) = {
+            let mut state = self.state();
+            state.requests.push(line.clone());
+            if state.offline {
+                return Err(Unreachable("connection refused".to_owned()));
+            }
+            let hold = state.hold.take_if(|h| h.request == line);
+            let late = hold.as_ref().is_some_and(|h| h.late);
+            ((!late).then(|| state.answer(&request)), hold)
+        };
+        if let Some(hold) = hold {
+            hold.arrived.notify_one();
+            hold.release.notified().await;
         }
-        Ok(state.answer(&request))
+        Ok(answer.unwrap_or_else(|| self.state().answer(&request)))
     }
 }
