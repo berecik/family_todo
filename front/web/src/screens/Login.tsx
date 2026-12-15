@@ -18,7 +18,7 @@ function offered(config: SignInConfig, testIdp: boolean): { name: Name; label: s
   return all.flatMap((p) => (p.clientId ? [{ ...p, clientId: p.clientId }] : []));
 }
 
-function PasswordForm({ onError }: { onError(error: ProviderError | null): void }) {
+function PasswordForm({ onError, focus }: { onError(error: ProviderError | null): void; focus: boolean }) {
   const session = useSession();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -46,6 +46,7 @@ function PasswordForm({ onError }: { onError(error: ProviderError | null): void 
           autoCapitalize="none"
           spellCheck={false}
           required
+          autoFocus={focus}
           value={username}
           onChange={(e) => setUsername(e.target.value)}
         />
@@ -141,13 +142,13 @@ export function Login({ sdks, testIdp }: { sdks: Sdks; testIdp: boolean }) {
           // no provider (the demo, or the service could not be asked): the demo users' login
           <>
             {signIn.config && <p className="quiet small">Demo users sign in with a password.</p>}
-            <PasswordForm onError={setError} />
+            <PasswordForm onError={setError} focus />
           </>
         ) : (
           <details className="more">
             <summary>Sign in with a password</summary>
             <p className="quiet small">For staff and demo users. Members sign in with a provider above.</p>
-            <PasswordForm onError={setError} />
+            <PasswordForm onError={setError} focus={false} />
           </details>
         )}
       </div>
