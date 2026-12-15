@@ -83,6 +83,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
 abstract class RustLibApi extends BaseApi {
   Future<Joined> crateProviderProviderAcceptInvitation({
     required Provider that,
+    required String offerId,
   });
 
   Future<Todo> crateProviderProviderAddTodo({
@@ -204,6 +205,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   @override
   Future<Joined> crateProviderProviderAcceptInvitation({
     required Provider that,
+    required String offerId,
   }) {
     return handler.executeNormal(
       NormalTask(
@@ -213,6 +215,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that,
             serializer,
           );
+          sse_encode_String(offerId, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -225,7 +228,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_provider_error,
         ),
         constMeta: kCrateProviderProviderAcceptInvitationConstMeta,
-        argValues: [that],
+        argValues: [that, offerId],
         apiImpl: this,
       ),
     );
@@ -234,7 +237,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateProviderProviderAcceptInvitationConstMeta =>
       const TaskConstMeta(
         debugName: "Provider_accept_invitation",
-        argNames: ["that"],
+        argNames: ["that", "offerId"],
       );
 
   @override
@@ -1175,12 +1178,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   InvitationOffer dco_decode_invitation_offer(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 3)
-      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
     return InvitationOffer(
-      familyName: dco_decode_String(arr[0]),
-      invitedBy: dco_decode_opt_String(arr[1]),
-      question: dco_decode_String(arr[2]),
+      offerId: dco_decode_String(arr[0]),
+      familyName: dco_decode_String(arr[1]),
+      invitedBy: dco_decode_opt_String(arr[2]),
+      question: dco_decode_String(arr[3]),
     );
   }
 
@@ -1573,10 +1577,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   @protected
   InvitationOffer sse_decode_invitation_offer(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_offerId = sse_decode_String(deserializer);
     var var_familyName = sse_decode_String(deserializer);
     var var_invitedBy = sse_decode_opt_String(deserializer);
     var var_question = sse_decode_String(deserializer);
     return InvitationOffer(
+      offerId: var_offerId,
       familyName: var_familyName,
       invitedBy: var_invitedBy,
       question: var_question,
@@ -2043,6 +2049,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     SseSerializer serializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.offerId, serializer);
     sse_encode_String(self.familyName, serializer);
     sse_encode_opt_String(self.invitedBy, serializer);
     sse_encode_String(self.question, serializer);
@@ -2315,9 +2322,13 @@ class ProviderImpl extends RustOpaque implements Provider {
         RustLib.instance.api.rust_arc_decrement_strong_count_ProviderPtr,
   );
 
-  /// The person accepted the offer: they join the family of the link that waits.
-  Future<Joined> acceptInvitation() =>
-      RustLib.instance.api.crateProviderProviderAcceptInvitation(that: this);
+  /// The person accepted the offer shown (`offer_id` of it): they join that family. Refused
+  /// when the offer is no longer the link that waits (another link was opened since, or the
+  /// session ended): a yes joins only what was on the screen.
+  Future<Joined> acceptInvitation({required String offerId}) => RustLib
+      .instance
+      .api
+      .crateProviderProviderAcceptInvitation(that: this, offerId: offerId);
 
   Future<Todo> addTodo({
     required PlatformInt64 listId,

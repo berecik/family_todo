@@ -142,6 +142,9 @@ view! {
     /// name is fit to show), and the question to ask, ready to show. The person answers it with
     /// `accept_invitation` or `decline_invitation`.
     pub struct InvitationOffer {
+        /// Names this offer, and nothing else (it is not the link's token): give it back to
+        /// `accept_invitation`, which joins only the family that was shown under it.
+        pub offer_id: String,
         pub family_name: String,
         pub invited_by: Option<String>,
         pub question: String,
@@ -212,8 +215,8 @@ impl SignInConfig {
 }
 
 impl InvitationOffer {
-    /// Reads the service's answer to a previewed invitation.
-    pub fn of(answer: &Value) -> Option<InvitationOffer> {
+    /// Reads the service's answer to a previewed invitation, as the offer `offer_id`.
+    pub fn of(answer: &Value, offer_id: &str) -> Option<InvitationOffer> {
         let family_name = answer["family_name"].as_str()?.to_owned();
         let invited_by = answer["invited_by"].as_str().map(str::to_owned);
         let question = match &invited_by {
@@ -221,6 +224,7 @@ impl InvitationOffer {
             None => format!("Join the family {family_name}? Someone in this family invited you."),
         };
         Some(InvitationOffer {
+            offer_id: offer_id.to_owned(),
             family_name,
             invited_by,
             question,
@@ -540,10 +544,12 @@ mod tests {
         demo["password_login"] = json!(true);
         assert!(SignInConfig::of(&demo).unwrap().password_login);
         let offer =
-            InvitationOffer::of(&json!({"family_name": "Smiths", "invited_by": "Anna"})).unwrap();
+            InvitationOffer::of(&json!({"family_name": "Smiths", "invited_by": "Anna"}), "7")
+                .unwrap();
+        assert_eq!(offer.offer_id, "7");
         assert_eq!(offer.question, "Join the family Smiths? Anna invited you.");
-        let offer =
-            InvitationOffer::of(&json!({"family_name": "Smiths", "invited_by": null})).unwrap();
+        let offer = InvitationOffer::of(&json!({"family_name": "Smiths", "invited_by": null}), "8")
+            .unwrap();
         assert_eq!(
             offer.question,
             "Join the family Smiths? Someone in this family invited you."

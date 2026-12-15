@@ -649,7 +649,7 @@ async fn a_link_opened_before_the_sign_in_waits_and_the_person_is_asked_after_it
 
     // the person says yes: now they join, and see the family's lists at once
     service.state().requests.clear();
-    let joined = provider.accept_invitation().await.unwrap();
+    let joined = provider.accept_invitation(&offer.offer_id).await.unwrap();
     assert_eq!(service.requests()[0], "POST /invitations/accept");
     assert_eq!(
         (
@@ -668,7 +668,11 @@ async fn a_link_opened_before_the_sign_in_waits_and_the_person_is_asked_after_it
     // the token was used: nothing waits, a second yes has nothing to accept
     assert!(!provider.has_pending_invitation());
     assert_eq!(
-        provider.accept_invitation().await.unwrap_err().kind,
+        provider
+            .accept_invitation(&offer.offer_id)
+            .await
+            .unwrap_err()
+            .kind,
         ErrorKind::Refused
     );
     service.state().requests.clear();
@@ -696,7 +700,7 @@ async fn a_signed_in_user_is_asked_and_joins_only_by_accepting() {
     assert_eq!(family_names(&provider).await, ["Other family"]);
     assert!(provider.has_pending_invitation());
 
-    let joined = provider.accept_invitation().await.unwrap();
+    let joined = provider.accept_invitation(&offer.offer_id).await.unwrap();
     assert_eq!(
         (joined.family_name.as_str(), joined.role.as_str()),
         ("Demo family", "child")
@@ -712,7 +716,7 @@ async fn a_signed_in_user_is_asked_and_joins_only_by_accepting() {
 async fn declining_forgets_the_link_and_leaves_the_invitation_as_it_was() {
     let (provider, service) = signed_in("other_mom").await;
     let link = invited(&service, "other@example.org").await;
-    provider
+    let offer = provider
         .open_invitation(link.clone())
         .await
         .unwrap()
@@ -725,14 +729,18 @@ async fn declining_forgets_the_link_and_leaves_the_invitation_as_it_was() {
     assert_eq!(family_names(&provider).await, ["Other family"]);
     assert_eq!(service.state().invitations[0].0["is_open"], true);
     assert_eq!(
-        provider.accept_invitation().await.unwrap_err().kind,
+        provider
+            .accept_invitation(&offer.offer_id)
+            .await
+            .unwrap_err()
+            .kind,
         ErrorKind::Refused
     );
     // the invitation is untouched: the link still works for whoever opens and accepts it
     let (guest, _) = (Inner::new("http://service/", service.clone()), ());
     guest.login("newcomer", PASSWORD).await.unwrap();
-    guest.open_invitation(link).await.unwrap().unwrap();
-    guest.accept_invitation().await.unwrap();
+    let offered = guest.open_invitation(link).await.unwrap().unwrap();
+    guest.accept_invitation(&offered.offer_id).await.unwrap();
     assert_eq!(family_names(&guest).await, ["Demo family"]);
 }
 
@@ -795,16 +803,166 @@ async fn a_refused_sign_in_keeps_the_link_waiting_for_the_next_one() {
 }
 
 #[tokio::test]
-async fn a_link_waits_while_the_service_cannot_be_reached() {
+async fn a_preview_that_fails_leaves_nothing_waiting() {
     let (provider, service) = signed_in("other_mom").await;
     let link = invited(&service, "other@example.org").await;
     service.state().offline = true;
     let error = provider.open_invitation(link).await.unwrap_err();
     assert_eq!(error.kind, ErrorKind::Unavailable);
     assert!(
-        provider.has_pending_invitation(),
-        "the link may be good: it waits"
+        !provider.has_pending_invitation(),
+        "nothing waits that was not shown"
     );
+}
+
+/// An invitation into the Other family, made by its organiser; the token of its link.
+async fn invited_into_the_other_family(service: &FakeService) -> String {
+    let organiser = Inner::new("http://service/", service.clone());
+    organiser.login("other_mom", PASSWORD).await.unwrap();
+    organiser.invite(2, "x@example.org", None).await.unwrap();
+    let link = service.state().invitations.last().unwrap().1.clone();
+    service.state().requests.clear();
+    link
+}
+
+#[tokio::test]
+async fn a_yes_joins_the_family_that_was_shown_never_a_link_opened_since() {
+    let (provider, service) = signed_in("newcomer").await;
+    let shown = invited(&service, "new@example.org").await;
+    let other = invited_into_the_other_family(&service).await;
+    // "Join the family Demo family?" is on the screen
+    let first = provider.open_invitation(shown).await.unwrap().unwrap();
+    assert_eq!(first.family_name, "Demo family");
+    // a second link is opened (sent by somebody else) before the person answers
+    let second = provider.open_invitation(other).await.unwrap().unwrap();
+    assert_eq!(second.family_name, "Other family");
+    assert_ne!(first.offer_id, second.offer_id);
+    service.state().requests.clear();
+
+    // the yes to what was shown first joins nobody anywhere
+    let refused = provider
+        .accept_invitation(&first.offer_id)
+        .await
+        .unwrap_err();
+    assert_eq!(refused.kind, ErrorKind::Refused);
+    assert!(
+        refused.message.contains("no longer the one shown"),
+        "{}",
+        refused.message
+    );
+    assert!(service.requests().is_empty(), "nothing was sent");
+    assert!(family_names(&provider).await.is_empty());
+    // the newer offer still waits, and is accepted under its own id only
+    assert!(provider.has_pending_invitation());
+    let joined = provider.accept_invitation(&second.offer_id).await.unwrap();
+    assert_eq!(joined.family_name, "Other family");
+    assert_eq!(family_names(&provider).await, ["Other family"]);
+    // an id is good once, and a made-up one never
+    for id in [second.offer_id.as_str(), "", "0", "999"] {
+        assert_eq!(
+            provider.accept_invitation(id).await.unwrap_err().kind,
+            ErrorKind::Refused
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_preview_answered_after_a_newer_link_was_opened_is_dropped() {
+    let (provider, service) = signed_in("newcomer").await;
+    let slow = invited(&service, "new@example.org").await;
+    let newer = invited_into_the_other_family(&service).await;
+    // the first link's preview is slow; the second link is opened and answered meanwhile
+    let hold = service.hold("POST /invitations/preview", false);
+    let (first, second) = tokio::join!(provider.open_invitation(slow), async {
+        hold.arrived.notified().await;
+        let second = provider.open_invitation(newer).await;
+        hold.release.notify_one();
+        second
+    });
+    // the late answer shows nothing; what waits and what is shown is the newer link
+    assert_eq!(first.unwrap_err().kind, ErrorKind::Superseded);
+    let second = second.unwrap().unwrap();
+    assert_eq!(second.family_name, "Other family");
+    assert!(provider.has_pending_invitation());
+    let joined = provider.accept_invitation(&second.offer_id).await.unwrap();
+    assert_eq!(joined.family_name, "Other family");
+}
+
+#[tokio::test]
+async fn a_link_that_waits_ends_with_its_session() {
+    // logout
+    let (provider, service) = signed_in("other_mom").await;
+    let link = invited(&service, "other@example.org").await;
+    let offer = provider
+        .open_invitation(link.clone())
+        .await
+        .unwrap()
+        .unwrap();
+    provider.logout().await.unwrap();
+    assert!(!provider.has_pending_invitation());
+    // the next person to sign in on this device is offered nothing, and the old yes is dead
+    let session = provider.login("newcomer", PASSWORD).await.unwrap();
+    assert_eq!((session.offer, session.invitation_error), (None, None));
+    assert_eq!(
+        provider
+            .accept_invitation(&offer.offer_id)
+            .await
+            .unwrap_err()
+            .kind,
+        ErrorKind::Refused
+    );
+    assert!(family_names(&provider).await.is_empty());
+
+    // another user's sign-in while a session is there (no logout between)
+    let offer = provider
+        .open_invitation(link.clone())
+        .await
+        .unwrap()
+        .unwrap();
+    let session = provider.login("demo_kid", PASSWORD).await.unwrap();
+    assert_eq!(session.offer, None);
+    assert!(!provider.has_pending_invitation());
+    assert_eq!(
+        provider
+            .accept_invitation(&offer.offer_id)
+            .await
+            .unwrap_err()
+            .kind,
+        ErrorKind::Refused
+    );
+
+    // a sign-in that is refused ends the session there was, and its link with it
+    provider.open_invitation(link.clone()).await.unwrap();
+    assert!(provider.login("demo_kid", "wrong").await.is_err());
+    assert!(!provider.has_pending_invitation());
+
+    // the service refuses the session's token (ended elsewhere): the session is over, the link too
+    provider.login("newcomer", PASSWORD).await.unwrap();
+    provider.open_invitation(link).await.unwrap().unwrap();
+    service.state().tokens.clear();
+    let error = provider.refresh().await.unwrap_err();
+    assert_eq!(error.kind, ErrorKind::Unauthorized);
+    assert!(!provider.has_pending_invitation());
+    assert_eq!(
+        service.state().memberships.len(),
+        3,
+        "nobody joined anything"
+    );
+}
+
+#[tokio::test]
+async fn only_a_link_opened_with_nobody_signed_in_is_kept_through_the_sign_in() {
+    let (provider, service) = provider();
+    let link = invited(&service, "new@example.org").await;
+    assert_eq!(provider.open_invitation(link).await.unwrap(), None);
+    // a wrong password first: nobody was signed in, the link still waits
+    assert!(provider.login("newcomer", "wrong").await.is_err());
+    assert!(provider.has_pending_invitation());
+    let session = provider.login("newcomer", PASSWORD).await.unwrap();
+    let offer = session.offer.expect("offered to the one who signed in");
+    // and it is theirs: answered under its id
+    provider.accept_invitation(&offer.offer_id).await.unwrap();
+    assert_eq!(family_names(&provider).await, ["Demo family"]);
 }
 
 #[tokio::test]
@@ -897,8 +1055,8 @@ async fn an_organiser_sees_members_and_invitations_invites_and_revokes() {
     let link = service.state().invitations[1].1.clone();
     let (guest, _) = (Inner::new("http://service/", service.clone()), ());
     guest.login("newcomer", PASSWORD).await.unwrap();
-    guest.open_invitation(link).await.unwrap();
-    guest.accept_invitation().await.unwrap();
+    let offered = guest.open_invitation(link).await.unwrap().unwrap();
+    guest.accept_invitation(&offered.offer_id).await.unwrap();
     let people = provider.people(1).await.unwrap();
     assert_eq!(
         people.invitations[0].accepted_by.as_deref(),

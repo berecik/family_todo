@@ -13,8 +13,10 @@ import 'views.dart';
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<Provider>>
 abstract class Provider implements RustOpaqueInterface {
-  /// The person accepted the offer: they join the family of the link that waits.
-  Future<Joined> acceptInvitation();
+  /// The person accepted the offer shown (`offer_id` of it): they join that family. Refused
+  /// when the offer is no longer the link that waits (another link was opened since, or the
+  /// session ended): a yes joins only what was on the screen.
+  Future<Joined> acceptInvitation({required String offerId});
 
   Future<Todo> addTodo({required PlatformInt64 listId, required String title});
 

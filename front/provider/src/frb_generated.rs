@@ -71,6 +71,7 @@ fn wire__crate__provider__Provider_accept_invitation_impl(
             let api_that = <RustOpaqueMoi<
                 flutter_rust_bridge::for_generated::RustAutoOpaqueInner<Provider>,
             >>::sse_decode(&mut deserializer);
+            let api_offer_id = <String>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| async move {
                 transform_result_sse::<_, crate::error::ProviderError>(
@@ -92,8 +93,11 @@ fn wire__crate__provider__Provider_accept_invitation_impl(
                             }
                         }
                         let api_that_guard = api_that_guard.unwrap();
-                        let output_ok =
-                            crate::provider::Provider::accept_invitation(&*api_that_guard).await?;
+                        let output_ok = crate::provider::Provider::accept_invitation(
+                            &*api_that_guard,
+                            api_offer_id,
+                        )
+                        .await?;
                         Ok(output_ok)
                     })()
                     .await,
@@ -1489,10 +1493,12 @@ impl SseDecode for crate::views::Invitation {
 impl SseDecode for crate::views::InvitationOffer {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_offerId = <String>::sse_decode(deserializer);
         let mut var_familyName = <String>::sse_decode(deserializer);
         let mut var_invitedBy = <Option<String>>::sse_decode(deserializer);
         let mut var_question = <String>::sse_decode(deserializer);
         return crate::views::InvitationOffer {
+            offer_id: var_offerId,
             family_name: var_familyName,
             invited_by: var_invitedBy,
             question: var_question,
@@ -2024,6 +2030,7 @@ impl flutter_rust_bridge::IntoIntoDart<crate::views::Invitation> for crate::view
 impl flutter_rust_bridge::IntoDart for crate::views::InvitationOffer {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
+            self.offer_id.into_into_dart().into_dart(),
             self.family_name.into_into_dart().into_dart(),
             self.invited_by.into_into_dart().into_dart(),
             self.question.into_into_dart().into_dart(),
@@ -2350,6 +2357,7 @@ impl SseEncode for crate::views::Invitation {
 impl SseEncode for crate::views::InvitationOffer {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.offer_id, serializer);
         <String>::sse_encode(self.family_name, serializer);
         <Option<String>>::sse_encode(self.invited_by, serializer);
         <String>::sse_encode(self.question, serializer);

@@ -89,10 +89,12 @@ impl Provider {
         self.inner.open_invitation(token).await
     }
 
-    /// The person accepted the offer: they join the family of the link that waits.
+    /// The person accepted the offer shown (`offer_id` of it): they join that family. Refused
+    /// when the offer is no longer the link that waits (another link was opened since, or the
+    /// session ended): a yes joins only what was on the screen.
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = acceptInvitation))]
-    pub async fn accept_invitation(&self) -> Result<Joined, ProviderError> {
-        self.inner.accept_invitation().await
+    pub async fn accept_invitation(&self, offer_id: String) -> Result<Joined, ProviderError> {
+        self.inner.accept_invitation(&offer_id).await
     }
 
     /// The person declined: the link's token is forgotten; the invitation is not touched.

@@ -158,7 +158,8 @@ class _OfferState extends State<_Offer> {
                     ? null
                     : () async {
                         setState(() => _busy = true);
-                        await state.acceptInvitation();
+                        // the yes is for the offer on the screen
+                        await state.acceptInvitation(widget.offer);
                         if (mounted) setState(() => _busy = false);
                       },
                 child: Text(_busy ? 'Joining…' : 'Join'),

@@ -12,20 +12,22 @@ import { isTestBuild, sdks as realSdks, type Sdks } from "./signin/sdk";
 function Offer() {
   const session = useSession();
   const [busy, setBusy] = useState(false);
-  if (!session.offer) return null;
+  const offer = session.offer;
+  if (!offer) return null;
   return (
     <div className="page page--flush">
       <section className="card form" role="dialog" aria-label="Invitation">
         {/* the family's and the inviter's names are text somebody typed: shown as text, here,
             to the person who decides */}
-        <p className="offer__question">{session.offer.question}</p>
+        <p className="offer__question">{offer.question}</p>
         <div className="offer__answers">
           <button
             className="button button--primary"
             disabled={busy}
             onClick={() => {
               setBusy(true);
-              void session.acceptInvitation().finally(() => setBusy(false));
+              // the yes is for the offer on the screen, by its id
+              void session.acceptInvitation(offer.offer_id).finally(() => setBusy(false));
             }}
           >
             {busy ? "Joining…" : "Join"}

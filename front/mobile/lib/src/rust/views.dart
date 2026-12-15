@@ -119,11 +119,15 @@ class Invitation {
 /// name is fit to show), and the question to ask, ready to show. The person answers it with
 /// `accept_invitation` or `decline_invitation`.
 class InvitationOffer {
+  /// Names this offer, and nothing else (it is not the link's token): give it back to
+  /// `accept_invitation`, which joins only the family that was shown under it.
+  final String offerId;
   final String familyName;
   final String? invitedBy;
   final String question;
 
   const InvitationOffer({
+    required this.offerId,
     required this.familyName,
     this.invitedBy,
     required this.question,
@@ -131,13 +135,17 @@ class InvitationOffer {
 
   @override
   int get hashCode =>
-      familyName.hashCode ^ invitedBy.hashCode ^ question.hashCode;
+      offerId.hashCode ^
+      familyName.hashCode ^
+      invitedBy.hashCode ^
+      question.hashCode;
 
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is InvitationOffer &&
           runtimeType == other.runtimeType &&
+          offerId == other.offerId &&
           familyName == other.familyName &&
           invitedBy == other.invitedBy &&
           question == other.question;

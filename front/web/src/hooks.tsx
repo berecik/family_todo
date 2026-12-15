@@ -65,7 +65,7 @@ interface Data {
   changed(): void;
   login(username: string, password: string): Promise<void>;
   signInWith(provider: string, token: string, nonce?: string): Promise<void>;
-  acceptInvitation(): Promise<void>;
+  acceptInvitation(offerId: string): Promise<void>;
   declineInvitation(): void;
   dismissInvitation(): void;
   logout(): Promise<void>;
@@ -109,7 +109,8 @@ export function DataRoot({
     tokenStore.clear();
     // the address of the list that was open is not the next user's
     if (window.location.hash !== "" && window.location.hash !== "#/") window.location.hash = "#/";
-    setSession((was) => ({ ...OUT, notice, invited: was.invited }));
+    // the provider forgot the link that waited in the session that ended: so does the page
+    setSession({ ...OUT, notice });
   }, []);
 
   /**
@@ -121,6 +122,8 @@ export function DataRoot({
     const token = link.current;
     if (token === null) return { invited: provider.hasPendingInvitation(), offer: null, invitation: null };
     link.current = null;
+    // what the page shows of a link opened before is not this link's: it goes first
+    setSession((was) => ({ ...was, offer: null }));
     try {
       const offer = await provider.openInvitation(token);
       return { invited: offer === undefined, offer: offer ?? null, invitation: null };
@@ -224,12 +227,16 @@ export function DataRoot({
 
   const dismissInvitation = useCallback(() => setSession((was) => ({ ...was, invitation: null })), []);
 
-  /** The person said yes to the offer: now, and only now, they join. */
-  const acceptInvitation = useCallback(async () => {
+  /**
+   * The person said yes to the offer shown (its id): now, and only now, they join, and only
+   * the family that was on the screen. The provider refuses an id that is no longer the link
+   * that waits.
+   */
+  const acceptInvitation = useCallback(async (offerId: string) => {
     const asked = epoch.current;
     let invitation;
     try {
-      const joined = await provider.acceptInvitation();
+      const joined = await provider.acceptInvitation(offerId);
       invitation = { text: joined.message, refused: false };
     } catch (thrown) {
       const error = providerError(thrown);

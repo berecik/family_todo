@@ -154,6 +154,8 @@ export class FakeProvider implements DataProvider {
 
   /** The session of a login or sign-in: the link that waited is looked at, never accepted. */
   private session(): Session {
+    // a session there was ends with this sign-in, and the link that waited in it too
+    if (this.token) this.wait(null);
     this.token = TOKEN;
     let offer: InvitationOffer | undefined;
     let invitation_error: string | undefined;
@@ -161,7 +163,7 @@ export class FakeProvider implements DataProvider {
       try {
         offer = this.preview(this.pendingLink);
       } catch (error) {
-        this.pendingLink = null;
+        this.wait(null);
         invitation_error = (error as ProviderError).message;
       }
     }
@@ -174,14 +176,24 @@ export class FakeProvider implements DataProvider {
 
   /** What the good link offers. */
   offer: InvitationOffer = {
+    offer_id: "1",
     family_name: "Smiths",
     invited_by: "Anna",
     question: "Join the family Smiths? Anna invited you.",
   };
 
+  private offers = 0;
+  private pendingOffer = "";
+
   private preview(link: string): InvitationOffer {
     if (link !== LINK || this.linkUsed) throw this.refusal();
-    return this.offer;
+    return { ...this.offer, offer_id: this.pendingOffer };
+  }
+
+  /** As the provider: another link takes the place of the one that waits (with a new offer id). */
+  private wait(link: string | null): void {
+    this.pendingLink = link;
+    this.pendingOffer = link === null ? "" : String((this.offers += 1));
   }
 
   private accept(link: string): Joined {
@@ -218,29 +230,31 @@ export class FakeProvider implements DataProvider {
 
   openInvitation(token: string): Promise<InvitationOffer | undefined> {
     return this.answer("openInvitation", false, () => {
-      this.pendingLink = token;
+      this.wait(token);
       if (!this.token) return undefined;
       try {
         return this.preview(token);
       } catch (error) {
-        this.pendingLink = null;
+        this.wait(null);
         throw error;
       }
     });
   }
 
-  acceptInvitation(): Promise<Joined> {
-    return this.answer("acceptInvitation", true, () => {
+  acceptInvitation(offer_id: string): Promise<Joined> {
+    return this.answer(`acceptInvitation ${offer_id}`, true, () => {
       const link = this.pendingLink;
-      this.pendingLink = null;
-      if (link === null) throw failure("Refused", "No invitation is waiting.");
+      if (link === null || offer_id !== this.pendingOffer) {
+        throw failure("Refused", "This invitation is no longer the one shown. Open its link again.");
+      }
+      this.wait(null);
       return this.accept(link);
     });
   }
 
   declineInvitation(): void {
     this.calls.push("declineInvitation");
-    this.pendingLink = null;
+    this.wait(null);
   }
 
   /** Set to make leaving refused, as the service refuses a family's last organiser. */
@@ -325,6 +339,7 @@ export class FakeProvider implements DataProvider {
 
   logout(): Promise<void> {
     return this.answer("logout", false, () => {
+      this.wait(null);
       this.token = null;
     });
   }

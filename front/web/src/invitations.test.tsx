@@ -48,7 +48,7 @@ describe("an invitation link", () => {
     // signed in: asked, with the family and who invited; nobody has joined
     const question = await screen.findByRole("dialog", { name: "Invitation" });
     expect(question).toHaveTextContent("Join the family Smiths? Anna invited you.");
-    expect(provider.calls).not.toContain("acceptInvitation");
+    expect(provider.calls.some((call) => call.startsWith("acceptInvitation"))).toBe(false);
     expect(screen.queryByRole("heading", { name: "Smiths" })).not.toBeInTheDocument();
 
     await user.click(within(question).getByRole("button", { name: "Join" }));
@@ -67,7 +67,7 @@ describe("an invitation link", () => {
     expect(question).toHaveTextContent("Join the family Smiths? Anna invited you.");
     expect(provider.calls.slice(0, 2)).toEqual(["resume", "openInvitation"]);
     await screen.findByRole("heading", { name: "Demo family" });
-    expect(provider.calls).not.toContain("acceptInvitation");
+    expect(provider.calls.some((call) => call.startsWith("acceptInvitation"))).toBe(false);
     expect(screen.queryByRole("heading", { name: "Smiths" })).not.toBeInTheDocument();
     await user.click(within(question).getByRole("button", { name: "Join" }));
     expect(await screen.findByRole("heading", { name: "Smiths" })).toBeInTheDocument();
@@ -80,7 +80,7 @@ describe("an invitation link", () => {
     await user.click(within(question).getByRole("button", { name: "Not now" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(provider.calls).toContain("declineInvitation");
-    expect(provider.calls).not.toContain("acceptInvitation");
+    expect(provider.calls.some((call) => call.startsWith("acceptInvitation"))).toBe(false);
     expect(provider.hasPendingInvitation()).toBe(false);
     expect(screen.queryByRole("heading", { name: "Smiths" })).not.toBeInTheDocument();
   });
@@ -103,11 +103,44 @@ describe("an invitation link", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
+  it("joins only what was shown: a yes after another link took its place is refused", async () => {
+    tokenStore.write(TOKEN);
+    const { provider, user } = start(new FakeProvider(), LINK);
+    const question = await screen.findByRole("dialog", { name: "Invitation" });
+    // another link is opened (in the provider) while the question is on the screen
+    await provider.openInvitation(LINK);
+    await user.click(within(question).getByRole("button", { name: "Join" }));
+    expect(await screen.findByText(/This invitation is no longer the one shown/)).toBeInTheDocument();
+    expect(provider.calls).toContain("acceptInvitation 1");
+    expect(screen.queryByRole("heading", { name: "Smiths" })).not.toBeInTheDocument();
+  });
+
+  it("does not outlive the session it was shown in", async () => {
+    tokenStore.write(TOKEN);
+    const { provider, user } = start(new FakeProvider(), LINK);
+    await screen.findByRole("dialog", { name: "Invitation" });
+    await user.click(screen.getByRole("button", { name: "Sign out" }));
+    // signed out: nothing waits, and the sign-in screen does not speak of an invitation
+    await screen.findByLabelText("Username");
+    expect(provider.hasPendingInvitation()).toBe(false);
+    expect(screen.queryByText(/Sign in to accept your invitation/)).not.toBeInTheDocument();
+    // whoever signs in next is asked nothing
+    await signIn(user);
+    expect(await screen.findByRole("heading", { name: "Lists" })).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Smiths" })).not.toBeInTheDocument();
+  });
+
   it("shows a hostile family or inviter name as text, never as markup or a link", async () => {
     tokenStore.write(TOKEN);
     const provider = new FakeProvider();
     const hostile = '<a href="https://evil.example">Click</a> <img src=x onerror=alert(1)>';
-    provider.offer = { family_name: hostile, invited_by: hostile, question: `Join the family ${hostile}?` };
+    provider.offer = {
+      offer_id: "1",
+      family_name: hostile,
+      invited_by: hostile,
+      question: `Join the family ${hostile}?`,
+    };
     start(provider, LINK);
     const question = await screen.findByRole("dialog", { name: "Invitation" });
     expect(question).toHaveTextContent(hostile);

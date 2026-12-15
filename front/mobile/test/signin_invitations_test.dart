@@ -307,6 +307,60 @@ void main() {
       },
     );
 
+    testWidgets(
+      'joins only what is shown: a second link takes the place of the first on the screen',
+      (tester) async {
+        final started = await start(tester, kept: token, route: '/i/$link');
+        expect(
+          find.text('Join the family Smiths? Anna invited you.'),
+          findsOneWidget,
+        );
+        // another link arrives while "Join Smiths?" is on the screen
+        await tester.binding.handlePushRoute('/i/$link2');
+        await tester.pumpAndSettle();
+        // the screen now asks about the second family, and only about it
+        expect(find.textContaining('Join the family Smiths?'), findsNothing);
+        expect(
+          find.text('Join the family Joneses? Carl invited you.'),
+          findsOneWidget,
+        );
+        await tester.tap(find.byKey(const Key('offer-join')));
+        await tester.pumpAndSettle();
+        // the yes joined the family it was said to
+        expect(find.text('You are now a member of Joneses.'), findsOneWidget);
+        expect(find.text('JONESES'), findsOneWidget);
+        expect(find.text('SMITHS'), findsNothing);
+
+        // and a yes to an offer that is no longer the one that waits is refused
+        await tester.binding.handlePushRoute('/i/$link');
+        await tester.pumpAndSettle();
+        final shown = started.state.offer!;
+        await started.provider.openInvitation(token: link2);
+        await started.state.acceptInvitation(shown);
+        await tester.pumpAndSettle();
+        expect(
+          find.textContaining('This invitation is no longer the one shown'),
+          findsOneWidget,
+        );
+        expect(find.text('SMITHS'), findsNothing);
+      },
+    );
+
+    testWidgets('does not outlive the session it was shown in', (tester) async {
+      final started = await start(tester, kept: token, route: '/i/$link');
+      expect(find.byKey(const Key('offer-question')), findsOneWidget);
+      await tester.tap(find.text('Sign out'));
+      await tester.pumpAndSettle();
+      // signed out: nothing waits, and the sign-in screen does not speak of an invitation
+      expect(await started.provider.hasPendingInvitation(), isFalse);
+      expect(find.text('Sign in to accept your invitation.'), findsNothing);
+      // whoever signs in next is asked nothing
+      await signInByPassword(tester);
+      expect(find.text('Lists'), findsOneWidget);
+      expect(find.byKey(const Key('offer-question')), findsNothing);
+      expect(find.text('SMITHS'), findsNothing);
+    });
+
     testWidgets('that cannot be used says so, and the sign-in stands', (
       tester,
     ) async {

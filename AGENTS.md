@@ -41,7 +41,12 @@ Instructions for coding agents working in this repository.
 - **Nobody joins a family by opening a link.** The fronts ask first (`POST /invitations/preview`
   → "Join the family ...?" with Join / Not now) and only the person's yes calls
   `/invitations/accept`; a member leaves by themselves (`POST /families/{id}/leave`; never the
-  last organiser). Keep both in whatever replaces these screens.
+  last organiser). Keep both in whatever replaces these screens. **A yes is for what was
+  shown**: the provider crate gives every offer an id and `accept_invitation(offer_id)` refuses
+  an id that is no longer the link that waits (another link was opened since); a link that
+  waits is forgotten when its session ends (logout, a refused token, another sign-in), and only
+  a link opened while nobody was signed in is kept through that first sign-in
+  (`front/provider/src/inner.rs`; never keep a link's token in a front).
 - **Password login is staff's** (`PASSWORD_LOGIN=staff`, the API's default): a member is refused
   with the answer and the work of a wrong password. `PASSWORD_LOGIN=all` exists for the demo, the
   tests and `make run-api`, and the API takes it only with `DEBUG=1`. Never set either in a

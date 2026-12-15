@@ -291,7 +291,10 @@ async fn invitations_and_sign_in_with_a_provider_on_the_real_stack() {
         member_count
     );
     // The person accepts, and is a member: the family's lists are theirs to see.
-    let joined = first.accept_invitation().await.unwrap();
+    let joined = first
+        .accept_invitation(offer.offer_id.clone())
+        .await
+        .unwrap();
     assert_eq!(
         (joined.family_name.as_str(), joined.role.as_str()),
         ("Demo family", "child")
@@ -346,14 +349,19 @@ async fn invitations_and_sign_in_with_a_provider_on_the_real_stack() {
     second.decline_invitation();
     assert!(!second.has_pending_invitation());
     assert!(second.families().await.unwrap().is_empty());
-    assert!(
-        second
-            .open_invitation(declined_link)
-            .await
-            .unwrap()
-            .is_some()
-    );
-    second.accept_invitation().await.unwrap();
+    let offered = second
+        .open_invitation(declined_link)
+        .await
+        .unwrap()
+        .unwrap();
+    // a yes under another id than the one shown joins nobody
+    let stale = second
+        .accept_invitation("not-the-offer-shown".into())
+        .await
+        .unwrap_err();
+    assert_eq!(stale.kind, ErrorKind::Refused);
+    assert!(second.families().await.unwrap().is_empty());
+    second.accept_invitation(offered.offer_id).await.unwrap();
     assert_eq!(second.families().await.unwrap().len(), 1);
     second.leave_family(family).await.unwrap();
     assert!(second.families().await.unwrap().is_empty());

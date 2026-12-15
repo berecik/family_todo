@@ -42,8 +42,9 @@ Todo _todo(
   isAssigned: assignedTo != null,
 );
 
-/// The token of the stand-in's one good invitation link, into "Smiths".
+/// The tokens of the stand-in's two good invitation links: into "Smiths", and into "Joneses".
 final link = 'L' * 43;
+final link2 = 'M' * 43;
 
 /// The ID token the stand-in takes from any provider, with the nonce it gave.
 const idToken = 'id-token-of-demo-mom';
@@ -184,6 +185,8 @@ class FakeProvider implements Provider {
 
   /// The session of a login or sign-in: the link that waited is looked at, never accepted.
   Session _session() {
+    // a session there was ends with this sign-in, and the link that waited in it too
+    if (token_ != null) _wait(null);
     token_ = token;
     InvitationOffer? offer;
     String? invitationError;
@@ -192,7 +195,7 @@ class FakeProvider implements Provider {
       try {
         offer = _preview(waited);
       } on ProviderError catch (error) {
-        _pendingLink = null;
+        _wait(null);
         invitationError = error.message;
       }
     }
@@ -207,6 +210,7 @@ class FakeProvider implements Provider {
 
   /// What the good link offers.
   InvitationOffer offer = const InvitationOffer(
+    offerId: '',
     familyName: 'Smiths',
     invitedBy: 'Anna',
     question: 'Join the family Smiths? Anna invited you.',
@@ -216,29 +220,49 @@ class FakeProvider implements Provider {
   bool lastOrganiser = false;
 
   InvitationOffer _preview(String token) {
-    if (token != link || _linkUsed) {
+    if ((token != link && token != link2) || (token == link && _linkUsed)) {
       throw failure(
         ErrorKind.refused,
         'this invitation link cannot be used: it was used already, was withdrawn, or has expired',
       );
     }
-    return offer;
+    return InvitationOffer(
+      offerId: _pendingOffer,
+      familyName: token == link2 ? 'Joneses' : offer.familyName,
+      invitedBy: offer.invitedBy,
+      question: token == link2
+          ? 'Join the family Joneses? Carl invited you.'
+          : offer.question,
+    );
+  }
+
+  int _offers = 0;
+  String _pendingOffer = '';
+
+  /// As the provider: another link takes the place of the one that waits (a new offer id).
+  void _wait(String? token) {
+    _pendingLink = token;
+    _pendingOffer = token == null ? '' : '${++_offers}';
   }
 
   @override
-  Future<Joined> acceptInvitation() => _answer('acceptInvitation', () {
-    final waited = _pendingLink;
-    _pendingLink = null;
-    if (waited == null) {
-      throw failure(ErrorKind.refused, 'No invitation is waiting.');
-    }
-    return _accept(waited);
-  });
+  Future<Joined> acceptInvitation({required String offerId}) =>
+      _answer('acceptInvitation $offerId', () {
+        final waited = _pendingLink;
+        if (waited == null || offerId != _pendingOffer) {
+          throw failure(
+            ErrorKind.refused,
+            'This invitation is no longer the one shown. Open its link again.',
+          );
+        }
+        _wait(null);
+        return _accept(waited);
+      });
 
   @override
   Future<void> declineInvitation() async {
     calls.add('declineInvitation');
-    _pendingLink = null;
+    _wait(null);
   }
 
   @override
@@ -254,6 +278,16 @@ class FakeProvider implements Provider {
       });
 
   Joined _accept(String token) {
+    if (token == link2) {
+      families_ = [...families_, const Family(id: 3, name: 'Joneses')];
+      return const Joined(
+        familyId: 3,
+        familyName: 'Joneses',
+        role: 'child',
+        alreadyMember: false,
+        message: 'You are now a member of Joneses.',
+      );
+    }
     if (token != link || _linkUsed) {
       throw failure(
         ErrorKind.refused,
@@ -307,12 +341,12 @@ class FakeProvider implements Provider {
   @override
   Future<InvitationOffer?> openInvitation({required String token}) =>
       _answer('openInvitation', session: false, () {
-        _pendingLink = token;
+        _wait(token);
         if (token_ == null) return null;
         try {
           return _preview(token);
         } on ProviderError {
-          _pendingLink = null;
+          _wait(null);
           rethrow;
         }
       });
@@ -408,8 +442,10 @@ class FakeProvider implements Provider {
   Future<SessionUser> refresh() => _answer('refresh', () => _user);
 
   @override
-  Future<void> logout() =>
-      _answer('logout', session: false, () => token_ = null);
+  Future<void> logout() => _answer('logout', session: false, () {
+    _wait(null);
+    token_ = null;
+  });
 
   @override
   Future<List<Family>> families() => _answer('families', () => families_);

@@ -90,6 +90,9 @@ class AppState extends ChangeNotifier {
       return;
     }
     final asked = _epoch;
+    // what the screen shows of a link opened before is not this link's: it goes first
+    offer = null;
+    notifyListeners();
     try {
       final offered = await provider.openInvitation(token: token);
       if (asked != _epoch) return;
@@ -106,11 +109,13 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// The person said yes to the offer: now, and only now, they join.
-  Future<void> acceptInvitation() async {
+  /// The person said yes to the offer shown: now, and only now, they join, and only the family
+  /// that was on the screen (the provider refuses an offer that is no longer the link that
+  /// waits).
+  Future<void> acceptInvitation(InvitationOffer shown) async {
     final asked = _epoch;
     try {
-      final joined = await provider.acceptInvitation();
+      final joined = await provider.acceptInvitation(offerId: shown.offerId);
       if (asked != _epoch) return;
       linkNotice = joined.message;
       linkRefused = false;
@@ -225,7 +230,9 @@ class AppState extends ChangeNotifier {
 
   Future<void> _ended(ProviderError? notice) async {
     _epoch++;
+    // the provider forgot the link that waited in the session that ended: so does the app
     offer = null;
+    invited = false;
     linkNotice = null;
     _set(Phase.out, notice: notice);
     await tokens.clear();
