@@ -21,6 +21,14 @@ pub struct State {
     hold: Option<Hold>,
     pub lists: Vec<Value>,
     pub todos: Vec<Value>,
+    /// `(user id, family id, role)`.
+    pub memberships: Vec<(i64, i64, &'static str)>,
+    /// Invitations as the service answers them, each with the token of its link.
+    pub invitations: Vec<(Value, String)>,
+    /// The body of every `POST /auth/provider`.
+    pub sign_ins: Vec<Value>,
+    /// Whether Google is configured (`GET /auth/config`).
+    pub google: bool,
     issued: u32,
     next_id: i64,
 }
@@ -36,11 +44,26 @@ pub struct Hold {
     pub release: Arc<Notify>,
 }
 
-/// `(user id, username, family id, family name)`: two users who share nothing.
-const USERS: &[(i64, &str, i64, &str)] = &[
-    (1, "demo_mom", 1, "Demo family"),
-    (2, "other_mom", 2, "Other family"),
+/// `(user id, username)`. The first two have a family each and share nothing; the third is a
+/// child of the first one's family; the fourth has none.
+const USERS: &[(i64, &str)] = &[
+    (1, "demo_mom"),
+    (2, "other_mom"),
+    (3, "demo_kid"),
+    (4, "newcomer"),
 ];
+const FAMILIES: &[(i64, &str)] = &[(1, "Demo family"), (2, "Other family")];
+
+/// The ID token the stand-in's Google gives its user `username`, and the nonce it wants.
+pub fn id_token(username: &str) -> String {
+    format!("idtoken-of-{username}")
+}
+pub const NONCE: &str = "a-nonce-of-the-test-0123456789";
+
+fn user_out(id: i64) -> Value {
+    let name = USERS.iter().find(|u| u.0 == id).map_or("gone", |u| u.1);
+    json!({"id": id, "username": name, "first_name": "Demo", "last_name": "Mom"})
+}
 
 #[derive(Clone, Default)]
 pub struct FakeService(pub Arc<Mutex<State>>);
@@ -79,6 +102,8 @@ impl FakeService {
         {
             let mut state = service.0.lock().unwrap();
             state.next_id = 100;
+            state.google = true;
+            state.memberships = vec![(1, 1, "parent"), (2, 2, "parent"), (3, 1, "child")];
             for (id, family_id, title) in [
                 (10, 1, "Groceries"),
                 (11, 1, "Chores"),
@@ -155,10 +180,43 @@ impl State {
         };
         let body = request.body.clone().unwrap_or(Value::Null);
 
-        if (request.method, path) == (Method::Post, "/auth/login") {
-            let user = USERS.iter().find(|u| body["username"] == u.1);
-            let Some(user) = user.filter(|_| body["password"] == PASSWORD) else {
-                return error(401, "invalid_credentials", "invalid username or password");
+        if (request.method, path) == (Method::Get, "/auth/config") {
+            let id = self.google.then_some("web.apps.example");
+            return ok(
+                200,
+                json!({
+                    "google": {"configured": self.google, "web_client_id": id, "ios_client_id": null},
+                    "apple": {"configured": false, "services_id": null, "bundle_id": null},
+                    "facebook": {"configured": false, "app_id": null},
+                }),
+            );
+        }
+        if (request.method, path) == (Method::Post, "/auth/login")
+            || (request.method, path) == (Method::Post, "/auth/provider")
+        {
+            let user = if path == "/auth/login" {
+                let user = USERS.iter().find(|u| body["username"] == u.1);
+                let Some(user) = user.filter(|_| body["password"] == PASSWORD) else {
+                    return error(401, "invalid_credentials", "invalid username or password");
+                };
+                user
+            } else {
+                self.sign_ins.push(body.clone());
+                if body["provider"] != "google" {
+                    return error(
+                        422,
+                        "provider_not_configured",
+                        "sign-in with this provider is not configured",
+                    );
+                }
+                // Google's ID token of a user, asked with the test's nonce; anything else is refused
+                let user = USERS
+                    .iter()
+                    .find(|u| body["id_token"] == id_token(u.1) && body["nonce"] == NONCE);
+                let Some(user) = user else {
+                    return error(401, "provider_refused", "the sign-in was refused");
+                };
+                user
             };
             self.issued += 1;
             let token = format!("token-{}", self.issued);
@@ -181,10 +239,20 @@ impl State {
         else {
             return error(401, "unauthorized", "authentication required");
         };
-        let &(_, username, family, family_name) =
-            USERS.iter().find(|u| u.0 == user).expect("a user");
+        let families: Vec<i64> = self
+            .memberships
+            .iter()
+            .filter(|m| m.0 == user)
+            .map(|m| m.1)
+            .collect();
+        let role = |family: i64| {
+            self.memberships
+                .iter()
+                .find(|m| m.0 == user && m.1 == family)
+                .map(|m| m.2)
+        };
         // a list of another family is "not found", as the service's policy answers
-        let mine = |list: &Value| list["family_id"] == family;
+        let mine = |list: &Value| families.iter().any(|f| list["family_id"] == *f);
         let my_list = |id: i64| self.lists.iter().any(|l| l["id"] == id && mine(l));
         let my_todo = |id: i64| {
             self.todos
@@ -197,23 +265,127 @@ impl State {
                 self.tokens.retain(|(t, _)| *t != token);
                 no_content()
             }
-            (Method::Get, ["me"]) => ok(
-                200,
-                json!({
-                    "user": {"id": user, "username": username, "first_name": "Demo", "last_name": "Mom"},
-                    "families": [{"id": family, "name": family_name, "role": "parent", "members": [
-                        {"id": user, "username": username, "first_name": "Demo", "last_name": "Mom", "role": "parent"},
-                    ]}],
-                }),
-            ),
-            (Method::Get, ["families", _, "lists"]) if id(1) == family => ok(
+            (Method::Get, ["me"]) => {
+                let families: Vec<Value> = FAMILIES
+                    .iter()
+                    .filter(|f| families.contains(&f.0))
+                    .map(|&(family, name)| {
+                        let mut members: Vec<Value> = self
+                            .memberships
+                            .iter()
+                            .filter(|m| m.1 == family)
+                            .map(|m| {
+                                let mut member = user_out(m.0);
+                                member["role"] = json!(m.2);
+                                member
+                            })
+                            .collect();
+                        members.sort_by_key(|m| m["username"].as_str().map(str::to_owned));
+                        json!({
+                            "id": family, "name": name, "role": role(family),
+                            "organiser": role(family) == Some("parent"), "members": members,
+                        })
+                    })
+                    .collect();
+                ok(200, json!({"user": user_out(user), "families": families}))
+            }
+            (Method::Get, ["families", _, "lists"]) if families.contains(&id(1)) => ok(
                 200,
                 self.lists
                     .iter()
-                    .filter(|l| mine(l))
+                    .filter(|l| l["family_id"] == id(1))
                     .map(|l| self.list_out(l))
                     .collect(),
             ),
+            (_, ["families", _, "invitations", ..]) if role(id(1)).is_none() => {
+                error(404, "not_found", "not found")
+            }
+            (_, ["families", _, "invitations", ..]) if role(id(1)) != Some("parent") => error(
+                403,
+                "forbidden",
+                "only an organiser of the family may do this",
+            ),
+            (Method::Get, ["families", _, "invitations"]) => ok(
+                200,
+                self.invitations
+                    .iter()
+                    .rev()
+                    .filter(|(i, _)| i["family_id"] == id(1))
+                    .map(|(i, _)| i.clone())
+                    .collect(),
+            ),
+            (Method::Post, ["families", _, "invitations"]) => {
+                let email = body["email"].as_str().unwrap_or("").trim().to_owned();
+                if !email.contains('@') {
+                    return error(
+                        422,
+                        "validation_failed",
+                        "email: an email address, such as anna@example.org",
+                    );
+                }
+                self.next_id += 1;
+                let invitation = json!({
+                    "id": self.next_id, "family_id": id(1), "email": email,
+                    "role": body["role"].as_str().unwrap_or("child"), "invited_by_id": user,
+                    "created": stamp(self.next_id), "expires": "2099-01-01T10:00:00+00:00",
+                    "accepted_by_id": null, "accepted_by": null, "accepted_at": null,
+                    "revoked_at": null, "is_open": true,
+                });
+                let link = format!("link-{}", self.next_id);
+                self.invitations.push((invitation.clone(), link));
+                ok(201, invitation)
+            }
+            (Method::Delete, ["families", _, "invitations", _]) => {
+                let found = self
+                    .invitations
+                    .iter_mut()
+                    .find(|(i, _)| i["id"] == id(3) && i["family_id"] == id(1));
+                let Some((invitation, _)) = found else {
+                    return error(404, "not_found", "not found");
+                };
+                invitation["revoked_at"] = json!("2026-12-30T10:00:00+00:00");
+                invitation["is_open"] = json!(false);
+                no_content()
+            }
+            (Method::Post, ["invitations", "accept"]) => {
+                let refused = error(
+                    422,
+                    "invitation_refused",
+                    "this invitation link cannot be used: it was used already, was withdrawn, or has expired",
+                );
+                let found = self
+                    .invitations
+                    .iter_mut()
+                    .find(|(_, link)| body["token"] == *link);
+                let Some((invitation, _)) = found else {
+                    return refused;
+                };
+                let family = invitation["family_id"].as_i64().unwrap_or(-1);
+                let name = FAMILIES.iter().find(|f| f.0 == family).map(|f| f.1);
+                let answer = |role: &str, already: bool| {
+                    ok(
+                        200,
+                        json!({"family": {"id": family, "name": name}, "role": role, "already_member": already}),
+                    )
+                };
+                if let Some(mine) = role(family) {
+                    return answer(mine, true);
+                }
+                if invitation["is_open"] != true {
+                    return refused;
+                }
+                invitation["is_open"] = json!(false);
+                invitation["accepted_by_id"] = json!(user);
+                invitation["accepted_by"] = user_out(user);
+                invitation["accepted_at"] = json!("2026-12-30T10:00:00+00:00");
+                let role: &'static str = if invitation["role"] == "parent" {
+                    "parent"
+                } else {
+                    "child"
+                };
+                self.memberships.push((user, family, role));
+                answer(role, false)
+            }
             (Method::Get, ["lists", _]) => {
                 match self.lists.iter().find(|l| l["id"] == id(1) && mine(l)) {
                     Some(list) => {

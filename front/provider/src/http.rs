@@ -56,6 +56,10 @@ pub enum FailureKind {
     Unauthorized,
     /// 401 `invalid_credentials`.
     InvalidCredentials,
+    /// 401 `provider_refused`: a sign-in with a provider's token that the service refused.
+    SignInRefused,
+    /// 403: a member, but not one who may do this (only an organiser invites).
+    Forbidden,
     /// 429.
     RateLimited,
     /// 404.
@@ -162,6 +166,8 @@ fn failure(response: Response) -> Failure {
     let code = text("code").unwrap_or("");
     let kind = match (response.status, code) {
         (401, "invalid_credentials") => FailureKind::InvalidCredentials,
+        (401, "provider_refused") => FailureKind::SignInRefused,
+        (403, _) => FailureKind::Forbidden,
         (401, _) => FailureKind::Unauthorized,
         (404, _) => FailureKind::NotFound,
         (422, _) => FailureKind::Refused,
@@ -283,6 +289,10 @@ mod tests {
             kind(401, "invalid_credentials"),
             FailureKind::InvalidCredentials
         );
+        assert_eq!(kind(401, "provider_refused"), FailureKind::SignInRefused);
+        assert_eq!(kind(403, "forbidden"), FailureKind::Forbidden);
+        assert_eq!(kind(422, "invitation_refused"), FailureKind::Refused);
+        assert_eq!(kind(422, "provider_not_configured"), FailureKind::Refused);
         assert_eq!(kind(404, "not_found"), FailureKind::NotFound);
         assert_eq!(kind(422, "validation_failed"), FailureKind::Refused);
         assert_eq!(kind(422, "not_a_family_member"), FailureKind::Refused);

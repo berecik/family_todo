@@ -15,6 +15,7 @@
 
 use django_orm_bridge::StoreError;
 use family_todo_models::families::family;
+use family_todo_models::families::invitation::{self, InvitationShared, custom::InvitationOpen};
 use family_todo_models::todos::todo::{self, TodoShared};
 use family_todo_models::todos::todo_list;
 use serde::de::DeserializeOwned;
@@ -83,6 +84,135 @@ view! {
     }
 }
 
+view! {
+    /// families.Invitation, with `is_pending` (its `@shared` member). Never the token's hash:
+    /// a secret field is not in a row's JSON form.
+    pub struct Invitation {
+        pub id: i64,
+        pub family_id: i64,
+        pub email: String,
+        pub role: String,
+        pub invited_by_id: Option<i32>,
+        pub created: String,
+        pub expires: String,
+        pub accepted_by_id: Option<i32>,
+        pub accepted_at: Option<String>,
+        pub revoked_at: Option<String>,
+        pub is_pending: bool,
+    }
+}
+
+view! {
+    /// An invitation on the organiser's screen: the row, whether it can still be accepted now
+    /// (`Invitation.is_open(now)`, which takes the clock and so is no member of the row), and
+    /// the user name of who joined with it.
+    pub struct InvitationState {
+        pub invitation: Invitation,
+        pub is_open: bool,
+        pub accepted_by: Option<String>,
+    }
+}
+
+view! {
+    /// A member of a family, as the service shows a user, with their role there.
+    pub struct Member {
+        pub id: i32,
+        pub username: String,
+        pub first_name: String,
+        pub last_name: String,
+        pub role: String,
+    }
+}
+
+view! {
+    /// The screen "Members and invitations" of a family. `can_invite` is the service's word on
+    /// whether the user is an organiser; the invitations are an organiser's to see, and empty
+    /// for anybody else.
+    pub struct FamilyPeople {
+        pub members: Vec<Member>,
+        pub can_invite: bool,
+        pub invitations: Vec<InvitationState>,
+    }
+}
+
+view! {
+    /// The family an invitation link led into, with the sentence to show.
+    pub struct Joined {
+        pub family_id: i64,
+        pub family_name: String,
+        pub role: String,
+        pub already_member: bool,
+        pub message: String,
+    }
+}
+
+view! {
+    /// Which providers the service can sign somebody in with (`GET /auth/config`), and the
+    /// public ids their SDKs need. `not_configured` names the others, to say so on the sign-in
+    /// screen; with none configured (`any_configured` false) the screen shows the password login
+    /// of the demo users. `test_client_id` is only ever set by a test build of the service.
+    pub struct SignInConfig {
+        pub google_configured: bool,
+        pub google_web_client_id: Option<String>,
+        pub google_ios_client_id: Option<String>,
+        pub apple_configured: bool,
+        pub apple_services_id: Option<String>,
+        pub apple_bundle_id: Option<String>,
+        pub facebook_configured: bool,
+        pub facebook_app_id: Option<String>,
+        pub test_client_id: Option<String>,
+        pub any_configured: bool,
+        pub not_configured: Vec<String>,
+    }
+}
+
+impl SignInConfig {
+    /// Reads the service's answer; `None` when it is not one.
+    pub fn of(answer: &Value) -> Option<SignInConfig> {
+        let on = |provider: &str| answer[provider]["configured"].as_bool();
+        let id = |provider: &str, key: &str| answer[provider][key].as_str().map(str::to_owned);
+        let (google, apple, facebook) = (on("google")?, on("apple")?, on("facebook")?);
+        let test = on("test").unwrap_or(false);
+        let named = [("Google", google), ("Apple", apple), ("Facebook", facebook)];
+        Some(SignInConfig {
+            google_configured: google,
+            google_web_client_id: id("google", "web_client_id"),
+            google_ios_client_id: id("google", "ios_client_id"),
+            apple_configured: apple,
+            apple_services_id: id("apple", "services_id"),
+            apple_bundle_id: id("apple", "bundle_id"),
+            facebook_configured: facebook,
+            facebook_app_id: id("facebook", "app_id"),
+            test_client_id: id("test", "client_id").filter(|_| test),
+            any_configured: google || apple || facebook || test,
+            not_configured: named
+                .iter()
+                .filter(|(_, configured)| !configured)
+                .map(|(name, _)| (*name).to_owned())
+                .collect(),
+        })
+    }
+}
+
+impl Joined {
+    /// Reads the service's answer to an accepted invitation.
+    pub fn of(answer: &Value) -> Option<Joined> {
+        let family_name = answer["family"]["name"].as_str()?.to_owned();
+        let already_member = answer["already_member"].as_bool()?;
+        Some(Joined {
+            family_id: answer["family"]["id"].as_i64()?,
+            role: answer["role"].as_str()?.to_owned(),
+            message: if already_member {
+                format!("You are already a member of {family_name}.")
+            } else {
+                format!("You are now a member of {family_name}.")
+            },
+            family_name,
+            already_member,
+        })
+    }
+}
+
 /// A row in its JSON form with its members' values added, read as the view: no field is copied
 /// by hand, so a view cannot show another value than its model holds.
 fn view<M: Serialize, V: DeserializeOwned>(
@@ -108,6 +238,32 @@ impl TodoList {
     /// `open_count` is the store's value of the member (the database's, never counted here).
     pub fn of(row: &todo_list::Model, open_count: i64) -> Result<TodoList, StoreError> {
         view("todos.TodoList", row, [("open_count", open_count.into())])
+    }
+}
+
+impl Invitation {
+    /// `is_pending` is the generated member, run on the row.
+    pub fn of(row: &invitation::Model) -> Result<Invitation, StoreError> {
+        view(
+            "families.Invitation",
+            row,
+            [("is_pending", row.is_pending().into())],
+        )
+    }
+}
+
+impl InvitationState {
+    /// `is_open` is `Invitation.is_open(now)` (models_rs's custom file), on the generated member.
+    pub fn of(
+        row: &invitation::Model,
+        now: django_orm_bridge::types::DateTime,
+        accepted_by: Option<String>,
+    ) -> Result<InvitationState, StoreError> {
+        Ok(InvitationState {
+            invitation: Invitation::of(row)?,
+            is_open: row.is_open(now),
+            accepted_by,
+        })
     }
 }
 
@@ -250,6 +406,7 @@ mod tests {
         assert_view_is::<family::Model, Family>();
         assert_view_is::<todo_list::Model, TodoList>();
         assert_view_is::<todo::Model, Todo>();
+        assert_view_is::<invitation::Model, Invitation>();
 
         let family: family::Model =
             serde_json::from_value(json!({"id": 1, "name": "Demo"})).unwrap();
@@ -262,6 +419,77 @@ mod tests {
         assert_of_attaches_every_member::<todo_list::Model, _>(&TodoList::of(&list, 2).unwrap());
         assert_of_attaches_every_member::<todo::Model, _>(
             &Todo::of(&todo_row(false, None)).unwrap(),
+        );
+    }
+
+    fn invitation_row(
+        expires: &str,
+        accepted: Option<&str>,
+        revoked: Option<&str>,
+    ) -> invitation::Model {
+        serde_json::from_value(json!({
+            "id": 5, "family_id": 1, "email": "gran@example.org", "role": "child", "invited_by_id": 1,
+            "created": "2026-12-14T20:23:07+00:00", "expires": expires,
+            "accepted_by_id": accepted.map(|_| 4), "accepted_at": accepted, "revoked_at": revoked,
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn an_invitation_view_has_the_members_and_never_the_hash() {
+        let at = |text: &str| chrono::DateTime::parse_from_rfc3339(text).unwrap();
+        let now = at("2026-12-15T12:00:00+00:00");
+        let open = invitation_row("2026-12-21T20:23:07+00:00", None, None);
+        let view = InvitationState::of(&open, now, None).unwrap();
+        assert!(view.is_open && view.invitation.is_pending);
+        assert_of_attaches_every_member::<invitation::Model, _>(&{
+            // the model's fields but the secret one, which no JSON form has
+            let mut keys = serde_json::to_value(&view.invitation).unwrap();
+            keys["token_hash"] = json!("left out of every row");
+            keys
+        });
+        assert!(!serde_json::to_string(&view).unwrap().contains("token_hash"));
+        // the end is exclusive, as Django's
+        assert!(
+            !InvitationState::of(&open, at("2026-12-21T20:23:07+00:00"), None)
+                .unwrap()
+                .is_open
+        );
+        let used = invitation_row(
+            "2026-12-21T20:23:07+00:00",
+            Some("2026-12-15T08:00:00+00:00"),
+            None,
+        );
+        let view = InvitationState::of(&used, now, Some("gran".into())).unwrap();
+        assert!(!view.is_open && !view.invitation.is_pending);
+        let revoked = invitation_row(
+            "2026-12-21T20:23:07+00:00",
+            None,
+            Some("2026-12-15T08:00:00+00:00"),
+        );
+        assert!(!InvitationState::of(&revoked, now, None).unwrap().is_open);
+    }
+
+    #[test]
+    fn the_sign_in_config_names_what_is_not_configured() {
+        let answer = json!({
+            "google": {"configured": true, "web_client_id": "web", "ios_client_id": null},
+            "apple": {"configured": false, "services_id": null, "bundle_id": null},
+            "facebook": {"configured": true, "app_id": "123"},
+        });
+        let config = SignInConfig::of(&answer).unwrap();
+        assert_eq!(config.not_configured, ["Apple"]);
+        assert_eq!(
+            (config.facebook_app_id.as_deref(), config.test_client_id),
+            (Some("123"), None)
+        );
+        assert!(SignInConfig::of(&json!({"google": {}})).is_none());
+        // the test provider counts only where a test build of the service says it is configured
+        let mut test = answer.clone();
+        test["test"] = json!({"configured": true, "client_id": "tests"});
+        assert_eq!(
+            SignInConfig::of(&test).unwrap().test_client_id.as_deref(),
+            Some("tests")
         );
     }
 

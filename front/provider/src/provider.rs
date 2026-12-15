@@ -9,8 +9,8 @@ use crate::app;
 use crate::error::{ErrorKind, ProviderError};
 use crate::http::ReqwestTransport;
 use crate::inner::Inner;
-use crate::session::Session;
-use crate::views::{Family, SessionUser, Todo, TodoList};
+use crate::session::{Session, SignInNonce};
+use crate::views::{Family, FamilyPeople, Joined, SessionUser, SignInConfig, Todo, TodoList};
 
 /// The session and the data of Family Todo, for a front.
 ///
@@ -46,6 +46,74 @@ impl Provider {
         password: String,
     ) -> Result<Session, ProviderError> {
         self.inner.login(&username, &password).await
+    }
+
+    /// Which providers (Google, Apple, Facebook) the service can sign somebody in with, and the
+    /// public ids their SDKs need. Ask it before showing the sign-in.
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = signInConfig))]
+    pub async fn sign_in_config(&self) -> Result<SignInConfig, ProviderError> {
+        self.inner.sign_in_config().await
+    }
+
+    /// A nonce for one sign-in with a provider: give the provider's SDK `hashed`, and
+    /// [`Provider::sign_in_with`] the `nonce` with the ID token.
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = newNonce))]
+    pub fn new_nonce(&self) -> Result<SignInNonce, ProviderError> {
+        crate::session::new_nonce()
+    }
+
+    /// Signs in with what a provider's SDK gave: `provider` is `google`, `apple` or `facebook`;
+    /// `token` an ID token with the `nonce` it was asked with, or, without a nonce, a Facebook
+    /// access token. A session as a login's; an invitation link that waited is accepted with it
+    /// (`joined` / `invitation_error` of the answer).
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = signInWith))]
+    pub async fn sign_in_with(
+        &self,
+        provider: String,
+        token: String,
+        nonce: Option<String>,
+    ) -> Result<Session, ProviderError> {
+        self.inner.sign_in_with(&provider, &token, nonce).await
+    }
+
+    /// An invitation link (`/i/<token>`) was opened. Signed in: the user joins the family now.
+    /// Not signed in: the token waits (in memory) for the next login or sign-in, and nothing is
+    /// answered: show the sign-in.
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = openInvitation))]
+    pub async fn open_invitation(&self, token: String) -> Result<Option<Joined>, ProviderError> {
+        self.inner.open_invitation(token).await
+    }
+
+    /// Whether an invitation link waits for a sign-in.
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = hasPendingInvitation))]
+    pub fn has_pending_invitation(&self) -> bool {
+        self.inner.has_pending_invitation()
+    }
+
+    /// A family's members, whether the user may invite, and (for an organiser) its invitations.
+    pub async fn people(&self, family_id: i64) -> Result<FamilyPeople, ProviderError> {
+        self.inner.people(family_id).await
+    }
+
+    /// Invites `email` into the family, as `role` (`parent` or `child`; without: Django's
+    /// default). The service mails the link. The family's people after it.
+    pub async fn invite(
+        &self,
+        family_id: i64,
+        email: String,
+        role: Option<String>,
+    ) -> Result<FamilyPeople, ProviderError> {
+        self.inner.invite(family_id, &email, role).await
+    }
+
+    /// Revokes an invitation that was not accepted. The family's people after it.
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = revokeInvitation))]
+    pub async fn revoke_invitation(
+        &self,
+        family_id: i64,
+        invitation_id: i64,
+    ) -> Result<FamilyPeople, ProviderError> {
+        self.inner.revoke_invitation(family_id, invitation_id).await
     }
 
     /// Continues a session with a token kept from a login. `Unauthorized` when the service no

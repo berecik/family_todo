@@ -475,3 +475,399 @@ async fn only_a_refusal_of_the_current_sessions_token_is_unauthorized() {
     let error = provider.refresh().await.unwrap_err();
     assert_eq!(error.kind, ErrorKind::Unauthorized);
 }
+
+// --- Sign-in with a provider, and invitations
+
+use crate::testing::{NONCE, id_token};
+use crate::views::FamilyPeople;
+
+async fn signed_in(username: &str) -> (Inner<FakeService>, FakeService) {
+    let (provider, service) = provider();
+    let token = id_token(username);
+    let nonce = Some(NONCE.to_owned());
+    provider
+        .sign_in_with("google", &token, nonce)
+        .await
+        .unwrap();
+    service.state().requests.clear();
+    (provider, service)
+}
+
+async fn family_names(provider: &Inner<FakeService>) -> Vec<String> {
+    let families = provider.data(app::families(&provider.store)).await.unwrap();
+    families.into_iter().map(|f| f.name).collect()
+}
+
+/// An invitation into the Demo family, made by its organiser; the token of its link.
+async fn invited(service: &FakeService, email: &str) -> String {
+    let organiser = Inner::new("http://service/", service.clone());
+    organiser.login("demo_mom", PASSWORD).await.unwrap();
+    organiser.invite(1, email, None).await.unwrap();
+    let link = service.state().invitations.last().unwrap().1.clone();
+    service.state().requests.clear();
+    link
+}
+
+#[tokio::test]
+async fn the_sign_in_screen_learns_which_providers_are_configured() {
+    let (provider, service) = provider();
+    let config = provider.sign_in_config().await.unwrap();
+    assert!(config.google_configured && !config.apple_configured && !config.facebook_configured);
+    assert_eq!(
+        config.google_web_client_id.as_deref(),
+        Some("web.apps.example")
+    );
+    assert_eq!(config.not_configured, ["Apple", "Facebook"]);
+    assert!(config.any_configured);
+    assert_eq!(config.test_client_id, None);
+    assert_eq!(service.requests(), ["GET /auth/config"]);
+
+    service.state().google = false;
+    let config = provider.sign_in_config().await.unwrap();
+    assert_eq!(config.not_configured, ["Google", "Apple", "Facebook"]);
+    assert!(!config.any_configured);
+}
+
+#[tokio::test]
+async fn a_sign_in_with_a_provider_is_a_session_as_a_login_is() {
+    let (provider, service) = provider();
+    let nonce = Some(NONCE.to_owned());
+    let session = provider
+        .sign_in_with("google", &id_token("demo_mom"), nonce)
+        .await
+        .unwrap();
+    assert_eq!(
+        (session.token.as_str(), session.user.username.as_str()),
+        ("token-1", "demo_mom")
+    );
+    assert_eq!(
+        (session.joined.clone(), session.invitation_error.clone()),
+        (None, None)
+    );
+    assert_eq!(
+        service.requests(),
+        [
+            "POST /auth/provider",
+            "GET /me",
+            "GET /families/1/lists",
+            "GET /lists/10",
+            "GET /lists/11"
+        ]
+    );
+    // the ID token goes with the nonce it was asked with, and nothing else
+    assert_eq!(
+        service.state().sign_ins,
+        [
+            serde_json::json!({"provider": "google", "id_token": id_token("demo_mom"), "nonce": NONCE})
+        ]
+    );
+    assert_eq!(family_names(&provider).await, ["Demo family"]);
+    // an access token (Facebook on the web) goes alone
+    let _ = provider.sign_in_with("facebook", "EAAB", None).await;
+    assert_eq!(
+        service.state().sign_ins[1],
+        serde_json::json!({"provider": "facebook", "access_token": "EAAB"})
+    );
+}
+
+#[tokio::test]
+async fn a_refused_sign_in_says_so_and_leaves_nobody_signed_in() {
+    let (provider, service) = logged_in().await;
+    let error = provider
+        .sign_in_with(
+            "google",
+            "a-token-google-never-made",
+            Some(NONCE.to_owned()),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(error.kind, ErrorKind::SignInRefused);
+    assert!(
+        error.message.contains("sign-in was refused"),
+        "{}",
+        error.message
+    );
+    // trying to sign in ended the session there was, as a login does
+    let error = provider
+        .data(app::families(&provider.store))
+        .await
+        .unwrap_err();
+    assert_eq!(error.kind, ErrorKind::Unauthorized);
+    // a provider that is not configured: the service's words
+    let error = provider
+        .sign_in_with("apple", "x", Some(NONCE.to_owned()))
+        .await
+        .unwrap_err();
+    assert_eq!(error.kind, ErrorKind::Refused);
+    assert!(error.message.contains("not configured"));
+    assert_eq!(
+        service.requests(),
+        ["POST /auth/provider", "POST /auth/provider"]
+    );
+}
+
+#[tokio::test]
+async fn a_link_opened_before_the_sign_in_waits_and_is_accepted_right_after_it() {
+    let (provider, service) = provider();
+    let link = invited(&service, "new@example.org").await;
+    // nobody is signed in: the token waits, in memory, and nothing is asked
+    assert_eq!(provider.open_invitation(link.clone()).await.unwrap(), None);
+    assert!(provider.has_pending_invitation());
+    assert!(service.requests().is_empty());
+
+    let nonce = Some(NONCE.to_owned());
+    let session = provider
+        .sign_in_with("google", &id_token("newcomer"), nonce)
+        .await
+        .unwrap();
+    assert_eq!(
+        service.requests(),
+        [
+            "POST /auth/provider",
+            "POST /invitations/accept",
+            "GET /me",
+            "GET /families/1/lists",
+            "GET /lists/10",
+            "GET /lists/11"
+        ]
+    );
+    let joined = session.joined.unwrap();
+    assert_eq!(
+        (
+            joined.family_id,
+            joined.family_name.as_str(),
+            joined.already_member
+        ),
+        (1, "Demo family", false)
+    );
+    assert_eq!(joined.message, "You are now a member of Demo family.");
+    assert_eq!(session.invitation_error, None);
+    // the member sees the family's lists at once
+    assert_eq!(family_names(&provider).await, ["Demo family"]);
+    assert_eq!(
+        open_counts(&provider).await,
+        counts(&[("Chores", 1), ("Groceries", 3)])
+    );
+    // the token waited once: the next sign-in accepts nothing
+    assert!(!provider.has_pending_invitation());
+    service.state().requests.clear();
+    provider.login("newcomer", PASSWORD).await.unwrap();
+    assert!(
+        !service
+            .requests()
+            .contains(&"POST /invitations/accept".to_owned())
+    );
+}
+
+#[tokio::test]
+async fn a_signed_in_user_accepts_at_once() {
+    let (provider, service) = signed_in("other_mom").await;
+    let link = invited(&service, "other@example.org").await;
+    let joined = provider
+        .open_invitation(link.clone())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (joined.family_name.as_str(), joined.role.as_str()),
+        ("Demo family", "child")
+    );
+    assert!(!provider.has_pending_invitation());
+    assert_eq!(service.requests()[0], "POST /invitations/accept");
+    assert_eq!(
+        family_names(&provider).await,
+        ["Demo family", "Other family"]
+    );
+    // again: a member already, said so, and still a success
+    let again = provider.open_invitation(link).await.unwrap().unwrap();
+    assert!(again.already_member);
+    assert_eq!(again.message, "You are already a member of Demo family.");
+}
+
+#[tokio::test]
+async fn a_link_that_cannot_be_used_says_so_and_the_sign_in_still_stands() {
+    // at once
+    let (provider, service) = signed_in("other_mom").await;
+    let error = provider
+        .open_invitation("no-such-link".to_owned())
+        .await
+        .unwrap_err();
+    assert_eq!(error.kind, ErrorKind::Refused);
+    assert!(
+        error.message.contains("cannot be used"),
+        "{}",
+        error.message
+    );
+    assert_eq!(family_names(&provider).await, ["Other family"]);
+
+    // through a sign-in: the session is given, with what happened to the link
+    let (provider, _) = (Inner::new("http://service/", service.clone()), ());
+    assert_eq!(
+        provider
+            .open_invitation("no-such-link".to_owned())
+            .await
+            .unwrap(),
+        None
+    );
+    let nonce = Some(NONCE.to_owned());
+    let session = provider
+        .sign_in_with("google", &id_token("newcomer"), nonce)
+        .await
+        .unwrap();
+    assert_eq!(session.joined, None);
+    assert!(session.invitation_error.unwrap().contains("cannot be used"));
+    assert!(family_names(&provider).await.is_empty());
+    assert!(!provider.has_pending_invitation());
+}
+
+#[tokio::test]
+async fn a_refused_sign_in_keeps_the_link_waiting_for_the_next_one() {
+    let (provider, service) = provider();
+    let link = invited(&service, "new@example.org").await;
+    provider.open_invitation(link).await.unwrap();
+    let nonce = || Some(NONCE.to_owned());
+    provider
+        .sign_in_with("google", "refused", nonce())
+        .await
+        .unwrap_err();
+    assert!(provider.has_pending_invitation());
+    let session = provider
+        .sign_in_with("google", &id_token("newcomer"), nonce())
+        .await
+        .unwrap();
+    assert!(session.joined.is_some());
+}
+
+fn emails(people: &FamilyPeople) -> Vec<(&str, bool)> {
+    people
+        .invitations
+        .iter()
+        .map(|i| (i.invitation.email.as_str(), i.is_open))
+        .collect()
+}
+
+#[tokio::test]
+async fn an_organiser_sees_members_and_invitations_invites_and_revokes() {
+    let (provider, service) = logged_in().await;
+    let people = provider.people(1).await.unwrap();
+    assert!(people.can_invite);
+    let members: Vec<(&str, &str)> = people
+        .members
+        .iter()
+        .map(|m| (m.username.as_str(), m.role.as_str()))
+        .collect();
+    assert_eq!(members, [("demo_kid", "child"), ("demo_mom", "parent")]);
+    assert!(people.invitations.is_empty());
+    assert_eq!(
+        service.requests(),
+        ["GET /me", "GET /families/1/invitations"]
+    );
+
+    let people = provider
+        .invite(1, " gran@example.org ", Some("parent".to_owned()))
+        .await
+        .unwrap();
+    assert_eq!(emails(&people), [("gran@example.org", true)]);
+    let first = &people.invitations[0];
+    // the row is the generated model's, the members are the generated members
+    assert!(first.invitation.is_pending && first.invitation.role == "parent");
+    assert_eq!(first.accepted_by, None);
+    let people = provider.invite(1, "uncle@example.org", None).await.unwrap();
+    assert_eq!(
+        emails(&people),
+        [("uncle@example.org", true), ("gran@example.org", true)]
+    );
+
+    // a refused address: the service's words, nothing added
+    let error = provider
+        .invite(1, "not an address", None)
+        .await
+        .unwrap_err();
+    assert_eq!(error.kind, ErrorKind::Refused);
+    assert!(error.message.starts_with("email:"));
+
+    let people = provider
+        .revoke_invitation(1, first.invitation.id)
+        .await
+        .unwrap();
+    assert_eq!(
+        emails(&people),
+        [("uncle@example.org", true), ("gran@example.org", false)]
+    );
+    assert!(!people.invitations[1].invitation.is_pending);
+
+    // somebody joins with the other link: the organiser sees who
+    let link = service.state().invitations[1].1.clone();
+    let (guest, _) = (Inner::new("http://service/", service.clone()), ());
+    guest.login("newcomer", PASSWORD).await.unwrap();
+    guest.open_invitation(link).await.unwrap();
+    let people = provider.people(1).await.unwrap();
+    assert_eq!(
+        people.invitations[0].accepted_by.as_deref(),
+        Some("newcomer")
+    );
+    assert!(!people.invitations[0].is_open);
+    assert_eq!(people.members.len(), 3);
+}
+
+#[tokio::test]
+async fn a_member_who_is_no_organiser_sees_the_members_and_is_not_asked_to_invite() {
+    let (provider, service) = signed_in("demo_kid").await;
+    let people = provider.people(1).await.unwrap();
+    assert!(!people.can_invite);
+    assert_eq!(people.members.len(), 2);
+    assert!(people.invitations.is_empty());
+    assert_eq!(
+        service.requests(),
+        ["GET /me"],
+        "the invitations are not even asked for"
+    );
+    // and the service refuses the attempt, in its own words
+    let error = provider.invite(1, "x@example.org", None).await.unwrap_err();
+    assert_eq!(error.kind, ErrorKind::Refused);
+    assert!(error.message.contains("organiser"), "{}", error.message);
+    // a family that is not the user's
+    assert_eq!(
+        provider.people(2).await.unwrap_err().kind,
+        ErrorKind::NotFound
+    );
+}
+
+#[tokio::test]
+async fn invitations_of_one_session_do_not_reach_the_next() {
+    let (provider, service) = logged_in().await;
+    provider.invite(1, "gran@example.org", None).await.unwrap();
+    assert_eq!(provider.store.held_json("families.Invitation").len(), 1);
+    // the organiser's screen is being read when the user logs out and a child signs in
+    let hold = service.hold("GET /families/1/invitations", false);
+    let (reading, _) = tokio::join!(provider.people(1), async {
+        hold.arrived.notified().await;
+        provider.logout().await.unwrap();
+        let nonce = Some(NONCE.to_owned());
+        provider
+            .sign_in_with("google", &id_token("demo_kid"), nonce)
+            .await
+            .unwrap();
+        hold.release.notify_one();
+    });
+    assert_eq!(reading.unwrap_err().kind, ErrorKind::Superseded);
+    assert!(provider.store.held_json("families.Invitation").is_empty());
+}
+
+#[test]
+fn a_nonce_is_random_and_comes_with_the_hash_the_provider_is_given() {
+    let (a, b) = (
+        crate::session::new_nonce().unwrap(),
+        crate::session::new_nonce().unwrap(),
+    );
+    assert_ne!(a.nonce, b.nonce);
+    assert_eq!(a.nonce.len(), 43);
+    assert_eq!(a.hashed.len(), 64);
+    // hashlib.sha256(b"abc").hexdigest()
+    assert_eq!(
+        crate::session::hashed_nonce("abc"),
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    );
+    assert_eq!(a.hashed, crate::session::hashed_nonce(&a.nonce));
+    assert!(!format!("{a:?}").contains(&a.nonce));
+}

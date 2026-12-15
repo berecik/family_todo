@@ -30,6 +30,11 @@
 //! `families.Membership` stay unheld and answer `NotCached`); one round trip instead of one per
 //! list on [`AppStore::sync`]; changes made by others without a `sync`.
 //!
+//! Invitations and sign-in are not data access and stay endpoints of their own in 0.5 too
+//! (docs/product-design.md): [`AppStore::people`], [`AppStore::invite`], [`AppStore::revoke`]
+//! and [`AppStore::accept`] call them, under the same rule about sessions, and put the rows they
+//! answer in the memory, where `app` reads them through the generated model.
+//!
 //! **Sessions do not leak into each other.** Every change of the token ([`AppStore::start`])
 //! starts a new generation and empties the memory at once, under one lock. An operation that
 //! awaits the service holds the generation, token and memory it began with (`Held`) and checks
@@ -71,7 +76,27 @@ fn session_over() -> StoreError {
 }
 
 /// The models whose every reachable row a `sync` loads; the others answer `NotCached`.
-const HELD: &[&str] = &["families.Family", "todos.TodoList", "todos.Todo"];
+/// `families.Invitation` is held too, and filled per family by [`AppStore::people`]: an
+/// organiser's rows, read when their screen is opened.
+/// `accounts.OutgoingEmail` is held as what a user may see of it: no row (the memory's delete
+/// of an invitation asks for the rows that go with it).
+const HELD: &[&str] = &[
+    "families.Family",
+    "todos.TodoList",
+    "todos.Todo",
+    "families.Invitation",
+    "accounts.OutgoingEmail",
+];
+
+/// What the service says of a family's people beyond the rows: the members as it shows users
+/// (no whole rows, see above), whether the user is an organiser, and the user names of those
+/// who joined by an invitation, by the invitation's key. The invitations themselves are rows of
+/// the memory, read through the generated model.
+pub struct People {
+    pub members: Vec<Value>,
+    pub organiser: bool,
+    pub joined: Vec<(i64, String)>,
+}
 
 /// The service's endpoints for a model's writes, and the fields each takes (api/README.md).
 /// Hand-written per model: the remote store needs none of it.
@@ -280,7 +305,9 @@ impl<T: Transport> AppStore<T> {
             FailureKind::NotFound => StoreError::DoesNotExist {
                 model: label.to_owned(),
             },
-            FailureKind::Refused => refused(failure.message),
+            FailureKind::Refused | FailureKind::Forbidden => refused(failure.message),
+            // not an answer to a request with a token
+            FailureKind::SignInRefused => StoreError::Backend(failure.message),
             FailureKind::Unauthorized | FailureKind::InvalidCredentials => {
                 self.refused_generation
                     .store(held.generation, Ordering::SeqCst);
@@ -342,6 +369,123 @@ impl<T: Transport> AppStore<T> {
         self.still(&held)?;
         *memory = Arc::new(fresh);
         Ok(user)
+    }
+
+    /// The people of a family: `/me` for its members and whether the user is an organiser, and,
+    /// for an organiser, the family's invitations, put in the memory in place of those it held.
+    pub async fn people(&self, family_id: i64) -> Result<People, StoreError> {
+        let held = self.held();
+        let me = self
+            .call(&held, Method::Get, "/me", None, "families.Family")
+            .await?;
+        let family = items(&me["families"], "/me")?
+            .into_iter()
+            .find(|f| f["id"] == family_id)
+            .ok_or_else(|| StoreError::DoesNotExist {
+                model: "families.Family".to_owned(),
+            })?;
+        let organiser = family["organiser"] == true;
+        let mut joined = Vec::new();
+        if organiser {
+            let rows = self.read_invitations(&held, family_id).await?;
+            for row in &rows {
+                if let (Some(id), Some(name)) =
+                    (row["id"].as_i64(), row["accepted_by"]["username"].as_str())
+                {
+                    joined.push((id, name.to_owned()));
+                }
+            }
+        }
+        self.still(&held)?;
+        Ok(People {
+            members: items(&family["members"], "/me")?,
+            organiser,
+            joined,
+        })
+    }
+
+    /// The family's invitations from the service into `held`'s memory, replacing the ones held.
+    async fn read_invitations(
+        &self,
+        held: &Held,
+        family_id: i64,
+    ) -> Result<Vec<Value>, StoreError> {
+        use family_todo_models::families::invitation;
+        let path = format!("/families/{family_id}/invitations");
+        let answered = self
+            .call(held, Method::Get, &path, None, "families.Family")
+            .await?;
+        let answered = items(&answered, &path)?;
+        let memory = &held.memory;
+        load(memory, "families.Invitation", &answered)?;
+        // invitations of the family that the service no longer has (deleted in Django's admin)
+        for gone in memory
+            .rows_json("families.Invitation")?
+            .iter()
+            .filter(|row| {
+                row["family_id"] == family_id && !answered.iter().any(|a| a["id"] == row["id"])
+            })
+        {
+            if let Some(pk) = gone["id"].as_i64() {
+                memory.delete::<invitation::Model>(pk).await?;
+            }
+        }
+        Ok(answered)
+    }
+
+    /// `POST /families/{id}/invitations`: the service makes the invitation (its token, its
+    /// expiry) and queues its email; the row it answers is put in the memory. Not
+    /// `objects.create`: a client has no token hash and no expiry to give.
+    pub async fn invite(
+        &self,
+        family_id: i64,
+        email: &str,
+        role: Option<&str>,
+    ) -> Result<(), StoreError> {
+        let held = self.held();
+        let mut body = Map::new();
+        body.insert("email".to_owned(), email.into());
+        if let Some(role) = role {
+            body.insert("role".to_owned(), role.into());
+        }
+        let path = format!("/families/{family_id}/invitations");
+        let answered = self
+            .call(
+                &held,
+                Method::Post,
+                &path,
+                Some(Value::Object(body)),
+                "families.Family",
+            )
+            .await?;
+        load(&held.memory, "families.Invitation", &[answered])?;
+        self.still(&held)
+    }
+
+    /// `DELETE /families/{id}/invitations/{invitation_id}`: the link stops working. The row
+    /// stays (revoked), so this is no `delete()`.
+    pub async fn revoke(&self, family_id: i64, invitation_id: i64) -> Result<(), StoreError> {
+        let held = self.held();
+        let path = format!("/families/{family_id}/invitations/{invitation_id}");
+        self.call(&held, Method::Delete, &path, None, "families.Invitation")
+            .await?;
+        self.still(&held)
+    }
+
+    /// `POST /invitations/accept`: the user joins the family of the link whose token this is.
+    /// The service's answer; the rows follow with the next [`AppStore::sync`]. The token goes
+    /// into the request and nowhere else.
+    pub async fn accept(&self, link_token: &str) -> Result<Value, StoreError> {
+        let held = self.held();
+        let body = serde_json::json!({"token": link_token});
+        self.call(
+            &held,
+            Method::Post,
+            "/invitations/accept",
+            Some(body),
+            "families.Invitation",
+        )
+        .await
     }
 
     /// After a write to a todo: the list again, for the database's `open_count` (never counted

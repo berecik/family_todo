@@ -20,6 +20,17 @@ abstract class Provider implements RustOpaqueInterface {
   /// The user's families, by name.
   Future<List<Family>> families();
 
+  /// Whether an invitation link waits for a sign-in.
+  Future<bool> hasPendingInvitation();
+
+  /// Invites `email` into the family, as `role` (`parent` or `child`; without: Django's
+  /// default). The service mails the link. The family's people after it.
+  Future<FamilyPeople> invite({
+    required PlatformInt64 familyId,
+    required String email,
+    String? role,
+  });
+
   /// The lists of a family, in Django's order, with their `open_count`.
   Future<List<TodoList>> lists({required PlatformInt64 familyId});
 
@@ -31,11 +42,23 @@ abstract class Provider implements RustOpaqueInterface {
   /// lives until it expires).
   Future<void> logout();
 
+  /// A nonce for one sign-in with a provider: give the provider's SDK `hashed`, and
+  /// [`Provider::sign_in_with`] the `nonce` with the ID token.
+  Future<SignInNonce> newNonce();
+
   /// A provider for the service at `base_url` (such as `https://todo.example/api`). The host
   /// app decides the URL; nothing here reads an environment. Outside a browser (which has its
   /// own rules, and says "not secure") the URL must be https, or http to this machine.
   static Future<Provider> open({required String baseUrl}) =>
       RustLib.instance.api.crateProviderProviderOpen(baseUrl: baseUrl);
+
+  /// An invitation link (`/i/<token>`) was opened. Signed in: the user joins the family now.
+  /// Not signed in: the token waits (in memory) for the next login or sign-in, and nothing is
+  /// answered: show the sign-in.
+  Future<Joined?> openInvitation({required String token});
+
+  /// A family's members, whether the user may invite, and (for an organiser) its invitations.
+  Future<FamilyPeople> people({required PlatformInt64 familyId});
 
   /// Reads the user's data again (what others changed).
   Future<SessionUser> refresh();
@@ -49,7 +72,27 @@ abstract class Provider implements RustOpaqueInterface {
   /// longer takes it: forget the token and show the login.
   Future<SessionUser> resume({required String token});
 
+  /// Revokes an invitation that was not accepted. The family's people after it.
+  Future<FamilyPeople> revokeInvitation({
+    required PlatformInt64 familyId,
+    required PlatformInt64 invitationId,
+  });
+
   Future<Todo> setTodoDone({required PlatformInt64 todoId, required bool done});
+
+  /// Which providers (Google, Apple, Facebook) the service can sign somebody in with, and the
+  /// public ids their SDKs need. Ask it before showing the sign-in.
+  Future<SignInConfig> signInConfig();
+
+  /// Signs in with what a provider's SDK gave: `provider` is `google`, `apple` or `facebook`;
+  /// `token` an ID token with the `nonce` it was asked with, or, without a nonce, a Facebook
+  /// access token. A session as a login's; an invitation link that waited is accepted with it
+  /// (`joined` / `invitation_error` of the answer).
+  Future<Session> signInWith({
+    required String provider,
+    required String token,
+    String? nonce,
+  });
 
   /// The todos of a list, in Django's order.
   Future<List<Todo>> todos({required PlatformInt64 listId});

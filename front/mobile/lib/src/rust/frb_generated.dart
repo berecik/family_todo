@@ -70,7 +70,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.11.1';
 
   @override
-  int get rustContentHash => 245819057;
+  int get rustContentHash => -1674850366;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -94,6 +94,17 @@ abstract class RustLibApi extends BaseApi {
 
   Future<List<Family>> crateProviderProviderFamilies({required Provider that});
 
+  Future<bool> crateProviderProviderHasPendingInvitation({
+    required Provider that,
+  });
+
+  Future<FamilyPeople> crateProviderProviderInvite({
+    required Provider that,
+    required PlatformInt64 familyId,
+    required String email,
+    String? role,
+  });
+
   Future<List<TodoList>> crateProviderProviderLists({
     required Provider that,
     required PlatformInt64 familyId,
@@ -107,7 +118,19 @@ abstract class RustLibApi extends BaseApi {
 
   Future<void> crateProviderProviderLogout({required Provider that});
 
+  Future<SignInNonce> crateProviderProviderNewNonce({required Provider that});
+
   Future<Provider> crateProviderProviderOpen({required String baseUrl});
+
+  Future<Joined?> crateProviderProviderOpenInvitation({
+    required Provider that,
+    required String token,
+  });
+
+  Future<FamilyPeople> crateProviderProviderPeople({
+    required Provider that,
+    required PlatformInt64 familyId,
+  });
 
   Future<SessionUser> crateProviderProviderRefresh({required Provider that});
 
@@ -122,10 +145,27 @@ abstract class RustLibApi extends BaseApi {
     required String token,
   });
 
+  Future<FamilyPeople> crateProviderProviderRevokeInvitation({
+    required Provider that,
+    required PlatformInt64 familyId,
+    required PlatformInt64 invitationId,
+  });
+
   Future<Todo> crateProviderProviderSetTodoDone({
     required Provider that,
     required PlatformInt64 todoId,
     required bool done,
+  });
+
+  Future<SignInConfig> crateProviderProviderSignInConfig({
+    required Provider that,
+  });
+
+  Future<Session> crateProviderProviderSignInWith({
+    required Provider that,
+    required String provider,
+    required String token,
+    String? nonce,
   });
 
   Future<List<Todo>> crateProviderProviderTodos({
@@ -260,6 +300,84 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "Provider_families", argNames: ["that"]);
 
   @override
+  Future<bool> crateProviderProviderHasPendingInvitation({
+    required Provider that,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerProvider(
+            that,
+            serializer,
+          );
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 4,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateProviderProviderHasPendingInvitationConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateProviderProviderHasPendingInvitationConstMeta =>
+      const TaskConstMeta(
+        debugName: "Provider_has_pending_invitation",
+        argNames: ["that"],
+      );
+
+  @override
+  Future<FamilyPeople> crateProviderProviderInvite({
+    required Provider that,
+    required PlatformInt64 familyId,
+    required String email,
+    String? role,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerProvider(
+            that,
+            serializer,
+          );
+          sse_encode_i_64(familyId, serializer);
+          sse_encode_String(email, serializer);
+          sse_encode_opt_String(role, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 5,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_family_people,
+          decodeErrorData: sse_decode_provider_error,
+        ),
+        constMeta: kCrateProviderProviderInviteConstMeta,
+        argValues: [that, familyId, email, role],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateProviderProviderInviteConstMeta =>
+      const TaskConstMeta(
+        debugName: "Provider_invite",
+        argNames: ["that", "familyId", "email", "role"],
+      );
+
+  @override
   Future<List<TodoList>> crateProviderProviderLists({
     required Provider that,
     required PlatformInt64 familyId,
@@ -276,7 +394,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 4,
+            funcId: 6,
             port: port_,
           );
         },
@@ -315,7 +433,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 5,
+            funcId: 7,
             port: port_,
           );
         },
@@ -348,7 +466,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 6,
+            funcId: 8,
             port: port_,
           );
         },
@@ -367,6 +485,37 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "Provider_logout", argNames: ["that"]);
 
   @override
+  Future<SignInNonce> crateProviderProviderNewNonce({required Provider that}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerProvider(
+            that,
+            serializer,
+          );
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 9,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_sign_in_nonce,
+          decodeErrorData: sse_decode_provider_error,
+        ),
+        constMeta: kCrateProviderProviderNewNonceConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateProviderProviderNewNonceConstMeta =>
+      const TaskConstMeta(debugName: "Provider_new_nonce", argNames: ["that"]);
+
+  @override
   Future<Provider> crateProviderProviderOpen({required String baseUrl}) {
     return handler.executeNormal(
       NormalTask(
@@ -376,7 +525,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 7,
+            funcId: 10,
             port: port_,
           );
         },
@@ -396,6 +545,82 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "Provider_open", argNames: ["baseUrl"]);
 
   @override
+  Future<Joined?> crateProviderProviderOpenInvitation({
+    required Provider that,
+    required String token,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerProvider(
+            that,
+            serializer,
+          );
+          sse_encode_String(token, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 11,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_opt_box_autoadd_joined,
+          decodeErrorData: sse_decode_provider_error,
+        ),
+        constMeta: kCrateProviderProviderOpenInvitationConstMeta,
+        argValues: [that, token],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateProviderProviderOpenInvitationConstMeta =>
+      const TaskConstMeta(
+        debugName: "Provider_open_invitation",
+        argNames: ["that", "token"],
+      );
+
+  @override
+  Future<FamilyPeople> crateProviderProviderPeople({
+    required Provider that,
+    required PlatformInt64 familyId,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerProvider(
+            that,
+            serializer,
+          );
+          sse_encode_i_64(familyId, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 12,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_family_people,
+          decodeErrorData: sse_decode_provider_error,
+        ),
+        constMeta: kCrateProviderProviderPeopleConstMeta,
+        argValues: [that, familyId],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateProviderProviderPeopleConstMeta =>
+      const TaskConstMeta(
+        debugName: "Provider_people",
+        argNames: ["that", "familyId"],
+      );
+
+  @override
   Future<SessionUser> crateProviderProviderRefresh({required Provider that}) {
     return handler.executeNormal(
       NormalTask(
@@ -408,7 +633,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 8,
+            funcId: 13,
             port: port_,
           );
         },
@@ -445,7 +670,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 9,
+            funcId: 14,
             port: port_,
           );
         },
@@ -483,7 +708,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 10,
+            funcId: 15,
             port: port_,
           );
         },
@@ -505,6 +730,46 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<FamilyPeople> crateProviderProviderRevokeInvitation({
+    required Provider that,
+    required PlatformInt64 familyId,
+    required PlatformInt64 invitationId,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerProvider(
+            that,
+            serializer,
+          );
+          sse_encode_i_64(familyId, serializer);
+          sse_encode_i_64(invitationId, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 16,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_family_people,
+          decodeErrorData: sse_decode_provider_error,
+        ),
+        constMeta: kCrateProviderProviderRevokeInvitationConstMeta,
+        argValues: [that, familyId, invitationId],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateProviderProviderRevokeInvitationConstMeta =>
+      const TaskConstMeta(
+        debugName: "Provider_revoke_invitation",
+        argNames: ["that", "familyId", "invitationId"],
+      );
+
+  @override
   Future<Todo> crateProviderProviderSetTodoDone({
     required Provider that,
     required PlatformInt64 todoId,
@@ -523,7 +788,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 11,
+            funcId: 17,
             port: port_,
           );
         },
@@ -545,6 +810,84 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<SignInConfig> crateProviderProviderSignInConfig({
+    required Provider that,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerProvider(
+            that,
+            serializer,
+          );
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 18,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_sign_in_config,
+          decodeErrorData: sse_decode_provider_error,
+        ),
+        constMeta: kCrateProviderProviderSignInConfigConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateProviderProviderSignInConfigConstMeta =>
+      const TaskConstMeta(
+        debugName: "Provider_sign_in_config",
+        argNames: ["that"],
+      );
+
+  @override
+  Future<Session> crateProviderProviderSignInWith({
+    required Provider that,
+    required String provider,
+    required String token,
+    String? nonce,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerProvider(
+            that,
+            serializer,
+          );
+          sse_encode_String(provider, serializer);
+          sse_encode_String(token, serializer);
+          sse_encode_opt_String(nonce, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 19,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_session,
+          decodeErrorData: sse_decode_provider_error,
+        ),
+        constMeta: kCrateProviderProviderSignInWithConstMeta,
+        argValues: [that, provider, token, nonce],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateProviderProviderSignInWithConstMeta =>
+      const TaskConstMeta(
+        debugName: "Provider_sign_in_with",
+        argNames: ["that", "provider", "token", "nonce"],
+      );
+
+  @override
   Future<List<Todo>> crateProviderProviderTodos({
     required Provider that,
     required PlatformInt64 listId,
@@ -561,7 +904,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 12,
+            funcId: 20,
             port: port_,
           );
         },
@@ -635,6 +978,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  Joined dco_decode_box_autoadd_joined(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_joined(raw);
+  }
+
+  @protected
   int dco_decode_box_autoadd_u_32(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw as int;
@@ -656,6 +1005,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  FamilyPeople dco_decode_family_people(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    return FamilyPeople(
+      members: dco_decode_list_member(arr[0]),
+      canInvite: dco_decode_bool(arr[1]),
+      invitations: dco_decode_list_invitation_state(arr[2]),
+    );
+  }
+
+  @protected
   int dco_decode_i_32(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw as int;
@@ -668,9 +1030,76 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  Invitation dco_decode_invitation(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 11)
+      throw Exception('unexpected arr length: expect 11 but see ${arr.length}');
+    return Invitation(
+      id: dco_decode_i_64(arr[0]),
+      familyId: dco_decode_i_64(arr[1]),
+      email: dco_decode_String(arr[2]),
+      role: dco_decode_String(arr[3]),
+      invitedById: dco_decode_opt_box_autoadd_i_32(arr[4]),
+      created: dco_decode_String(arr[5]),
+      expires: dco_decode_String(arr[6]),
+      acceptedById: dco_decode_opt_box_autoadd_i_32(arr[7]),
+      acceptedAt: dco_decode_opt_String(arr[8]),
+      revokedAt: dco_decode_opt_String(arr[9]),
+      isPending: dco_decode_bool(arr[10]),
+    );
+  }
+
+  @protected
+  InvitationState dco_decode_invitation_state(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    return InvitationState(
+      invitation: dco_decode_invitation(arr[0]),
+      isOpen: dco_decode_bool(arr[1]),
+      acceptedBy: dco_decode_opt_String(arr[2]),
+    );
+  }
+
+  @protected
+  Joined dco_decode_joined(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 5)
+      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
+    return Joined(
+      familyId: dco_decode_i_64(arr[0]),
+      familyName: dco_decode_String(arr[1]),
+      role: dco_decode_String(arr[2]),
+      alreadyMember: dco_decode_bool(arr[3]),
+      message: dco_decode_String(arr[4]),
+    );
+  }
+
+  @protected
+  List<String> dco_decode_list_String(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_String).toList();
+  }
+
+  @protected
   List<Family> dco_decode_list_family(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>).map(dco_decode_family).toList();
+  }
+
+  @protected
+  List<InvitationState> dco_decode_list_invitation_state(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_invitation_state).toList();
+  }
+
+  @protected
+  List<Member> dco_decode_list_member(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_member).toList();
   }
 
   @protected
@@ -692,6 +1121,21 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  Member dco_decode_member(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 5)
+      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
+    return Member(
+      id: dco_decode_i_32(arr[0]),
+      username: dco_decode_String(arr[1]),
+      firstName: dco_decode_String(arr[2]),
+      lastName: dco_decode_String(arr[3]),
+      role: dco_decode_String(arr[4]),
+    );
+  }
+
+  @protected
   String? dco_decode_opt_String(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_String(raw);
@@ -701,6 +1145,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   int? dco_decode_opt_box_autoadd_i_32(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_box_autoadd_i_32(raw);
+  }
+
+  @protected
+  Joined? dco_decode_opt_box_autoadd_joined(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_joined(raw);
   }
 
   @protected
@@ -727,12 +1177,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   Session dco_decode_session(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 3)
-      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    if (arr.length != 5)
+      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
     return Session(
       token: dco_decode_String(arr[0]),
       expires: dco_decode_String(arr[1]),
       user: dco_decode_session_user(arr[2]),
+      joined: dco_decode_opt_box_autoadd_joined(arr[3]),
+      invitationError: dco_decode_opt_String(arr[4]),
     );
   }
 
@@ -747,6 +1199,39 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       username: dco_decode_String(arr[1]),
       firstName: dco_decode_String(arr[2]),
       lastName: dco_decode_String(arr[3]),
+    );
+  }
+
+  @protected
+  SignInConfig dco_decode_sign_in_config(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 11)
+      throw Exception('unexpected arr length: expect 11 but see ${arr.length}');
+    return SignInConfig(
+      googleConfigured: dco_decode_bool(arr[0]),
+      googleWebClientId: dco_decode_opt_String(arr[1]),
+      googleIosClientId: dco_decode_opt_String(arr[2]),
+      appleConfigured: dco_decode_bool(arr[3]),
+      appleServicesId: dco_decode_opt_String(arr[4]),
+      appleBundleId: dco_decode_opt_String(arr[5]),
+      facebookConfigured: dco_decode_bool(arr[6]),
+      facebookAppId: dco_decode_opt_String(arr[7]),
+      testClientId: dco_decode_opt_String(arr[8]),
+      anyConfigured: dco_decode_bool(arr[9]),
+      notConfigured: dco_decode_list_String(arr[10]),
+    );
+  }
+
+  @protected
+  SignInNonce dco_decode_sign_in_nonce(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2)
+      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    return SignInNonce(
+      nonce: dco_decode_String(arr[0]),
+      hashed: dco_decode_String(arr[1]),
     );
   }
 
@@ -867,6 +1352,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  Joined sse_decode_box_autoadd_joined(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_joined(deserializer));
+  }
+
+  @protected
   int sse_decode_box_autoadd_u_32(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_u_32(deserializer));
@@ -888,6 +1379,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  FamilyPeople sse_decode_family_people(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_members = sse_decode_list_member(deserializer);
+    var var_canInvite = sse_decode_bool(deserializer);
+    var var_invitations = sse_decode_list_invitation_state(deserializer);
+    return FamilyPeople(
+      members: var_members,
+      canInvite: var_canInvite,
+      invitations: var_invitations,
+    );
+  }
+
+  @protected
   int sse_decode_i_32(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return deserializer.buffer.getInt32();
@@ -900,6 +1404,77 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  Invitation sse_decode_invitation(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_id = sse_decode_i_64(deserializer);
+    var var_familyId = sse_decode_i_64(deserializer);
+    var var_email = sse_decode_String(deserializer);
+    var var_role = sse_decode_String(deserializer);
+    var var_invitedById = sse_decode_opt_box_autoadd_i_32(deserializer);
+    var var_created = sse_decode_String(deserializer);
+    var var_expires = sse_decode_String(deserializer);
+    var var_acceptedById = sse_decode_opt_box_autoadd_i_32(deserializer);
+    var var_acceptedAt = sse_decode_opt_String(deserializer);
+    var var_revokedAt = sse_decode_opt_String(deserializer);
+    var var_isPending = sse_decode_bool(deserializer);
+    return Invitation(
+      id: var_id,
+      familyId: var_familyId,
+      email: var_email,
+      role: var_role,
+      invitedById: var_invitedById,
+      created: var_created,
+      expires: var_expires,
+      acceptedById: var_acceptedById,
+      acceptedAt: var_acceptedAt,
+      revokedAt: var_revokedAt,
+      isPending: var_isPending,
+    );
+  }
+
+  @protected
+  InvitationState sse_decode_invitation_state(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_invitation = sse_decode_invitation(deserializer);
+    var var_isOpen = sse_decode_bool(deserializer);
+    var var_acceptedBy = sse_decode_opt_String(deserializer);
+    return InvitationState(
+      invitation: var_invitation,
+      isOpen: var_isOpen,
+      acceptedBy: var_acceptedBy,
+    );
+  }
+
+  @protected
+  Joined sse_decode_joined(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_familyId = sse_decode_i_64(deserializer);
+    var var_familyName = sse_decode_String(deserializer);
+    var var_role = sse_decode_String(deserializer);
+    var var_alreadyMember = sse_decode_bool(deserializer);
+    var var_message = sse_decode_String(deserializer);
+    return Joined(
+      familyId: var_familyId,
+      familyName: var_familyName,
+      role: var_role,
+      alreadyMember: var_alreadyMember,
+      message: var_message,
+    );
+  }
+
+  @protected
+  List<String> sse_decode_list_String(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <String>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_String(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
   List<Family> sse_decode_list_family(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
@@ -907,6 +1482,32 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var ans_ = <Family>[];
     for (var idx_ = 0; idx_ < len_; ++idx_) {
       ans_.add(sse_decode_family(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<InvitationState> sse_decode_list_invitation_state(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <InvitationState>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_invitation_state(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<Member> sse_decode_list_member(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <Member>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_member(deserializer));
     }
     return ans_;
   }
@@ -943,6 +1544,23 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  Member sse_decode_member(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_id = sse_decode_i_32(deserializer);
+    var var_username = sse_decode_String(deserializer);
+    var var_firstName = sse_decode_String(deserializer);
+    var var_lastName = sse_decode_String(deserializer);
+    var var_role = sse_decode_String(deserializer);
+    return Member(
+      id: var_id,
+      username: var_username,
+      firstName: var_firstName,
+      lastName: var_lastName,
+      role: var_role,
+    );
+  }
+
+  @protected
   String? sse_decode_opt_String(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
@@ -959,6 +1577,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
     if (sse_decode_bool(deserializer)) {
       return (sse_decode_box_autoadd_i_32(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  Joined? sse_decode_opt_box_autoadd_joined(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_joined(deserializer));
     } else {
       return null;
     }
@@ -996,7 +1625,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_token = sse_decode_String(deserializer);
     var var_expires = sse_decode_String(deserializer);
     var var_user = sse_decode_session_user(deserializer);
-    return Session(token: var_token, expires: var_expires, user: var_user);
+    var var_joined = sse_decode_opt_box_autoadd_joined(deserializer);
+    var var_invitationError = sse_decode_opt_String(deserializer);
+    return Session(
+      token: var_token,
+      expires: var_expires,
+      user: var_user,
+      joined: var_joined,
+      invitationError: var_invitationError,
+    );
   }
 
   @protected
@@ -1012,6 +1649,43 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       firstName: var_firstName,
       lastName: var_lastName,
     );
+  }
+
+  @protected
+  SignInConfig sse_decode_sign_in_config(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_googleConfigured = sse_decode_bool(deserializer);
+    var var_googleWebClientId = sse_decode_opt_String(deserializer);
+    var var_googleIosClientId = sse_decode_opt_String(deserializer);
+    var var_appleConfigured = sse_decode_bool(deserializer);
+    var var_appleServicesId = sse_decode_opt_String(deserializer);
+    var var_appleBundleId = sse_decode_opt_String(deserializer);
+    var var_facebookConfigured = sse_decode_bool(deserializer);
+    var var_facebookAppId = sse_decode_opt_String(deserializer);
+    var var_testClientId = sse_decode_opt_String(deserializer);
+    var var_anyConfigured = sse_decode_bool(deserializer);
+    var var_notConfigured = sse_decode_list_String(deserializer);
+    return SignInConfig(
+      googleConfigured: var_googleConfigured,
+      googleWebClientId: var_googleWebClientId,
+      googleIosClientId: var_googleIosClientId,
+      appleConfigured: var_appleConfigured,
+      appleServicesId: var_appleServicesId,
+      appleBundleId: var_appleBundleId,
+      facebookConfigured: var_facebookConfigured,
+      facebookAppId: var_facebookAppId,
+      testClientId: var_testClientId,
+      anyConfigured: var_anyConfigured,
+      notConfigured: var_notConfigured,
+    );
+  }
+
+  @protected
+  SignInNonce sse_decode_sign_in_nonce(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_nonce = sse_decode_String(deserializer);
+    var var_hashed = sse_decode_String(deserializer);
+    return SignInNonce(nonce: var_nonce, hashed: var_hashed);
   }
 
   @protected
@@ -1143,6 +1817,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_box_autoadd_joined(Joined self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_joined(self, serializer);
+  }
+
+  @protected
   void sse_encode_box_autoadd_u_32(int self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_u_32(self, serializer);
@@ -1162,6 +1842,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_family_people(FamilyPeople self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_list_member(self.members, serializer);
+    sse_encode_bool(self.canInvite, serializer);
+    sse_encode_list_invitation_state(self.invitations, serializer);
+  }
+
+  @protected
   void sse_encode_i_32(int self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     serializer.buffer.putInt32(self);
@@ -1174,11 +1862,78 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_invitation(Invitation self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_64(self.id, serializer);
+    sse_encode_i_64(self.familyId, serializer);
+    sse_encode_String(self.email, serializer);
+    sse_encode_String(self.role, serializer);
+    sse_encode_opt_box_autoadd_i_32(self.invitedById, serializer);
+    sse_encode_String(self.created, serializer);
+    sse_encode_String(self.expires, serializer);
+    sse_encode_opt_box_autoadd_i_32(self.acceptedById, serializer);
+    sse_encode_opt_String(self.acceptedAt, serializer);
+    sse_encode_opt_String(self.revokedAt, serializer);
+    sse_encode_bool(self.isPending, serializer);
+  }
+
+  @protected
+  void sse_encode_invitation_state(
+    InvitationState self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_invitation(self.invitation, serializer);
+    sse_encode_bool(self.isOpen, serializer);
+    sse_encode_opt_String(self.acceptedBy, serializer);
+  }
+
+  @protected
+  void sse_encode_joined(Joined self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_64(self.familyId, serializer);
+    sse_encode_String(self.familyName, serializer);
+    sse_encode_String(self.role, serializer);
+    sse_encode_bool(self.alreadyMember, serializer);
+    sse_encode_String(self.message, serializer);
+  }
+
+  @protected
+  void sse_encode_list_String(List<String> self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_String(item, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_list_family(List<Family> self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_i_32(self.length, serializer);
     for (final item in self) {
       sse_encode_family(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_invitation_state(
+    List<InvitationState> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_invitation_state(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_member(List<Member> self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_member(item, serializer);
     }
   }
 
@@ -1214,6 +1969,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_member(Member self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.id, serializer);
+    sse_encode_String(self.username, serializer);
+    sse_encode_String(self.firstName, serializer);
+    sse_encode_String(self.lastName, serializer);
+    sse_encode_String(self.role, serializer);
+  }
+
+  @protected
   void sse_encode_opt_String(String? self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
@@ -1230,6 +1995,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_bool(self != null, serializer);
     if (self != null) {
       sse_encode_box_autoadd_i_32(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_joined(
+    Joined? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_joined(self, serializer);
     }
   }
 
@@ -1258,6 +2036,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_String(self.token, serializer);
     sse_encode_String(self.expires, serializer);
     sse_encode_session_user(self.user, serializer);
+    sse_encode_opt_box_autoadd_joined(self.joined, serializer);
+    sse_encode_opt_String(self.invitationError, serializer);
   }
 
   @protected
@@ -1267,6 +2047,29 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_String(self.username, serializer);
     sse_encode_String(self.firstName, serializer);
     sse_encode_String(self.lastName, serializer);
+  }
+
+  @protected
+  void sse_encode_sign_in_config(SignInConfig self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_bool(self.googleConfigured, serializer);
+    sse_encode_opt_String(self.googleWebClientId, serializer);
+    sse_encode_opt_String(self.googleIosClientId, serializer);
+    sse_encode_bool(self.appleConfigured, serializer);
+    sse_encode_opt_String(self.appleServicesId, serializer);
+    sse_encode_opt_String(self.appleBundleId, serializer);
+    sse_encode_bool(self.facebookConfigured, serializer);
+    sse_encode_opt_String(self.facebookAppId, serializer);
+    sse_encode_opt_String(self.testClientId, serializer);
+    sse_encode_bool(self.anyConfigured, serializer);
+    sse_encode_list_String(self.notConfigured, serializer);
+  }
+
+  @protected
+  void sse_encode_sign_in_nonce(SignInNonce self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.nonce, serializer);
+    sse_encode_String(self.hashed, serializer);
   }
 
   @protected
@@ -1357,6 +2160,23 @@ class ProviderImpl extends RustOpaque implements Provider {
   Future<List<Family>> families() =>
       RustLib.instance.api.crateProviderProviderFamilies(that: this);
 
+  /// Whether an invitation link waits for a sign-in.
+  Future<bool> hasPendingInvitation() => RustLib.instance.api
+      .crateProviderProviderHasPendingInvitation(that: this);
+
+  /// Invites `email` into the family, as `role` (`parent` or `child`; without: Django's
+  /// default). The service mails the link. The family's people after it.
+  Future<FamilyPeople> invite({
+    required PlatformInt64 familyId,
+    required String email,
+    String? role,
+  }) => RustLib.instance.api.crateProviderProviderInvite(
+    that: this,
+    familyId: familyId,
+    email: email,
+    role: role,
+  );
+
   /// The lists of a family, in Django's order, with their `open_count`.
   Future<List<TodoList>> lists({required PlatformInt64 familyId}) => RustLib
       .instance
@@ -1377,6 +2197,25 @@ class ProviderImpl extends RustOpaque implements Provider {
   Future<void> logout() =>
       RustLib.instance.api.crateProviderProviderLogout(that: this);
 
+  /// A nonce for one sign-in with a provider: give the provider's SDK `hashed`, and
+  /// [`Provider::sign_in_with`] the `nonce` with the ID token.
+  Future<SignInNonce> newNonce() =>
+      RustLib.instance.api.crateProviderProviderNewNonce(that: this);
+
+  /// An invitation link (`/i/<token>`) was opened. Signed in: the user joins the family now.
+  /// Not signed in: the token waits (in memory) for the next login or sign-in, and nothing is
+  /// answered: show the sign-in.
+  Future<Joined?> openInvitation({required String token}) => RustLib
+      .instance
+      .api
+      .crateProviderProviderOpenInvitation(that: this, token: token);
+
+  /// A family's members, whether the user may invite, and (for an organiser) its invitations.
+  Future<FamilyPeople> people({required PlatformInt64 familyId}) => RustLib
+      .instance
+      .api
+      .crateProviderProviderPeople(that: this, familyId: familyId);
+
   /// Reads the user's data again (what others changed).
   Future<SessionUser> refresh() =>
       RustLib.instance.api.crateProviderProviderRefresh(that: this);
@@ -1395,6 +2234,16 @@ class ProviderImpl extends RustOpaque implements Provider {
   Future<SessionUser> resume({required String token}) => RustLib.instance.api
       .crateProviderProviderResume(that: this, token: token);
 
+  /// Revokes an invitation that was not accepted. The family's people after it.
+  Future<FamilyPeople> revokeInvitation({
+    required PlatformInt64 familyId,
+    required PlatformInt64 invitationId,
+  }) => RustLib.instance.api.crateProviderProviderRevokeInvitation(
+    that: this,
+    familyId: familyId,
+    invitationId: invitationId,
+  );
+
   Future<Todo> setTodoDone({
     required PlatformInt64 todoId,
     required bool done,
@@ -1402,6 +2251,26 @@ class ProviderImpl extends RustOpaque implements Provider {
     that: this,
     todoId: todoId,
     done: done,
+  );
+
+  /// Which providers (Google, Apple, Facebook) the service can sign somebody in with, and the
+  /// public ids their SDKs need. Ask it before showing the sign-in.
+  Future<SignInConfig> signInConfig() =>
+      RustLib.instance.api.crateProviderProviderSignInConfig(that: this);
+
+  /// Signs in with what a provider's SDK gave: `provider` is `google`, `apple` or `facebook`;
+  /// `token` an ID token with the `nonce` it was asked with, or, without a nonce, a Facebook
+  /// access token. A session as a login's; an invitation link that waited is accepted with it
+  /// (`joined` / `invitation_error` of the answer).
+  Future<Session> signInWith({
+    required String provider,
+    required String token,
+    String? nonce,
+  }) => RustLib.instance.api.crateProviderProviderSignInWith(
+    that: this,
+    provider: provider,
+    token: token,
+    nonce: nonce,
   );
 
   /// The todos of a list, in Django's order.

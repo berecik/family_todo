@@ -11,8 +11,18 @@
 #   FRONT_API_URL   the service, http://127.0.0.1:<FRONT_API_PORT, default 8188>
 #   DEMO_USER       demo_mom
 #   DEMO_PASSWORD   the password of this run (never written anywhere)
+#   TEST_IDP_URL    the TEST identity provider (front/scripts/test-idp.mjs), on
+#                   http://127.0.0.1:<FRONT_IDP_PORT, default 8189>; TEST_IDP_CLIENT_ID its client id
+#   STACK_MAIL_DIR  where the invitations' emails are written as files (nothing is sent): Django's
+#                   `send_outbox` runs beside the service, with links to
+#                   WEB_BASE_URL (http://127.0.0.1:<FRONT_WEB_PORT, default 5188>)
 #
-# When the command ends, the service is stopped (by its pid) and the database dropped. The
+# Sign-in with a provider is tested against that test provider only: the service is built here
+# as a TEST build (cargo feature `test-idp`) that trusts its key; no real provider is configured
+# or called, and no mail leaves the machine.
+#
+# When the command ends, the processes are stopped (by their pids), the database dropped and the
+# mail directory removed. The
 # database's name holds this script's pid, so two runs never share one, and nothing but that
 # database is ever dropped.
 set -euo pipefail
@@ -55,13 +65,19 @@ PY
 }
 
 api_pid=""
+idp_pid=""
+outbox_pid=""
+mail_dir=""
 cleanup() {
   status=$?
   trap - EXIT INT TERM
-  if [ -n "$api_pid" ] && kill -0 "$api_pid" 2>/dev/null; then
-    kill "$api_pid" 2>/dev/null || true
-    wait "$api_pid" 2>/dev/null || true
-  fi
+  for pid in "$outbox_pid" "$api_pid" "$idp_pid"; do
+    if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+      kill "$pid" 2>/dev/null || true
+      wait "$pid" 2>/dev/null || true
+    fi
+  done
+  case "$mail_dir" in */family-todo-mail.*) rm -rf "$mail_dir" ;; esac
   database drop || echo "with-stack: could not drop $POSTGRES_DB" >&2
   exit "$status"
 }
@@ -74,11 +90,34 @@ export DEMO_PASSWORD
 (cd "$root/backend" && uv run --quiet python manage.py migrate --no-input >/dev/null \
   && uv run --quiet python manage.py seed_demo >&2)
 
-(cd "$root/api" && cargo build --quiet)
+# The test identity provider, and the service as a test build that trusts it.
+idp_port="${FRONT_IDP_PORT:-8189}"
+export TEST_IDP_URL="http://127.0.0.1:$idp_port"
+export TEST_IDP_CLIENT_ID="family-todo-tests"
+node "$root/front/scripts/test-idp.mjs" "$idp_port" "$TEST_IDP_CLIENT_ID" &
+idp_pid=$!
+for _ in $(seq 1 50); do
+  if ! kill -0 "$idp_pid" 2>/dev/null; then
+    echo "with-stack: the test provider stopped at start (is port $idp_port taken? set FRONT_IDP_PORT)" >&2
+    exit 1
+  fi
+  if curl -sf -o /dev/null "$TEST_IDP_URL/jwks"; then break; fi
+  sleep 0.1
+done
+
+(cd "$root/api" && cargo build --quiet --features test-idp)
 DATABASE_URL="postgres://$POSTGRES_USER:$POSTGRES_PASSWORD@$POSTGRES_HOST:$POSTGRES_PORT/$POSTGRES_DB" \
   BIND="127.0.0.1:$port" RUST_LOG="${RUST_LOG:-family_todo_api=warn}" \
+  TEST_IDP_ISSUER="$TEST_IDP_URL" TEST_IDP_JWKS_URL="$TEST_IDP_URL/jwks" \
   "$root/api/target/debug/family-todo-api" >&2 &
 api_pid=$!
+
+# The invitations' emails: Django drains the outbox into files (EMAIL_FILE_PATH, DEBUG only).
+mail_dir="$(mktemp -d "${TMPDIR:-/tmp}/family-todo-mail.XXXXXX")"
+export STACK_MAIL_DIR="$mail_dir"
+(cd "$root/backend" && EMAIL_FILE_PATH="$mail_dir" WEB_BASE_URL="http://127.0.0.1:${FRONT_WEB_PORT:-5188}" \
+  exec uv run --quiet python manage.py send_outbox --loop 0.5 >/dev/null) &
+outbox_pid=$!
 
 export FRONT_API_URL="http://127.0.0.1:$port"
 export DEMO_USER=demo_mom

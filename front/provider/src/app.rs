@@ -8,7 +8,7 @@ use family_todo_models::families::family::{self, FamilyLike};
 use family_todo_models::todos::todo;
 use family_todo_models::todos::todo_list::{self, TodoListLike};
 
-use crate::views::{Family, Todo, TodoList};
+use crate::views::{Family, InvitationState, Todo, TodoList};
 
 /// The families the store shows, in `Family.Meta.ordering`. They are "mine" because the service
 /// gives a user only their own: a store that replaces today's must keep that scoping.
@@ -104,6 +104,28 @@ pub async fn delete_todo<S: Store>(store: &S, todo_id: i64) -> Result<(), StoreE
         .delete(store)
         .await?;
     Ok(())
+}
+
+/// The invitations of a family the store holds, in `Invitation.Meta.ordering` (newest first),
+/// each with `Invitation.is_open(now)` and the user name of who joined with it (`joined`: by
+/// the invitation's key, as the service names them; a user is no row of the store).
+pub async fn invitations<S: Store>(
+    store: &S,
+    family_id: i64,
+    now: django_orm_bridge::types::DateTime,
+    joined: &[(i64, String)],
+) -> Result<Vec<InvitationState>, StoreError> {
+    let family = get::<family::Model, S>(store, family_id).await?;
+    family
+        .invitations(store)
+        .to_vec()
+        .await?
+        .iter()
+        .map(|row| {
+            let by = joined.iter().find(|(id, _)| *id == row.id);
+            InvitationState::of(row, now, by.map(|(_, name)| name.clone()))
+        })
+        .collect()
 }
 
 /// `Model.objects.get(pk=...)`.
@@ -209,10 +231,67 @@ mod tests {
                 ],
             )
             .unwrap();
-        for label in ["families.Family", "todos.TodoList", "todos.Todo"] {
+        let invitation = |id: i64, family_id: i64, created: &str, revoked: Option<&str>| {
+            json!({
+                "id": id, "family_id": family_id, "email": format!("guest{id}@example.org"),
+                "role": "child", "invited_by_id": null, "created": created,
+                "expires": "2026-12-20T10:00:00+00:00", "accepted_by_id": null,
+                "accepted_at": null, "revoked_at": revoked,
+            })
+        };
+        let invitations = [
+            invitation(50, 1, "2026-12-13T10:00:00+00:00", None),
+            invitation(
+                51,
+                1,
+                "2026-12-14T10:00:00+00:00",
+                Some("2026-12-14T11:00:00+00:00"),
+            ),
+            invitation(52, 2, "2026-12-14T10:00:00+00:00", None),
+        ];
+        store.load_json("families.Invitation", invitations).unwrap();
+        for label in [
+            "families.Family",
+            "todos.TodoList",
+            "todos.Todo",
+            "families.Invitation",
+        ] {
             store.mark_complete_label(label).unwrap();
         }
         store
+    }
+
+    #[tokio::test]
+    async fn invitations_of_a_family_come_newest_first_with_is_open_at_the_time_given() {
+        let at = |text: &str| chrono::DateTime::parse_from_rfc3339(text).unwrap();
+        let joined = [(50, "gran".to_owned())];
+        let found = invitations(&store(), 1, at("2026-12-15T10:00:00+00:00"), &joined)
+            .await
+            .unwrap();
+        let shown: Vec<(i64, bool, bool, Option<&str>)> = found
+            .iter()
+            .map(|i| {
+                (
+                    i.invitation.id,
+                    i.invitation.is_pending,
+                    i.is_open,
+                    i.accepted_by.as_deref(),
+                )
+            })
+            .collect();
+        // 51 was revoked; 50 is pending and, at that time, open
+        assert_eq!(
+            shown,
+            [(51, false, false, None), (50, true, true, Some("gran"))]
+        );
+        // a week later the pending one has expired: pending still, open no more
+        let later = invitations(&store(), 1, at("2026-12-22T10:00:00+00:00"), &[])
+            .await
+            .unwrap();
+        assert_eq!(
+            (later[1].invitation.is_pending, later[1].is_open),
+            (true, false)
+        );
     }
 
     #[tokio::test]
