@@ -29,9 +29,12 @@ line per check:
   computes, the secrets (never in JSON nor Debug), and the generated tests (smoke, serde, parity);
 - api: every endpoint over HTTP, read back in Django: login, me, lists, todos, refusals across
   families, token expiry, logout, a password change in the Django admin; the invitations (an
-  organiser invites, Django renders the mail into a file, the link is accepted once; used,
-  revoked, expired and unknown links get one answer; `is_open` as Rust says it is Django's), and
-  that no sign-in provider is configured or accepted.
+  organiser invites, Django renders the mail into a file, the link is previewed and accepted
+  once, a member leaves; used, revoked, expired and unknown links get one answer; `is_open` as
+  Rust says it is Django's), and that no sign-in provider is configured or accepted.
+
+The demo's API runs as a development service (`DEBUG=1 PASSWORD_LOGIN=all`): the demo users are
+members with passwords. A deployment sets neither, and only staff log in with a password.
 
 It exits 1 when any check fails; its database is dropped after a run that passed and kept after
 one that failed (until the next run). Passwords and tokens are never printed.
@@ -926,8 +929,10 @@ def invitation_checks(check: Checks, env, work: Path, api: Http, password: str, 
     status, config = api("GET", "/auth/config")
     check(
         "api",
-        "/auth/config: no sign-in provider is configured in the demo",
-        status == 200 and [config[p]["configured"] for p in ("google", "apple", "facebook")] == [False] * 3,
+        "/auth/config: no sign-in provider is configured in the demo; password login is offered (DEBUG, all)",
+        status == 200
+        and [config[p]["configured"] for p in ("google", "apple", "facebook")] == [False] * 3
+        and config["password_login"] is True,
         f"{status} {config}",
     )
     refused = [
@@ -991,12 +996,14 @@ def invitation_checks(check: Checks, env, work: Path, api: Http, password: str, 
     queued.refresh_from_db()
     check(
         "django",
-        "send_outbox: the mail to the invited address has the link and the family; the token is forgotten",
+        "send_outbox: the mail (fixed wording, no name anybody chose) has the link; the token is forgotten",
         "1 sent" in first
         and len(texts) == 1
         and "guest@example.org" in texts[0]
         and f"https://todo.example.org/i/{link}" in texts[0]
-        and "Demo family" in texts[0]
+        and "You have been invited to join a family on Family Todo" in texts[0]
+        and "Demo family" not in texts[0]
+        and "demo_mom" not in texts[0]
         and queued.token == ""
         and queued.sent_at is not None
         and link not in first,
@@ -1004,6 +1011,18 @@ def invitation_checks(check: Checks, env, work: Path, api: Http, password: str, 
     )
     again = manage(outbox_env, "send_outbox")
     check("django", "send_outbox again sends nothing", "0 sent" in again and len(list(mail.iterdir())) == 1, again.strip())
+
+    # the fronts ask before anybody joins: the preview says which family and who invited
+    asked = api("POST", "/invitations/preview", token=neighbour, body={"token": link})
+    check(
+        "api",
+        "a link is previewed without being used: the family, who invited, and nobody joined",
+        asked[0] == 200
+        and asked[1] == {"family_name": "Demo family", "invited_by": "demo_mom"}
+        and not Membership.objects.filter(family=demo, user__username="demo_neighbour").exists()
+        and Invitation.objects.get(pk=invitation.pk).is_open(timezone.now()),
+        code(asked),
+    )
 
     # the link is the authorisation, once
     member = api("POST", "/invitations/accept", token=kid, body={"token": link})
@@ -1031,6 +1050,29 @@ def invitation_checks(check: Checks, env, work: Path, api: Http, password: str, 
     lists = api("GET", f"/families/{demo.id}/lists", token=neighbour)
     check("api", "the new member reads the family's lists", lists[0] == 200 and len(lists[1] or []) == 2, code(lists))
 
+    # a join is the person's to undo; a family keeps an organiser
+    left = api("POST", f"/families/{demo.id}/leave", token=neighbour)
+    again = api("POST", f"/families/{demo.id}/leave", token=neighbour)
+    check(
+        "api",
+        "a member leaves -> 204, the membership is gone (read in Django); leaving again -> 404",
+        left[0] == 204
+        and not Membership.objects.filter(family=demo, user__username="demo_neighbour").exists()
+        and code(again) == "404 not_found"
+        and code(api("GET", f"/families/{demo.id}/lists", token=neighbour)) == "404 not_found",
+        code(left),
+    )
+    home = Family.objects.get(name="Demo neighbours")
+    last = api("POST", f"/families/{home.id}/leave", token=neighbour)
+    check(
+        "api",
+        "the last organiser of a family cannot leave it -> 422, and stays",
+        code(last) == "422 validation_failed"
+        and "last organiser" in (last[1] or {}).get("error", {}).get("message", "")
+        and Membership.objects.filter(family=home, user__username="demo_neighbour").exists(),
+        code(last),
+    )
+
     # used, revoked, expired, unknown: one answer
     revoked = api("POST", base, token=mom, body={"email": "revoked@example.org", "role": "parent"})
     revoked_id = (revoked[1] or {}).get("id")
@@ -1055,11 +1097,14 @@ def invitation_checks(check: Checks, env, work: Path, api: Http, password: str, 
         api("POST", "/invitations/accept", token=admin, body={"token": t})
         for t in (link, revoked_link, expired_link, unknown, "short")
     ]
+    previews = [
+        api("POST", "/invitations/preview", token=admin, body={"token": t}) for t in (link, revoked_link, unknown)
+    ]
     check(
         "api",
-        "a used, a revoked, an expired, an unknown and a malformed link -> one answer, 422 invitation_refused",
-        {code(r) for r in refusals} == {"422 invitation_refused"}
-        and len({json.dumps((r[1] or {}).get("error", {}).get("message")) for r in refusals}) == 1
+        "a used, a revoked, an expired, an unknown and a malformed link -> one answer, accepted or previewed",
+        {code(r) for r in refusals + previews} == {"422 invitation_refused"}
+        and len({json.dumps((r[1] or {}).get("error", {}).get("message")) for r in refusals + previews}) == 1
         and Membership.objects.count() == before,
         str([code(r) for r in refusals]),
     )

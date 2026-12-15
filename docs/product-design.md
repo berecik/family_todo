@@ -137,11 +137,24 @@ Built as above, with these calls taken where the design left room (say if one is
   and one in Rust (`models_rs/src/custom/`), compared by `make demo-check` and the API's tests.
 - **The API's own endpoints, not the generated data API** (`serve(store, policy)` is bridge 0.5):
   `GET/POST /families/{id}/invitations`, `DELETE .../{invitation_id}`, `POST /invitations/accept`.
-- **A member who opens an invitation link** gets "you are a member" and the invitation stays open
-  for the person it was meant for.
+- **A member who accepts an invitation link** gets "you are a member" and the invitation stays
+  open for the person it was meant for.
 - **The nonce** of a sign-in is made by the front (the provider crate), the provider is given its
   SHA-256, and the API checks that the ID token carries that hash.
 - **Facebook on mobile is prepared, not linked** (front/mobile/README.md says why and how).
+
+### After the security review (2026-12-15)
+
+- **Nobody joins by opening a link.** The design's "a signed-in user accepts at once" let an
+  organiser of any family pull a signed-in stranger in with one tap, and show their name to the
+  family. Now the app asks first ("Join the family ...? ... invited you." Join / Not now, from
+  `POST /invitations/preview`), only the yes accepts, and a member can leave again
+  (`POST /families/{id}/leave`; never the family's last organiser).
+- **The invitation email has fixed wording** and names neither the family nor who invited:
+  nothing a user typed is mailed from the service's address. The names are shown in the app.
+- **"No passwords for members" is enforced**: the API's password login is staff's
+  (`PASSWORD_LOGIN=staff`, the default); `all` is for the demo and needs `DEBUG=1`.
+- A provider's token signs in once and must be fresh (10 minutes).
 
 ## Open points
 

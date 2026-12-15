@@ -92,16 +92,24 @@ exported, and the samples of the generated smoke test, are in `ORM_BRIDGE` in
 The Rust API creates an invitation and, in the same transaction, a row of the outbox
 (`accounts.OutgoingEmail`). `manage.py send_outbox` (cron, or `--loop SECONDS`) renders each from
 ONE template, `families/templates/families/invitation_email.txt` (its first line is the subject),
-with the link `<WEB_BASE_URL>/i/<token>`, and sends it through Django's mail (`MAILERS`): printed
+with the link `<WEB_BASE_URL>/i/<token>`. **The wording is fixed: the mail carries no text a user
+chose**, neither the inviter's name nor the family's (both are whatever somebody typed, and the
+mail goes from the service's own address to any address an organiser names); only the link and
+its expiry vary. Who invited and into which family is shown in the app after sign-in, where the
+person is asked before joining. `send_outbox` sends it through Django's mail (`MAILERS`): printed
 to the console under `DEBUG`, SMTP with `EMAIL_HOST` (`.env.example`). A row is locked while it
 is sent and marked in the same transaction, so two workers never send one mail twice and a crash
-sends it again rather than never; after 5 failures, and for an invitation that is no longer open,
-the token is forgotten unsent. The link's token is stored in clear only in that outbox row, until
-then; the invitation keeps its SHA-256. Without `WEB_BASE_URL` (outside `DEBUG`) or a mail
+sends it again rather than never. A mail that fails is tried again after 1, 4, 16 and 64 minutes
+(`retry_at`), five times in all, then given up. The link's token is stored in clear only in that
+outbox row (a bridge secret field, on no admin page), and is emptied when the mail is sent or
+given up on, and when the invitation is accepted, revoked or has expired (by the API at once, and
+by every `send_outbox` run, also where no mail service is configured); rows are deleted after 30
+days. The invitation keeps the token's SHA-256. Without `WEB_BASE_URL` (outside `DEBUG`) or a mail
 service the command refuses to run and leaves the outbox as it is.
 
-The admin can create an invitation too (the link is shown once, in the message after saving) and
-revoke; nothing of an invitation is editable and its hash is on no page.
+The admin can create an invitation too (the link is shown once, on the page that answers the
+form: not in a message, which Django would put in a cookie, and the page is not stored) and
+revoke (which empties the unsent mail's token); nothing of an invitation is editable and its hash is on no page.
 
 ## Sign-in providers
 

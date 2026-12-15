@@ -15,7 +15,8 @@ A family shares todo lists. A small, complete application built on
 Since phase A of [docs/product-design.md](docs/product-design.md): an organiser **invites by
 email** (a single-use link), and people **sign in with Google, Apple or Facebook** once the owner
 has configured them ([Sign-in providers](#sign-in-providers-what-to-create-and-which-variables-to-set));
-until then the demo users log in with a password, as before.
+until then the demo users log in with a password, as before. A link asks before anybody joins
+("Join the family ...?"), and a member can leave a family again.
 
 The design is in [docs/design.md](docs/design.md). Status: steps 1 to 3 of "Order of
 delivery" are done: `backend/` (models, admin, tests; [backend/README.md](backend/README.md)),
@@ -82,8 +83,9 @@ filter and ordering on them are compared); no secret in JSON nor `Debug`; the ge
 every API endpoint, read back in Django, with the refusals across families, token expiry, logout
 and a password change in the Django admin; the invitations (an organiser invites, Django renders
 the mail into a file, the link is accepted once, a used, a revoked, an expired and an unknown link
-get one answer, `is_open` is the same in Rust and Django) and that no sign-in provider is
-configured or accepted. It exits 1 on any failure.
+get one answer, a link is previewed before it is accepted, a member leaves and the last organiser
+cannot, `is_open` is the same in Rust and Django) and that no sign-in provider is configured or
+accepted. It exits 1 on any failure.
 `scripts/test-demo-signals.sh` kills `make demo` and `make demo-check` while they start, with each
 of SIGINT, SIGTERM and SIGHUP, and checks that no server is left.
 
@@ -209,6 +211,13 @@ values; **only `FACEBOOK_APP_SECRET`, the mail password and Django's `SECRET_KEY
       default `v21.0`) and Limited Login's issuer and key address in `api/src/auth/identity.rs`
       against Facebook's current documentation: they are written from it and were never run
       against Facebook.
+
+**Passwords.**
+
+- [ ] Leave `PASSWORD_LOGIN` and `DEBUG` unset for the API: only staff then log in with a
+      password (`POST /auth/login`), members sign in with a provider, and the apps show no
+      password form. `PASSWORD_LOGIN=all` (with `DEBUG=1`) is what the demo, the tests and
+      `make run-api` use for the demo's users; the API refuses to start with `all` and no `DEBUG`.
 
 **The builds.**
 

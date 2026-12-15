@@ -75,7 +75,8 @@ service's two verifications (Limited Login's ID token; the access token through 
 
 An invitation's link is `https://<host>/i/<token>`. On a phone with the app it opens the app (an
 Android App Link, an iOS universal link); Flutter hands the path to `lib/app.dart`, which gives
-the token to the provider and shows the home (the token is in no route). Both platforms need the
+the token to the provider and shows the home (the token is in no route), where the person is
+asked whether to join: opening a link joins nobody. Both platforms need the
 owner's domain, which must serve two files that `front/scripts/link-files.py` writes:
 
 ```sh

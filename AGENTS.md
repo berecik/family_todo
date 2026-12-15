@@ -32,7 +32,22 @@ Instructions for coding agents working in this repository.
   `UPDATE` in `api/src/routes/invitations.rs`) and every refusal the same answer. Only an
   organiser (`policy::organised_family`) reaches a family's invitations.
 - **The email's text lives in Django** (one template, `backend/families/templates/`); the Rust
-  service queues a row, it never renders or sends mail.
+  service queues a row, it never renders or sends mail. **The invitation email has fixed wording
+  and carries no text a user chose**: not the inviter's name, not the family's name, nothing
+  typed at a provider or in the app. Only our link and its expiry vary. Never add a name to it
+  and never "sanitise" one into it: a filter over free text can be got round, and the mail goes
+  from the service's own address to any address an organiser types. Names are shown in the app,
+  as plain text, to the person who decides (the preview).
+- **Nobody joins a family by opening a link.** The fronts ask first (`POST /invitations/preview`
+  → "Join the family ...?" with Join / Not now) and only the person's yes calls
+  `/invitations/accept`; a member leaves by themselves (`POST /families/{id}/leave`; never the
+  last organiser). Keep both in whatever replaces these screens.
+- **Password login is staff's** (`PASSWORD_LOGIN=staff`, the API's default): a member is refused
+  with the answer and the work of a wrong password. `PASSWORD_LOGIN=all` exists for the demo, the
+  tests and `make run-api`, and the API takes it only with `DEBUG=1`. Never set either in a
+  deployment; never show a password form unless `/auth/config` says `password_login`.
+- **A provider's ID token signs in once** (the verifier's replay memory, in the process: one
+  instance of the API; several need a shared store for it) and must be at most 10 minutes old.
 - **Secrets**: never log or print a password or a token; only the SHA-256 of a token is
   stored. Never read or write `.env` files.
 - **Access rules live in the Rust layer**, in one place: `api/src/policy.rs`. A user reaches only
