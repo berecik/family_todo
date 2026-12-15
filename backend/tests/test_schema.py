@@ -46,6 +46,19 @@ def test_secret_fields_are_marked(description):
     assert secret == ["accounts.AuthToken.password_fingerprint", "accounts.AuthToken.token_hash", "auth.User.password"]
 
 
+def test_only_the_users_of_auth_are_exported(description):
+    """auth.User without its groups and permissions: Group, Permission, ContentType stay out."""
+    assert sorted(description) == [
+        "accounts.AuthToken",
+        "auth.User",
+        "families.Family",
+        "families.Membership",
+        "todos.Todo",
+        "todos.TodoList",
+    ]
+    assert sorted(r["name"] for r in description["auth.User"]["left_out"]) == ["groups", "user_permissions"]
+
+
 def test_timestamps_have_database_defaults(family, user):
     """A writer that omits the timestamp columns (the Rust service, raw SQL) still gets them."""
     with connection.cursor() as cursor:

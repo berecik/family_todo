@@ -77,18 +77,6 @@ pub trait UserLike {
         let key = self.id();
         crate::generated::accounts::auth_token::Model::objects(store).filter(crate::generated::accounts::auth_token::fields::USER_ID.exact(key))
     }
-
-    /// The auth.Group rows of `groups`, as a queryset (Django's `self.groups`).
-    fn groups<'s, S: django_orm_bridge::Store>(&self, store: &'s S) -> django_orm_bridge::QuerySet<'s, crate::generated::auth::group::Model, S> {
-        let key = self.id();
-        crate::generated::auth::group::Model::objects(store).filter(crate::generated::auth::group::fields::USER_SET.via(crate::generated::auth::user::fields::ID.exact(key)))
-    }
-
-    /// The auth.Permission rows of `user_permissions`, as a queryset (Django's `self.user_permissions`).
-    fn user_permissions<'s, S: django_orm_bridge::Store>(&self, store: &'s S) -> django_orm_bridge::QuerySet<'s, crate::generated::auth::permission::Model, S> {
-        let key = self.id();
-        crate::generated::auth::permission::Model::objects(store).filter(crate::generated::auth::permission::fields::USER_SET.via(crate::generated::auth::user::fields::ID.exact(key)))
-    }
 }
 
 impl UserLike for Model {
@@ -243,38 +231,6 @@ impl django_orm_bridge::BridgeModel for Model {
         )
             .on("id", "id", "user_id", "user_id")
             .target_table(<crate::generated::accounts::auth_token::Model as django_orm_bridge::BridgeModel>::TABLE),
-        django_orm_bridge::RelationMeta::new(
-            "groups",
-            django_orm_bridge::RelationKind::ManyToMany,
-            "auth.Group",
-            <crate::generated::auth::group::Model as django_orm_bridge::BridgeModel>::FIELDS,
-        )
-            .on("id", "id", "id", "id")
-            .target_table(<crate::generated::auth::group::Model as django_orm_bridge::BridgeModel>::TABLE)
-            .through(
-                django_orm_bridge::Through::new(
-                    "auth.User_groups",
-                    "auth_user_groups",
-                    ("user_id", "user_id"),
-                    ("group_id", "group_id"),
-                ),
-            ),
-        django_orm_bridge::RelationMeta::new(
-            "user_permissions",
-            django_orm_bridge::RelationKind::ManyToMany,
-            "auth.Permission",
-            <crate::generated::auth::permission::Model as django_orm_bridge::BridgeModel>::FIELDS,
-        )
-            .on("id", "id", "id", "id")
-            .target_table(<crate::generated::auth::permission::Model as django_orm_bridge::BridgeModel>::TABLE)
-            .through(
-                django_orm_bridge::Through::new(
-                    "auth.User_user_permissions",
-                    "auth_user_user_permissions",
-                    ("user_id", "user_id"),
-                    ("permission_id", "permission_id"),
-                ),
-            ),
     ];
     const EXPRESSIONS: &'static [django_orm_bridge::ExpressionMeta] = &[];
     const ORDERING: django_orm_bridge::DefaultOrdering = django_orm_bridge::DefaultOrdering::Keys(&[]);
@@ -306,8 +262,6 @@ pub mod fields {
     pub const ASSIGNED_TODOS: Rel<Model, crate::generated::todos::todo::Model> = Rel::new("assigned_todos");
     pub const MEMBERSHIPS: Rel<Model, crate::generated::families::membership::Model> = Rel::new("memberships");
     pub const TOKENS: Rel<Model, crate::generated::accounts::auth_token::Model> = Rel::new("tokens");
-    pub const GROUPS: Rel<Model, crate::generated::auth::group::Model> = Rel::new("groups");
-    pub const USER_PERMISSIONS: Rel<Model, crate::generated::auth::permission::Model> = Rel::new("user_permissions");
 }
 
 impl Model {
@@ -463,26 +417,6 @@ impl Related<crate::generated::accounts::auth_token::Entity> for Entity {
     }
 }
 
-#[cfg(feature = "seaorm")]
-impl Related<crate::generated::auth::group::Entity> for Entity {
-    fn to() -> RelationDef {
-        crate::generated::auth::user_groups::Relation::Group.def()
-    }
-    fn via() -> Option<RelationDef> {
-        Some(crate::generated::auth::user_groups::Relation::User.def().rev())
-    }
-}
-
-#[cfg(feature = "seaorm")]
-impl Related<crate::generated::auth::permission::Entity> for Entity {
-    fn to() -> RelationDef {
-        crate::generated::auth::user_user_permissions::Relation::Permission.def()
-    }
-    fn via() -> Option<RelationDef> {
-        Some(crate::generated::auth::user_user_permissions::Relation::User.def().rev())
-    }
-}
-
 /// Django's write-time values: on insert, the defaults of the columns left `NotSet` and the
 /// `auto_now_add` timestamps (set even over a value given, as Django does); on every save, the
 /// `auto_now` timestamps. The custom file's `before_save` calls it, and `insert_many` does for
@@ -581,24 +515,6 @@ async fn collect_unvisited(
         .all(db)
         .await?;
     crate::generated::accounts::auth_token::collect(db, rows, state).await?;
-    // auth.User_groups.user: CASCADE
-    let rows: Vec<i64> = crate::generated::auth::user_groups::Entity::find()
-        .select_only()
-        .column(crate::generated::auth::user_groups::Column::Id)
-        .filter(django_orm_bridge::__private::any_of(crate::generated::auth::user_groups::Column::UserId, pks.iter(), "integer"))
-        .into_tuple()
-        .all(db)
-        .await?;
-    crate::generated::auth::user_groups::collect(db, rows, state).await?;
-    // auth.User_user_permissions.user: CASCADE
-    let rows: Vec<i64> = crate::generated::auth::user_user_permissions::Entity::find()
-        .select_only()
-        .column(crate::generated::auth::user_user_permissions::Column::Id)
-        .filter(django_orm_bridge::__private::any_of(crate::generated::auth::user_user_permissions::Column::UserId, pks.iter(), "integer"))
-        .into_tuple()
-        .all(db)
-        .await?;
-    crate::generated::auth::user_user_permissions::collect(db, rows, state).await?;
     // families.Membership.user: CASCADE
     let rows: Vec<i64> = crate::generated::families::membership::Entity::find()
         .select_only()

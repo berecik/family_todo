@@ -25,13 +25,7 @@ fn round_trip<M: serde::Serialize + serde::de::DeserializeOwned>(
 fn read_and_write(label: &str, row: &Value) -> Option<Result<(Value, Floats), serde_json::Error>> {
     Some(match label {
         "accounts.AuthToken" => round_trip::<models::accounts::auth_token::Model>(row, |_| Vec::new()),
-        "auth.Group" => round_trip::<models::auth::group::Model>(row, |_| Vec::new()),
-        "auth.Group_permissions" => round_trip::<models::auth::group_permissions::Model>(row, |_| Vec::new()),
-        "auth.Permission" => round_trip::<models::auth::permission::Model>(row, |_| Vec::new()),
         "auth.User" => round_trip::<models::auth::user::Model>(row, |_| Vec::new()),
-        "auth.User_groups" => round_trip::<models::auth::user_groups::Model>(row, |_| Vec::new()),
-        "auth.User_user_permissions" => round_trip::<models::auth::user_user_permissions::Model>(row, |_| Vec::new()),
-        "contenttypes.ContentType" => round_trip::<models::contenttypes::content_type::Model>(row, |_| Vec::new()),
         "families.Family" => round_trip::<models::families::family::Model>(row, |_| Vec::new()),
         "families.Membership" => round_trip::<models::families::membership::Model>(row, |_| Vec::new()),
         "todos.Todo" => round_trip::<models::todos::todo::Model>(row, |_| Vec::new()),

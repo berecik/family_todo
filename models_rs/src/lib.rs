@@ -22,13 +22,7 @@ pub fn registry() -> &'static [django_orm_bridge::ModelMeta] {
 
 static REGISTRY: &[django_orm_bridge::ModelMeta] = &[
     <crate::generated::accounts::auth_token::Model as django_orm_bridge::BridgeModel>::META,
-    <crate::generated::auth::group::Model as django_orm_bridge::BridgeModel>::META,
-    <crate::generated::auth::group_permissions::Model as django_orm_bridge::BridgeModel>::META,
-    <crate::generated::auth::permission::Model as django_orm_bridge::BridgeModel>::META,
     <crate::generated::auth::user::Model as django_orm_bridge::BridgeModel>::META,
-    <crate::generated::auth::user_groups::Model as django_orm_bridge::BridgeModel>::META,
-    <crate::generated::auth::user_user_permissions::Model as django_orm_bridge::BridgeModel>::META,
-    <crate::generated::contenttypes::content_type::Model as django_orm_bridge::BridgeModel>::META,
     <crate::generated::families::family::Model as django_orm_bridge::BridgeModel>::META,
     <crate::generated::families::membership::Model as django_orm_bridge::BridgeModel>::META,
     <crate::generated::todos::todo::Model as django_orm_bridge::BridgeModel>::META,
@@ -42,29 +36,8 @@ pub mod accounts {
 }
 
 pub mod auth {
-    pub mod group {
-        pub use crate::generated::auth::group::*;
-    }
-    pub mod group_permissions {
-        pub use crate::generated::auth::group_permissions::*;
-    }
-    pub mod permission {
-        pub use crate::generated::auth::permission::*;
-    }
     pub mod user {
         pub use crate::generated::auth::user::*;
-    }
-    pub mod user_groups {
-        pub use crate::generated::auth::user_groups::*;
-    }
-    pub mod user_user_permissions {
-        pub use crate::generated::auth::user_user_permissions::*;
-    }
-}
-
-pub mod contenttypes {
-    pub mod content_type {
-        pub use crate::generated::contenttypes::content_type::*;
     }
 }
 

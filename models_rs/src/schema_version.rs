@@ -6,11 +6,10 @@
 use django_orm_bridge::SchemaVersion;
 
 pub const SCHEMA_VERSION: SchemaVersion = SchemaVersion {
-    hash: "b0814623b9bcac316e9c244d2e5e4ff30e23f55a2192ba9428c62cc058ae2eee",
+    hash: "1eab4f721f1723451c331eefa6b1f26bdb07b2a70e98c087e78ca7f51b815b09",
     migrations: &[
         ("accounts", &["0001_initial", "0002_token_fingerprint_and_db_defaults"]),
         ("auth", &["0001_initial", "0002_alter_permission_name_max_length", "0003_alter_user_email_max_length", "0004_alter_user_username_opts", "0005_alter_user_last_login_null", "0006_require_contenttypes_0002", "0007_alter_validators_add_error_messages", "0008_alter_user_username_max_length", "0009_alter_user_last_name_max_length", "0010_alter_group_name_max_length", "0011_update_proxy_permissions", "0012_alter_user_first_name_max_length"]),
-        ("contenttypes", &["0001_initial", "0002_remove_content_type_name"]),
         ("families", &["0001_initial"]),
         ("todos", &["0001_initial", "0002_db_defaults_and_plain_ordering"]),
     ],
