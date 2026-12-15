@@ -1,6 +1,7 @@
 from django.conf import settings
 from django.db import models
-from django.db.models import Count, F, Q
+from django.db.models import Count, Q
+from django.db.models.functions import Now
 from django_orm_bridge import expression, shared
 
 
@@ -10,10 +11,10 @@ class TodoList(models.Model):
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
     )
-    created = models.DateTimeField(auto_now_add=True)
+    created = models.DateTimeField(auto_now_add=True, db_default=Now())
 
     class Meta:
-        ordering = ["title"]
+        ordering = ["title", "id"]
 
     def __str__(self) -> str:
         return self.title
@@ -33,11 +34,13 @@ class Todo(models.Model):
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
     )
-    created = models.DateTimeField(auto_now_add=True)
-    updated = models.DateTimeField(auto_now=True)
+    created = models.DateTimeField(auto_now_add=True, db_default=Now())
+    updated = models.DateTimeField(auto_now=True, db_default=Now())
 
     class Meta:
-        ordering = ["done", F("due").asc(nulls_last=True), "created"]
+        # Plain field names only (the bridge carries those). PostgreSQL sorts NULLs last when
+        # ascending, so todos without a due date come after the dated ones.
+        ordering = ["done", "due", "created", "id"]
 
     def __str__(self) -> str:
         return self.title

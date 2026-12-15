@@ -13,7 +13,7 @@ dependencies = [
 dev = ["pytest", "pytest-django"]
 
 [tool.pytest.ini_options]
-DJANGO_SETTINGS_MODULE = "family_todo.settings"
+DJANGO_SETTINGS_MODULE = "family_todo.test_settings"
 pythonpath = ["."]
 testpaths = ["tests"]
 

@@ -1,6 +1,9 @@
 import os
 
+from django.conf import settings
 from django.contrib.auth import get_user_model
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
@@ -21,13 +24,22 @@ LISTS = {
 
 
 class Command(BaseCommand):
-    help = "Create a demo family (two parents, a child) with a few lists. Needs DEMO_PASSWORD in the environment."
+    help = (
+        "Create a demo family (two parents, a child) with a few lists, for development only "
+        "(DEBUG on). Needs DEMO_PASSWORD in the environment."
+    )
 
     @transaction.atomic
     def handle(self, *args, **options) -> None:
+        if not settings.DEBUG:
+            raise CommandError("Demo users have a known password: this runs only with DEBUG on.")
         password = os.environ.get("DEMO_PASSWORD")
         if not password:
             raise CommandError("Set DEMO_PASSWORD in the environment: it becomes the demo users' password.")
+        try:
+            validate_password(password)
+        except ValidationError as error:
+            raise CommandError("DEMO_PASSWORD is refused: " + " ".join(error.messages)) from error
         if Family.objects.filter(name=FAMILY).exists():
             raise CommandError(f"'{FAMILY}' exists already; nothing was changed.")
 

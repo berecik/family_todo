@@ -15,8 +15,10 @@ DEBUG = os.environ.get("DEBUG", "").lower() in {"1", "true", "yes"}
 
 _INSECURE_KEY = "insecure-development-key-do-not-use-in-production"
 SECRET_KEY = os.environ.get("SECRET_KEY", _INSECURE_KEY if DEBUG else "")
-if not SECRET_KEY or (SECRET_KEY == _INSECURE_KEY and not DEBUG):
-    raise ImproperlyConfigured("Set SECRET_KEY to a real secret value when DEBUG is off.")
+if not SECRET_KEY:
+    raise ImproperlyConfigured("SECRET_KEY is empty: set it to a real secret value (or turn DEBUG on).")
+if SECRET_KEY == _INSECURE_KEY and not DEBUG:
+    raise ImproperlyConfigured("SECRET_KEY is the insecure development key: set a real secret value.")
 
 ALLOWED_HOSTS = [h for h in os.environ.get("ALLOWED_HOSTS", "").split(",") if h]
 
@@ -62,12 +64,16 @@ TEMPLATES = [
 
 WSGI_APPLICATION = "family_todo.wsgi.application"
 
+POSTGRES_PASSWORD = os.environ.get("POSTGRES_PASSWORD", "postgres" if DEBUG else "")
+if not POSTGRES_PASSWORD:
+    raise ImproperlyConfigured("Set POSTGRES_PASSWORD when DEBUG is off.")
+
 DATABASES = {
     "default": {
         "ENGINE": "django.db.backends.postgresql",
         "NAME": os.environ.get("POSTGRES_DB", "family_todo"),
         "USER": os.environ.get("POSTGRES_USER", "postgres"),
-        "PASSWORD": os.environ.get("POSTGRES_PASSWORD", "postgres"),
+        "PASSWORD": POSTGRES_PASSWORD,
         "HOST": os.environ.get("POSTGRES_HOST", "127.0.0.1"),
         "PORT": os.environ.get("POSTGRES_PORT", "5455"),
     }

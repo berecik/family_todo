@@ -9,10 +9,11 @@ from .models import AuthToken
 class AuthTokenAdmin(admin.ModelAdmin):
     """Tokens are written by the Rust service; here they can only be inspected and revoked."""
 
-    fields = ("user", "created", "expires", "last_used")
+    fields = ("user", "created", "expires", "last_used", "valid_for_current_password")
     readonly_fields = fields
-    list_display = ("user", "created", "expires", "last_used")
+    list_display = ("user", "created", "expires", "last_used", "valid_for_current_password")
     list_filter = ("expires",)
+    list_select_related = ("user",)
     search_fields = ("user__username",)
     actions = ["revoke"]
 
@@ -22,7 +23,11 @@ class AuthTokenAdmin(admin.ModelAdmin):
     def has_change_permission(self, request: HttpRequest, obj: AuthToken | None = None) -> bool:
         return False
 
-    @admin.action(description="Revoke selected tokens")
+    @admin.display(boolean=True, description="Valid for current password")
+    def valid_for_current_password(self, obj: AuthToken) -> bool:
+        return obj.is_valid_for_password
+
+    @admin.action(description="Revoke selected tokens", permissions=["delete"])
     def revoke(self, request: HttpRequest, queryset: QuerySet[AuthToken]) -> None:
         count, _ = queryset.delete()
         self.message_user(request, f"Revoked {count} token(s).")
