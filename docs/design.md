@@ -51,16 +51,21 @@ The shared models derive from the bridge's `SharedModel` once that exists (bridg
 
 - `POST /auth/login {username, password}`: the service reads the user through the generated
   model, refuses an inactive user, verifies the password against Django's hash
-  (`pbkdf2_sha256$<iterations>$<salt>$<hash>`, Django's default; other hashers are refused with
-  a clear error rather than guessed), and returns a random 256-bit token once. Only the
-  SHA-256 of the token is stored (`AuthToken.token_hash`), with an expiry (30 days).
-  A wrong name and a wrong password give the same answer and take the same time.
+  (`pbkdf2_sha256$<iterations>$<salt>$<hash>`, Django's default; other hashers, unusable and
+  malformed values are refused rather than guessed: clearly in the server's log, with the same
+  answer as a wrong password to the client), and returns a random 256-bit token once
+  (base64url). Only the SHA-256 of the token is stored (`AuthToken.token_hash`, hex), with an
+  expiry (30 days, `TOKEN_TTL_DAYS`). A wrong name and a wrong password give the same answer
+  and take the same time: every attempt does `max(stored count, Django's current count)` PBKDF2
+  rounds, topping up with a dummy run where needed (the current count is a constant of the
+  service, compared with Django's by a test). Stored counts above 20 000 000 are refused.
 - A token is bound to the password it was issued under: the row stores
   `password_fingerprint`, the hex SHA-256 of the user's whole `password` value (the encoded
   hash string) at issue time.
 - Every other request carries `Authorization: Bearer <token>`. The service hashes it, finds
   the token row, checks expiry, that the user is still active, and that the fingerprint equals
-  the SHA-256 of the user's current `password` value, and updates `last_used`.
+  the SHA-256 of the user's current `password` value, and updates `last_used` (at most once a
+  minute per token). Any refusal is the same 401.
 - `POST /auth/logout` deletes the token. A changed password therefore logs every device out by
   construction, also when it is changed without Django's signals (`QuerySet.update()`,
   `bulk_update`). A Django signal additionally deletes the tokens of a user whose password
@@ -68,22 +73,37 @@ The shared models derive from the bridge's `SharedModel` once that exists (bridg
 - A hash upgrade by Django (more iterations after a Django upgrade, rewritten when the user
   logs in through Django) changes the stored value too and so invalidates the tokens; this
   costs one fresh login.
-- Login attempts are limited per user name and per address (a small in-memory limiter in the
-  first version; noted as not enough for several service instances).
-- Passwords and tokens are never logged.
+- Failed logins are limited per client address (an IPv6 address by its /64) and per pair of user
+  name and address, never per user name alone (which would let anyone lock a user out); a
+  success clears the pair; requests without a known address share one bucket. Failures for one
+  name from anywhere only slow its logins down (capped), never refuse them. An attempt reserves
+  its slot before the password is verified; only failures whose password was verified count.
+  Password hashing is bounded: one PBKDF2 run per CPU at a time (a run keeps its permit until it
+  ends, also when its client hangs up) and a short queue, beyond which a login is answered 503.
+- Expired tokens are refused by the service and deleted by Django (`purge_expired_tokens`). A small in-memory limiter in the first version, not
+  enough for several service instances nor against guessing spread over many addresses. Behind a
+  proxy the client address comes from a configured header only (`TRUSTED_PROXY_HEADER`).
+- Passwords, tokens, their hashes and fingerprints are never logged.
 
 ## Who may do what (the policy, in the Rust layer)
 
 A user reaches only the families they are a member of: their lists and todos, and the names
 of the other members. Any member may add, change, complete and delete todos and lists of
-their family. Nobody reaches users, tokens, or other families through the API.
+their family. Nobody reaches users, tokens, or other families through the API. In this version
+a child has the same rights as a parent; the role is returned by `/me`. An id the user may not
+reach answers 404, as a missing one; a user id sent by a client (`assigned_to_id`) that is not
+a member of the family answers 422. The rules live in one place, `api/src/policy.rs`.
 
 ## The API (first version, until the remote store replaces most of it)
 
 `POST /auth/login`, `POST /auth/logout`, `GET /me` (the user and their families),
 `GET /families/{id}/lists`, `POST /families/{id}/lists`, `GET /lists/{id}` (with todos),
 `POST /lists/{id}/todos`, `PATCH /todos/{id}`, `DELETE /todos/{id}`, `DELETE /lists/{id}`.
-JSON in the bridge's JSON form of the models. Handlers are written with the generated
+JSON in the bridge's JSON form of the models (lists add `open_count`, the `@expression`
+member); users only as `id`, `username`, `first_name`, `last_name`, never with secrets; input
+through small request types that refuse unknown fields. Errors are
+`{"error": {"code": ..., "message": ..., "request_id": ...}}` with stable codes ([api/README.md](../api/README.md)).
+Handlers are written with the generated
 Django-style interface (`Todo::objects(&store).filter(...)`), so the same code can later run
 against another store.
 

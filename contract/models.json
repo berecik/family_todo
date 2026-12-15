@@ -1,0 +1,1476 @@
+{
+  "format": 2,
+  "models": [
+    {
+      "app": "accounts",
+      "fields": [
+        {
+          "auto_now": false,
+          "auto_now_add": false,
+          "class": "django.db.models.BigAutoField",
+          "column": "id",
+          "db_type": "bigint",
+          "default": {
+            "kind": "none"
+          },
+          "max_length": null,
+          "name": "id",
+          "null": false,
+          "pk": true,
+          "target_class": null,
+          "unique": true
+        },
+        {
+          "auto_now": false,
+          "auto_now_add": false,
+          "class": "django.db.models.ForeignKey",
+          "column": "user_id",
+          "db_type": "integer",
+          "default": {
+            "kind": "none"
+          },
+          "max_length": null,
+          "name": "user_id",
+          "null": false,
+          "pk": false,
+          "target_class": "django.db.models.AutoField",
+          "unique": false
+        },
+        {
+          "auto_now": false,
+          "auto_now_add": false,
+          "class": "django.db.models.CharField",
+          "column": "token_hash",
+          "db_type": "varchar(64)",
+          "default": {
+            "kind": "none"
+          },
+          "max_length": 64,
+          "name": "token_hash",
+          "null": false,
+          "pk": false,
+          "target_class": null,
+          "unique": true
+        },
+        {
+          "auto_now": false,
+          "auto_now_add": false,
+          "class": "django.db.models.CharField",
+          "column": "password_fingerprint",
+          "db_type": "varchar(64)",
+          "default": {
+            "kind": "none"
+          },
+          "max_length": 64,
+          "name": "password_fingerprint",
+          "null": false,
+          "pk": false,
+          "target_class": null,
+          "unique": false
+        },
+        {
+          "auto_now": false,
+          "auto_now_add": true,
+          "class": "django.db.models.DateTimeField",
+          "column": "created",
+          "db_type": "timestamp with time zone",
+          "default": {
+            "kind": "none"
+          },
+          "max_length": null,
+          "name": "created",
+          "null": false,
+          "pk": false,
+          "target_class": null,
+          "unique": false
+        },
+        {
+          "auto_now": false,
+          "auto_now_add": false,
+          "class": "django.db.models.DateTimeField",
+          "column": "expires",
+          "db_type": "timestamp with time zone",
+          "default": {
+            "kind": "none"
+          },
+          "max_length": null,
+          "name": "expires",
+          "null": false,
+          "pk": false,
+          "target_class": null,
+          "unique": false
+        },
+        {
+          "auto_now": false,
+          "auto_now_add": false,
+          "class": "django.db.models.DateTimeField",
+          "column": "last_used",
+          "db_type": "timestamp with time zone",
+          "default": {
+            "kind": "none"
+          },
+          "max_length": null,
+          "name": "last_used",
+          "null": true,
+          "pk": false,
+          "target_class": null,
+          "unique": false
+        }
+      ],
+      "managed": true,
+      "many_to_many": [],
+      "members": [],
+      "name": "AuthToken",
+      "ordering": {
+        "keys": []
+      },
+      "pk": "id",
+      "relations": [
+        {
+          "column": "user_id",
+          "db_on_delete": false,
+          "kind": "foreign_key",
+          "name": "user",
+          "null": false,
+          "on_delete": "CASCADE",
+          "related_name": "tokens",
+          "to": "auth.User",
+          "to_field": "id"
+        }
+      ],
+      "reverse": [],
+      "table": "accounts_authtoken"
+    },
+    {
+      "app": "auth",
+      "fields": [
+        {
+          "auto_now": false,
+          "auto_now_add": false,
+          "class": "django.db.models.AutoField",
+          "column": "id",
+          "db_type": "integer",
+          "default": {
+            "kind": "none"
+          },
+          "max_length": null,
+          "name": "id",
+          "null": false,
+          "pk": true,
+          "target_class": null,
+          "unique": true
+        },
+        {
+          "auto_now": false,
+          "auto_now_add": false,
+          "class": "django.db.models.CharField",
+          "column": "name",
+          "db_type": "varchar(150)",
+          "default": {
+            "kind": "none"
+          },
+          "max_length": 150,
+          "name": "name",
+          "null": false,
+          "pk": false,
+          "target_class": null,
+          "unique": true
+        }
+      ],
+      "managed": true,
+      "many_to_many": [
+        {
+          "name": "permissions",
+          "related_name": "group_set",
+          "symmetrical": false,
+          "through": "auth.Group_permissions",
+          "through_fields": [
+            "group",
+            "permission"
+          ],
+          "to": "auth.Permission"
+        }
+      ],
+      "members": [],
+      "name": "Group",
+      "ordering": {
+        "keys": []
+      },
+      "pk": "id",
+      "relations": [],
+      "reverse": [],
+      "table": "auth_group"
+    },
+    {
+      "app": "auth",
+      "fields": [
+        {
+          "auto_now": false,
+          "auto_now_add": false,
+          "class": "django.db.models.BigAutoField",
+          "column": "id",
+          "db_type": "bigint",
+          "default": {
+            "kind": "none"
+          },
+          "max_length": null,
+          "name": "id",
+          "null": false,
+          "pk": true,
+          "target_class": null,
+          "unique": true
+        },
+        {
+          "auto_now": false,
+          "auto_now_add": false,
+          "class": "django.db.models.ForeignKey",
+          "column": "group_id",
+          "db_type": "integer",
+          "default": {
+            "kind": "none"
+          },
+          "max_length": null,
+          "name": "group_id",
+          "null": false,
+          "pk": false,
+          "target_class": "django.db.models.AutoField",
+          "unique": false
+        },
+        {
+          "auto_now": false,
+          "auto_now_add": false,
+          "class": "django.db.models.ForeignKey",
+          "column": "permission_id",
+          "db_type": "integer",
+          "default": {
+            "kind": "none"
+          },
+          "max_length": null,
+          "name": "permission_id",
+          "null": false,
+          "pk": false,
+          "target_class": "django.db.models.AutoField",
+          "unique": false
+        }
+      ],
+      "managed": true,
+      "many_to_many": [],
+      "members": [],
+      "name": "Group_permissions",
+      "ordering": {
+        "keys": []
+      },
+      "pk": "id",
+      "relations": [
+        {
+          "column": "group_id",
+          "db_on_delete": false,
+          "kind": "foreign_key",
+          "name": "group",
+          "null": false,
+          "on_delete": "CASCADE",
+          "related_name": null,
+          "to": "auth.Group",
+          "to_field": "id"
+        },
+        {
+          "column": "permission_id",
+          "db_on_delete": false,
+          "kind": "foreign_key",
+          "name": "permission",
+          "null": false,
+          "on_delete": "CASCADE",
+          "related_name": null,
+          "to": "auth.Permission",
+          "to_field": "id"
+        }
+      ],
+      "reverse": [],
+      "table": "auth_group_permissions"
+    },
+    {
+      "app": "auth",
+      "fields": [
+        {
+          "auto_now": false,
+          "auto_now_add": false,
+          "class": "django.db.models.AutoField",
+          "column": "id",
+          "db_type": "integer",
+          "default": {
+            "kind": "none"
+          },
+          "max_length": null,
+          "name": "id",
+          "null": false,
+          "pk": true,
+          "target_class": null,
+          "unique": true
+        },
+        {
+          "auto_now": false,
+          "auto_now_add": false,
+          "class": "django.db.models.CharField",
+          "column": "name",
+          "db_type": "varchar(255)",
+          "default": {
+            "kind": "none"
+          },
+          "max_length": 255,
+          "name": "name",
+          "null": false,
+          "pk": false,
+          "target_class": null,
+          "unique": false
+        },
+        {
+          "auto_now": false,
+          "auto_now_add": false,
+          "class": "django.db.models.ForeignKey",
+          "column": "content_type_id",
+          "db_type": "integer",
+          "default": {
+            "kind": "none"
+          },
+          "max_length": null,
+          "name": "content_type_id",
+          "null": false,
+          "pk": false,
+          "target_class": "django.db.models.AutoField",
+          "unique": false
+        },
+        {
+          "auto_now": false,
+          "auto_now_add": false,
+          "class": "django.db.models.CharField",
+          "column": "codename",
+          "db_type": "varchar(100)",
+          "default": {
+            "kind": "none"
+          },
+          "max_length": 100,
+          "name": "codename",
+          "null": false,
+          "pk": false,
+          "target_class": null,
+          "unique": false
+        }
+      ],
+      "managed": true,
+      "many_to_many": [],
+      "members": [],
+      "name": "Permission",
+      "ordering": {
+        "not_carried": "content_type__app_label: a relation path"
+      },
+      "pk": "id",
+      "relations": [
+        {
+          "column": "content_type_id",
+          "db_on_delete": false,
+          "kind": "foreign_key",
+          "name": "content_type",
+          "null": false,
+          "on_delete": "CASCADE",
+          "related_name": "permission_set",
+          "to": "contenttypes.ContentType",
+          "to_field": "id"
+        }
+      ],
+      "reverse": [],
+      "table": "auth_permission"
+    },
+    {
+      "app": "auth",
+      "fields": [
+        {
+          "auto_now": false,
+          "auto_now_add": false,
+          "class": "django.db.models.AutoField",
+          "column": "id",
+          "db_type": "integer",
+          "default": {
+            "kind": "none"
+          },
+          "max_length": null,
+          "name": "id",
+          "null": false,
+          "pk": true,
+          "target_class": null,
+          "unique": true
+        },
+        {
+          "auto_now": false,
+          "auto_now_add": false,
+          "class": "django.db.models.CharField",
+          "column": "password",
+          "db_type": "varchar(128)",
+          "default": {
+            "kind": "none"
+          },
+          "max_length": 128,
+          "name": "password",
+          "null": false,
+          "pk": false,
+          "target_class": null,
+          "unique": false
+        },
+        {
+          "auto_now": false,
+          "auto_now_add": false,
+          "class": "django.db.models.DateTimeField",
+          "column": "last_login",
+          "db_type": "timestamp with time zone",
+          "default": {
+            "kind": "none"
+          },
+          "max_length": null,
+          "name": "last_login",
+          "null": true,
+          "pk": false,
+          "target_class": null,
+          "unique": false
+        },
+        {
+          "auto_now": false,
+          "auto_now_add": false,
+          "class": "django.db.models.BooleanField",
+          "column": "is_superuser",
+          "db_type": "boolean",
+          "default": {
+            "kind": "constant",
+            "value": false
+          },
+          "max_length": null,
+          "name": "is_superuser",
+          "null": false,
+          "pk": false,
+          "target_class": null,
+          "unique": false
+        },
+        {
+          "auto_now": false,
+          "auto_now_add": false,
+          "class": "django.db.models.CharField",
+          "column": "username",
+          "db_type": "varchar(150)",
+          "default": {
+            "kind": "none"
+          },
+          "max_length": 150,
+          "name": "username",
+          "null": false,
+          "pk": false,
+          "target_class": null,
+          "unique": true
+        },
+        {
+          "auto_now": false,
+          "auto_now_add": false,
+          "class": "django.db.models.CharField",
+          "column": "first_name",
+          "db_type": "varchar(150)",
+          "default": {
+            "kind": "none"
+          },
+          "max_length": 150,
+          "name": "first_name",
+          "null": false,
+          "pk": false,
+          "target_class": null,
+          "unique": false
+        },
+        {
+          "auto_now": false,
+          "auto_now_add": false,
+          "class": "django.db.models.CharField",
+          "column": "last_name",
+          "db_type": "varchar(150)",
+          "default": {
+            "kind": "none"
+          },
+          "max_length": 150,
+          "name": "last_name",
+          "null": false,
+          "pk": false,
+          "target_class": null,
+          "unique": false
+        },
+        {
+          "auto_now": false,
+          "auto_now_add": false,
+          "class": "django.db.models.EmailField",
+          "column": "email",
+          "db_type": "varchar(254)",
+          "default": {
+            "kind": "none"
+          },
+          "max_length": 254,
+          "name": "email",
+          "null": false,
+          "pk": false,
+          "target_class": null,
+          "unique": false
+        },
+        {
+          "auto_now": false,
+          "auto_now_add": false,
+          "class": "django.db.models.BooleanField",
+          "column": "is_staff",
+          "db_type": "boolean",
+          "default": {
+            "kind": "constant",
+            "value": false
+          },
+          "max_length": null,
+          "name": "is_staff",
+          "null": false,
+          "pk": false,
+          "target_class": null,
+          "unique": false
+        },
+        {
+          "auto_now": false,
+          "auto_now_add": false,
+          "class": "django.db.models.BooleanField",
+          "column": "is_active",
+          "db_type": "boolean",
+          "default": {
+            "kind": "constant",
+            "value": true
+          },
+          "max_length": null,
+          "name": "is_active",
+          "null": false,
+          "pk": false,
+          "target_class": null,
+          "unique": false
+        },
+        {
+          "auto_now": false,
+          "auto_now_add": false,
+          "class": "django.db.models.DateTimeField",
+          "column": "date_joined",
+          "db_type": "timestamp with time zone",
+          "default": {
+            "kind": "callable",
+            "path": "django.utils.timezone.now"
+          },
+          "max_length": null,
+          "name": "date_joined",
+          "null": false,
+          "pk": false,
+          "target_class": null,
+          "unique": false
+        }
+      ],
+      "managed": true,
+      "many_to_many": [
+        {
+          "name": "groups",
+          "related_name": "user_set",
+          "symmetrical": false,
+          "through": "auth.User_groups",
+          "through_fields": [
+            "user",
+            "group"
+          ],
+          "to": "auth.Group"
+        },
+        {
+          "name": "user_permissions",
+          "related_name": "user_set",
+          "symmetrical": false,
+          "through": "auth.User_user_permissions",
+          "through_fields": [
+            "user",
+            "permission"
+          ],
+          "to": "auth.Permission"
+        }
+      ],
+      "members": [],
+      "name": "User",
+      "ordering": {
+        "keys": []
+      },
+      "pk": "id",
+      "relations": [],
+      "reverse": [
+        {
+          "from": "todos.Todo",
+          "kind": "foreign_key",
+          "name": "assigned_todos",
+          "via": "assigned_to"
+        },
+        {
+          "from": "families.Membership",
+          "kind": "foreign_key",
+          "name": "memberships",
+          "via": "user"
+        },
+        {
+          "from": "accounts.AuthToken",
+          "kind": "foreign_key",
+          "name": "tokens",
+          "via": "user"
+        }
+      ],
+      "table": "auth_user"
+    },
+    {
+      "app": "auth",
+      "fields": [
+        {
+          "auto_now": false,
+          "auto_now_add": false,
+          "class": "django.db.models.BigAutoField",
+          "column": "id",
+          "db_type": "bigint",
+          "default": {
+            "kind": "none"
+          },
+          "max_length": null,
+          "name": "id",
+          "null": false,
+          "pk": true,
+          "target_class": null,
+          "unique": true
+        },
+        {
+          "auto_now": false,
+          "auto_now_add": false,
+          "class": "django.db.models.ForeignKey",
+          "column": "user_id",
+          "db_type": "integer",
+          "default": {
+            "kind": "none"
+          },
+          "max_length": null,
+          "name": "user_id",
+          "null": false,
+          "pk": false,
+          "target_class": "django.db.models.AutoField",
+          "unique": false
+        },
+        {
+          "auto_now": false,
+          "auto_now_add": false,
+          "class": "django.db.models.ForeignKey",
+          "column": "group_id",
+          "db_type": "integer",
+          "default": {
+            "kind": "none"
+          },
+          "max_length": null,
+          "name": "group_id",
+          "null": false,
+          "pk": false,
+          "target_class": "django.db.models.AutoField",
+          "unique": false
+        }
+      ],
+      "managed": true,
+      "many_to_many": [],
+      "members": [],
+      "name": "User_groups",
+      "ordering": {
+        "keys": []
+      },
+      "pk": "id",
+      "relations": [
+        {
+          "column": "user_id",
+          "db_on_delete": false,
+          "kind": "foreign_key",
+          "name": "user",
+          "null": false,
+          "on_delete": "CASCADE",
+          "related_name": null,
+          "to": "auth.User",
+          "to_field": "id"
+        },
+        {
+          "column": "group_id",
+          "db_on_delete": false,
+          "kind": "foreign_key",
+          "name": "group",
+          "null": false,
+          "on_delete": "CASCADE",
+          "related_name": null,
+          "to": "auth.Group",
+          "to_field": "id"
+        }
+      ],
+      "reverse": [],
+      "table": "auth_user_groups"
+    },
+    {
+      "app": "auth",
+      "fields": [
+        {
+          "auto_now": false,
+          "auto_now_add": false,
+          "class": "django.db.models.BigAutoField",
+          "column": "id",
+          "db_type": "bigint",
+          "default": {
+            "kind": "none"
+          },
+          "max_length": null,
+          "name": "id",
+          "null": false,
+          "pk": true,
+          "target_class": null,
+          "unique": true
+        },
+        {
+          "auto_now": false,
+          "auto_now_add": false,
+          "class": "django.db.models.ForeignKey",
+          "column": "user_id",
+          "db_type": "integer",
+          "default": {
+            "kind": "none"
+          },
+          "max_length": null,
+          "name": "user_id",
+          "null": false,
+          "pk": false,
+          "target_class": "django.db.models.AutoField",
+          "unique": false
+        },
+        {
+          "auto_now": false,
+          "auto_now_add": false,
+          "class": "django.db.models.ForeignKey",
+          "column": "permission_id",
+          "db_type": "integer",
+          "default": {
+            "kind": "none"
+          },
+          "max_length": null,
+          "name": "permission_id",
+          "null": false,
+          "pk": false,
+          "target_class": "django.db.models.AutoField",
+          "unique": false
+        }
+      ],
+      "managed": true,
+      "many_to_many": [],
+      "members": [],
+      "name": "User_user_permissions",
+      "ordering": {
+        "keys": []
+      },
+      "pk": "id",
+      "relations": [
+        {
+          "column": "user_id",
+          "db_on_delete": false,
+          "kind": "foreign_key",
+          "name": "user",
+          "null": false,
+          "on_delete": "CASCADE",
+          "related_name": null,
+          "to": "auth.User",
+          "to_field": "id"
+        },
+        {
+          "column": "permission_id",
+          "db_on_delete": false,
+          "kind": "foreign_key",
+          "name": "permission",
+          "null": false,
+          "on_delete": "CASCADE",
+          "related_name": null,
+          "to": "auth.Permission",
+          "to_field": "id"
+        }
+      ],
+      "reverse": [],
+      "table": "auth_user_user_permissions"
+    },
+    {
+      "app": "contenttypes",
+      "fields": [
+        {
+          "auto_now": false,
+          "auto_now_add": false,
+          "class": "django.db.models.AutoField",
+          "column": "id",
+          "db_type": "integer",
+          "default": {
+            "kind": "none"
+          },
+          "max_length": null,
+          "name": "id",
+          "null": false,
+          "pk": true,
+          "target_class": null,
+          "unique": true
+        },
+        {
+          "auto_now": false,
+          "auto_now_add": false,
+          "class": "django.db.models.CharField",
+          "column": "app_label",
+          "db_type": "varchar(100)",
+          "default": {
+            "kind": "none"
+          },
+          "max_length": 100,
+          "name": "app_label",
+          "null": false,
+          "pk": false,
+          "target_class": null,
+          "unique": false
+        },
+        {
+          "auto_now": false,
+          "auto_now_add": false,
+          "class": "django.db.models.CharField",
+          "column": "model",
+          "db_type": "varchar(100)",
+          "default": {
+            "kind": "none"
+          },
+          "max_length": 100,
+          "name": "model",
+          "null": false,
+          "pk": false,
+          "target_class": null,
+          "unique": false
+        }
+      ],
+      "managed": true,
+      "many_to_many": [],
+      "members": [],
+      "name": "ContentType",
+      "ordering": {
+        "keys": []
+      },
+      "pk": "id",
+      "relations": [],
+      "reverse": [
+        {
+          "from": "auth.Permission",
+          "kind": "foreign_key",
+          "name": "permission_set",
+          "via": "content_type"
+        }
+      ],
+      "table": "django_content_type"
+    },
+    {
+      "app": "families",
+      "fields": [
+        {
+          "auto_now": false,
+          "auto_now_add": false,
+          "class": "django.db.models.BigAutoField",
+          "column": "id",
+          "db_type": "bigint",
+          "default": {
+            "kind": "none"
+          },
+          "max_length": null,
+          "name": "id",
+          "null": false,
+          "pk": true,
+          "target_class": null,
+          "unique": true
+        },
+        {
+          "auto_now": false,
+          "auto_now_add": false,
+          "class": "django.db.models.CharField",
+          "column": "name",
+          "db_type": "varchar(100)",
+          "default": {
+            "kind": "none"
+          },
+          "max_length": 100,
+          "name": "name",
+          "null": false,
+          "pk": false,
+          "target_class": null,
+          "unique": false
+        }
+      ],
+      "managed": true,
+      "many_to_many": [],
+      "members": [],
+      "name": "Family",
+      "ordering": {
+        "keys": []
+      },
+      "pk": "id",
+      "relations": [],
+      "reverse": [
+        {
+          "from": "todos.TodoList",
+          "kind": "foreign_key",
+          "name": "lists",
+          "via": "family"
+        },
+        {
+          "from": "families.Membership",
+          "kind": "foreign_key",
+          "name": "memberships",
+          "via": "family"
+        }
+      ],
+      "table": "families_family"
+    },
+    {
+      "app": "families",
+      "fields": [
+        {
+          "auto_now": false,
+          "auto_now_add": false,
+          "class": "django.db.models.BigAutoField",
+          "column": "id",
+          "db_type": "bigint",
+          "default": {
+            "kind": "none"
+          },
+          "max_length": null,
+          "name": "id",
+          "null": false,
+          "pk": true,
+          "target_class": null,
+          "unique": true
+        },
+        {
+          "auto_now": false,
+          "auto_now_add": false,
+          "class": "django.db.models.ForeignKey",
+          "column": "family_id",
+          "db_type": "bigint",
+          "default": {
+            "kind": "none"
+          },
+          "max_length": null,
+          "name": "family_id",
+          "null": false,
+          "pk": false,
+          "target_class": "django.db.models.BigAutoField",
+          "unique": false
+        },
+        {
+          "auto_now": false,
+          "auto_now_add": false,
+          "class": "django.db.models.ForeignKey",
+          "column": "user_id",
+          "db_type": "integer",
+          "default": {
+            "kind": "none"
+          },
+          "max_length": null,
+          "name": "user_id",
+          "null": false,
+          "pk": false,
+          "target_class": "django.db.models.AutoField",
+          "unique": false
+        },
+        {
+          "auto_now": false,
+          "auto_now_add": false,
+          "class": "django.db.models.CharField",
+          "column": "role",
+          "db_type": "varchar(10)",
+          "default": {
+            "kind": "none"
+          },
+          "max_length": 10,
+          "name": "role",
+          "null": false,
+          "pk": false,
+          "target_class": null,
+          "unique": false
+        }
+      ],
+      "managed": true,
+      "many_to_many": [],
+      "members": [],
+      "name": "Membership",
+      "ordering": {
+        "keys": []
+      },
+      "pk": "id",
+      "relations": [
+        {
+          "column": "family_id",
+          "db_on_delete": false,
+          "kind": "foreign_key",
+          "name": "family",
+          "null": false,
+          "on_delete": "CASCADE",
+          "related_name": "memberships",
+          "to": "families.Family",
+          "to_field": "id"
+        },
+        {
+          "column": "user_id",
+          "db_on_delete": false,
+          "kind": "foreign_key",
+          "name": "user",
+          "null": false,
+          "on_delete": "CASCADE",
+          "related_name": "memberships",
+          "to": "auth.User",
+          "to_field": "id"
+        }
+      ],
+      "reverse": [],
+      "table": "families_membership"
+    },
+    {
+      "app": "todos",
+      "fields": [
+        {
+          "auto_now": false,
+          "auto_now_add": false,
+          "class": "django.db.models.BigAutoField",
+          "column": "id",
+          "db_type": "bigint",
+          "default": {
+            "kind": "none"
+          },
+          "max_length": null,
+          "name": "id",
+          "null": false,
+          "pk": true,
+          "target_class": null,
+          "unique": true
+        },
+        {
+          "auto_now": false,
+          "auto_now_add": false,
+          "class": "django.db.models.ForeignKey",
+          "column": "list_id",
+          "db_type": "bigint",
+          "default": {
+            "kind": "none"
+          },
+          "max_length": null,
+          "name": "list_id",
+          "null": false,
+          "pk": false,
+          "target_class": "django.db.models.BigAutoField",
+          "unique": false
+        },
+        {
+          "auto_now": false,
+          "auto_now_add": false,
+          "class": "django.db.models.CharField",
+          "column": "title",
+          "db_type": "varchar(200)",
+          "default": {
+            "kind": "none"
+          },
+          "max_length": 200,
+          "name": "title",
+          "null": false,
+          "pk": false,
+          "target_class": null,
+          "unique": false
+        },
+        {
+          "auto_now": false,
+          "auto_now_add": false,
+          "class": "django.db.models.BooleanField",
+          "column": "done",
+          "db_type": "boolean",
+          "default": {
+            "kind": "constant",
+            "value": false
+          },
+          "max_length": null,
+          "name": "done",
+          "null": false,
+          "pk": false,
+          "target_class": null,
+          "unique": false
+        },
+        {
+          "auto_now": false,
+          "auto_now_add": false,
+          "class": "django.db.models.DateField",
+          "column": "due",
+          "db_type": "date",
+          "default": {
+            "kind": "none"
+          },
+          "max_length": null,
+          "name": "due",
+          "null": true,
+          "pk": false,
+          "target_class": null,
+          "unique": false
+        },
+        {
+          "auto_now": false,
+          "auto_now_add": false,
+          "class": "django.db.models.ForeignKey",
+          "column": "assigned_to_id",
+          "db_type": "integer",
+          "default": {
+            "kind": "none"
+          },
+          "max_length": null,
+          "name": "assigned_to_id",
+          "null": true,
+          "pk": false,
+          "target_class": "django.db.models.AutoField",
+          "unique": false
+        },
+        {
+          "auto_now": false,
+          "auto_now_add": false,
+          "class": "django.db.models.ForeignKey",
+          "column": "created_by_id",
+          "db_type": "integer",
+          "default": {
+            "kind": "none"
+          },
+          "max_length": null,
+          "name": "created_by_id",
+          "null": true,
+          "pk": false,
+          "target_class": "django.db.models.AutoField",
+          "unique": false
+        },
+        {
+          "auto_now": false,
+          "auto_now_add": true,
+          "class": "django.db.models.DateTimeField",
+          "column": "created",
+          "db_type": "timestamp with time zone",
+          "default": {
+            "kind": "none"
+          },
+          "max_length": null,
+          "name": "created",
+          "null": false,
+          "pk": false,
+          "target_class": null,
+          "unique": false
+        },
+        {
+          "auto_now": true,
+          "auto_now_add": false,
+          "class": "django.db.models.DateTimeField",
+          "column": "updated",
+          "db_type": "timestamp with time zone",
+          "default": {
+            "kind": "none"
+          },
+          "max_length": null,
+          "name": "updated",
+          "null": false,
+          "pk": false,
+          "target_class": null,
+          "unique": false
+        }
+      ],
+      "managed": true,
+      "many_to_many": [],
+      "members": [
+        {
+          "kind": "shared",
+          "name": "label",
+          "returns": "str",
+          "rust": "generated",
+          "tree": {
+            "else": {
+              "class": "django.db.models.CharField",
+              "name": "title",
+              "op": "field",
+              "type": "str"
+            },
+            "op": "if",
+            "test": {
+              "class": "django.db.models.BooleanField",
+              "name": "done",
+              "op": "field",
+              "type": "bool"
+            },
+            "then": {
+              "op": "fmt",
+              "parts": [
+                "✓ ",
+                {
+                  "class": "django.db.models.CharField",
+                  "name": "title",
+                  "op": "field",
+                  "type": "str"
+                }
+              ],
+              "type": "str"
+            },
+            "type": "str"
+          }
+        },
+        {
+          "kind": "shared",
+          "name": "is_assigned",
+          "returns": "bool",
+          "rust": "generated",
+          "tree": {
+            "negate": true,
+            "op": "is_none",
+            "type": "bool",
+            "x": {
+              "class": "django.db.models.ForeignKey",
+              "name": "assigned_to_id",
+              "op": "field",
+              "type": {
+                "optional": "int"
+              }
+            }
+          }
+        }
+      ],
+      "name": "Todo",
+      "ordering": {
+        "keys": [
+          [
+            "done",
+            false
+          ],
+          [
+            "due",
+            false
+          ],
+          [
+            "created",
+            false
+          ],
+          [
+            "id",
+            false
+          ]
+        ]
+      },
+      "pk": "id",
+      "relations": [
+        {
+          "column": "list_id",
+          "db_on_delete": false,
+          "kind": "foreign_key",
+          "name": "list",
+          "null": false,
+          "on_delete": "CASCADE",
+          "related_name": "todos",
+          "to": "todos.TodoList",
+          "to_field": "id"
+        },
+        {
+          "column": "assigned_to_id",
+          "db_on_delete": false,
+          "kind": "foreign_key",
+          "name": "assigned_to",
+          "null": true,
+          "on_delete": "SET_NULL",
+          "related_name": "assigned_todos",
+          "to": "auth.User",
+          "to_field": "id"
+        },
+        {
+          "column": "created_by_id",
+          "db_on_delete": false,
+          "kind": "foreign_key",
+          "name": "created_by",
+          "null": true,
+          "on_delete": "SET_NULL",
+          "related_name": null,
+          "to": "auth.User",
+          "to_field": "id"
+        }
+      ],
+      "reverse": [],
+      "table": "todos_todo"
+    },
+    {
+      "app": "todos",
+      "fields": [
+        {
+          "auto_now": false,
+          "auto_now_add": false,
+          "class": "django.db.models.BigAutoField",
+          "column": "id",
+          "db_type": "bigint",
+          "default": {
+            "kind": "none"
+          },
+          "max_length": null,
+          "name": "id",
+          "null": false,
+          "pk": true,
+          "target_class": null,
+          "unique": true
+        },
+        {
+          "auto_now": false,
+          "auto_now_add": false,
+          "class": "django.db.models.ForeignKey",
+          "column": "family_id",
+          "db_type": "bigint",
+          "default": {
+            "kind": "none"
+          },
+          "max_length": null,
+          "name": "family_id",
+          "null": false,
+          "pk": false,
+          "target_class": "django.db.models.BigAutoField",
+          "unique": false
+        },
+        {
+          "auto_now": false,
+          "auto_now_add": false,
+          "class": "django.db.models.CharField",
+          "column": "title",
+          "db_type": "varchar(200)",
+          "default": {
+            "kind": "none"
+          },
+          "max_length": 200,
+          "name": "title",
+          "null": false,
+          "pk": false,
+          "target_class": null,
+          "unique": false
+        },
+        {
+          "auto_now": false,
+          "auto_now_add": false,
+          "class": "django.db.models.ForeignKey",
+          "column": "created_by_id",
+          "db_type": "integer",
+          "default": {
+            "kind": "none"
+          },
+          "max_length": null,
+          "name": "created_by_id",
+          "null": true,
+          "pk": false,
+          "target_class": "django.db.models.AutoField",
+          "unique": false
+        },
+        {
+          "auto_now": false,
+          "auto_now_add": true,
+          "class": "django.db.models.DateTimeField",
+          "column": "created",
+          "db_type": "timestamp with time zone",
+          "default": {
+            "kind": "none"
+          },
+          "max_length": null,
+          "name": "created",
+          "null": false,
+          "pk": false,
+          "target_class": null,
+          "unique": false
+        }
+      ],
+      "managed": true,
+      "many_to_many": [],
+      "members": [
+        {
+          "kind": "expression",
+          "name": "open_count",
+          "returns": "int",
+          "rust": "generated",
+          "sql": "(SELECT COUNT(\"U1\".\"id\") FILTER (WHERE (NOT \"U1\".\"done\")) AS \"_v\" FROM \"todos_todolist\" \"U0\" LEFT OUTER JOIN \"todos_todo\" \"U1\" ON (\"U0\".\"id\" = \"U1\".\"list_id\") WHERE \"U0\".\"id\" = (\"todos_todolist\".\"id\") GROUP BY \"U0\".\"id\")"
+        }
+      ],
+      "name": "TodoList",
+      "ordering": {
+        "keys": [
+          [
+            "title",
+            false
+          ],
+          [
+            "id",
+            false
+          ]
+        ]
+      },
+      "pk": "id",
+      "relations": [
+        {
+          "column": "family_id",
+          "db_on_delete": false,
+          "kind": "foreign_key",
+          "name": "family",
+          "null": false,
+          "on_delete": "CASCADE",
+          "related_name": "lists",
+          "to": "families.Family",
+          "to_field": "id"
+        },
+        {
+          "column": "created_by_id",
+          "db_on_delete": false,
+          "kind": "foreign_key",
+          "name": "created_by",
+          "null": true,
+          "on_delete": "SET_NULL",
+          "related_name": null,
+          "to": "auth.User",
+          "to_field": "id"
+        }
+      ],
+      "reverse": [
+        {
+          "from": "todos.Todo",
+          "kind": "foreign_key",
+          "name": "todos",
+          "via": "list"
+        }
+      ],
+      "table": "todos_todolist"
+    }
+  ],
+  "schema": {
+    "hash": "b0814623b9bcac316e9c244d2e5e4ff30e23f55a2192ba9428c62cc058ae2eee",
+    "migrations": {
+      "accounts": [
+        "0001_initial",
+        "0002_token_fingerprint_and_db_defaults"
+      ],
+      "auth": [
+        "0001_initial",
+        "0002_alter_permission_name_max_length",
+        "0003_alter_user_email_max_length",
+        "0004_alter_user_username_opts",
+        "0005_alter_user_last_login_null",
+        "0006_require_contenttypes_0002",
+        "0007_alter_validators_add_error_messages",
+        "0008_alter_user_username_max_length",
+        "0009_alter_user_last_name_max_length",
+        "0010_alter_group_name_max_length",
+        "0011_update_proxy_permissions",
+        "0012_alter_user_first_name_max_length"
+      ],
+      "contenttypes": [
+        "0001_initial",
+        "0002_remove_content_type_name"
+      ],
+      "families": [
+        "0001_initial"
+      ],
+      "todos": [
+        "0001_initial",
+        "0002_db_defaults_and_plain_ordering"
+      ]
+    },
+    "replaced": {}
+  }
+}

@@ -12,7 +12,22 @@ Instructions for coding agents working in this repository.
   never creates a user and never writes a password.
 - **Secrets**: never log or print a password or a token; only the SHA-256 of a token is
   stored. Never read or write `.env` files.
-- **Access rules live in the Rust layer** (`api/`): a user reaches only their families' data.
-  Every new endpoint needs a test that another family's member is refused.
+- **Access rules live in the Rust layer**, in one place: `api/src/policy.rs`. A user reaches only
+  their families' data; an id they may not reach answers 404 (as a missing one), a user id from a
+  client outside the family 422. Every new endpoint needs a test that another family's member is
+  refused (`api/tests/api/endpoints.rs` loops over every route: add the new one there).
+- **Never return a model that carries secrets**: not `auth.User` (its `password`), not
+  `AuthToken` (hashes, fingerprints). Return explicit response types (`UserOut`). Take input
+  through small request structs with `deny_unknown_fields`, never a full model.
+- **Authentication** (`api/src/auth/`): only Django's `pbkdf2_sha256` is verified; every login
+  attempt does the same PBKDF2 work; `CURRENT_DJANGO_ITERATIONS` follows Django's default (a test
+  fails when Django raises it: update the constant). The login limiter never keys on the user name
+  alone. Never log a password, token, hash or fingerprint; `Debug` of secret-carrying structs
+  redacts them.
+- **`contract/models.json`** is generated too (`make bridge`); CI checks both with
+  `make bridge-check`-style `--check` runs.
+- **Tests of `api/`** create their databases on the throw-away server only (`TEST_POSTGRES_*`,
+  default 127.0.0.1:5455) and let Django create users and change passwords (`tests/api/fixture.py`).
+  Passwords in tests are generated per run, never constants.
 - Only local or throw-away databases (the PostgreSQL of `docker compose up -d db`).
 - Read `docs/design.md` before changing behaviour.

@@ -1,0 +1,24 @@
+# Created once by django_orm_bridge. This file is yours; it is never overwritten.
+
+[package]
+name = "family-todo-models"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.94"
+
+[features]
+default = []
+# The models as SeaORM entities, with their relations and the write and delete functions.
+seaorm = ["dep:sea-orm", "django_orm_bridge/seaorm"]
+
+[dependencies]
+django_orm_bridge = "0.3"
+sea-orm = { version = "1.1.20", optional = true, default-features = false, features = ["sqlx-postgres", "runtime-tokio-rustls", "macros", "with-chrono", "with-json", "with-uuid", "with-ipnetwork", "postgres-array", "with-rust_decimal"] }
+serde = { version = "1", features = ["derive"] }
+# float_roundtrip: the parity and serde tests compare floats read from JSON exactly
+serde_json = { version = "1.0.157", features = ["float_roundtrip"] }
+
+# The runtime of the smoke and parity tests. Cargo has no optional dev-dependencies: a plain
+# `cargo test` builds it too, but no library build (nor the WASM one) does.
+[dev-dependencies]
+tokio = { version = "1.54.2", features = ["macros", "rt-multi-thread"] }

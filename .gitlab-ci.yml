@@ -1,3 +1,14 @@
+# One pipeline per change: a merge request pipeline for a branch that has a merge request,
+# a branch pipeline otherwise. Without this, jobs with rules ran in merge request pipelines
+# and jobs without rules (backend) only in a second, branch pipeline.
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS
+      when: never
+    - if: $CI_COMMIT_BRANCH
+    - if: $CI_COMMIT_TAG
+
 backend:
   stage: test
   image: ghcr.io/astral-sh/uv:python3.15-trixie-slim
@@ -17,3 +28,108 @@ backend:
     - DEBUG=1 uv run python manage.py makemigrations --check --dry-run
     - uv run pytest -W error
     - SECRET_KEY=ci-dummy-key-not-a-secret uv run python manage.py check --deploy --fail-level ERROR
+
+# Rust and uv (with its Python) in one job, against a throw-away PostgreSQL.
+.rust_and_django:
+  stage: test
+  image: rust:1.96-trixie
+  services:
+    - name: postgres:18
+      alias: db
+  variables:
+    # the service's database, and Django's settings for it
+    POSTGRES_DB: family_todo
+    POSTGRES_USER: postgres
+    POSTGRES_PASSWORD: postgres
+    POSTGRES_HOST: db
+    POSTGRES_PORT: "5432"
+    DEBUG: "1"
+    UV_LINK_MODE: copy
+    UV_CACHE_DIR: $CI_PROJECT_DIR/.cache/uv
+    UV_PYTHON_INSTALL_DIR: $CI_PROJECT_DIR/.cache/python
+    CARGO_HOME: $CI_PROJECT_DIR/.cache/cargo
+    # no incremental files in the cached target/ (they are most of its size)
+    CARGO_INCREMENTAL: "0"
+    # the caches are written by the default branch only; other pipelines read them
+    CACHE_POLICY: pull
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      variables:
+        CACHE_POLICY: pull-push
+    - when: on_success
+  before_script:
+    - curl -LsSf https://astral.sh/uv/0.13.14/install.sh | env UV_INSTALL_DIR=/usr/local/bin UV_NO_MODIFY_PATH=1 sh
+    - (cd backend && uv sync --locked)
+
+# The committed models_rs/ and contract/models.json are what the Django models give, and the
+# generated crate's tests pass on rows Django wrote.
+bridge_generated:
+  extends: .rust_and_django
+  cache:
+    key:
+      files: [models_rs/Cargo.lock]
+      prefix: bridge
+    paths: [models_rs/target, .cache/cargo, .cache/uv, .cache/python]
+    policy: $CACHE_POLICY
+  script:
+    - cd backend
+    - uv run python manage.py migrate --no-input
+    - uv run python manage.py orm_bridge export --output ../contract/models.json --check
+    - uv run python manage.py orm_bridge generate --target rust --out ../models_rs --check
+    # rows for the crate's serde and parity tests: the demo data, with a password made up here
+    - DEMO_PASSWORD="ci-$(head -c 18 /dev/urandom | base64 | tr -d '/+=')" uv run python manage.py seed_demo
+    - uv run python manage.py orm_bridge parity --out "$CI_PROJECT_DIR/parity.json" --rows "$CI_PROJECT_DIR/rows.json"
+    - cd ../models_rs
+    - BRIDGE_ROWS_FILE="$CI_PROJECT_DIR/rows.json" cargo test --locked
+    # Every generated test but the smoke test: django_orm_bridge 0.3 inserts sample values that
+    # ignore the model's CheckConstraint (AuthToken's hashes must have 64 characters) and has no
+    # per-field sample override. Skipped by name, so tests the library adds later still run.
+    - DATABASE_URL="postgres://postgres:postgres@db:5432/family_todo"
+      BRIDGE_ROWS_FILE="$CI_PROJECT_DIR/rows.json" BRIDGE_PARITY_FILE="$CI_PROJECT_DIR/parity.json"
+      cargo test --locked --features seaorm -- --skip every_model_inserts_reads_updates_and_deletes
+    - rustup target add wasm32-unknown-unknown
+    - cargo check --locked --target wasm32-unknown-unknown
+
+api:
+  extends: .rust_and_django
+  variables:
+    # where the API tests create their databases (a fresh copy per test)
+    TEST_POSTGRES_HOST: db
+    TEST_POSTGRES_PORT: "5432"
+    TEST_POSTGRES_USER: postgres
+    TEST_POSTGRES_PASSWORD: postgres
+  cache:
+    key:
+      files: [api/Cargo.lock]
+      prefix: api
+    paths: [api/target, .cache/cargo, .cache/uv, .cache/python]
+    policy: $CACHE_POLICY
+  script:
+    - rustup component add rustfmt clippy
+    - cd api
+    - cargo fmt --check
+    - cargo clippy --locked --all-targets -- -D warnings
+    - cargo test --locked
+
+# The oldest Rust the crates declare (rust-version = "1.94") still builds them.
+rust_minimum:
+  stage: test
+  image: rust:1.94-trixie
+  variables:
+    CARGO_HOME: $CI_PROJECT_DIR/.cache/cargo
+    CARGO_INCREMENTAL: "0"
+    CACHE_POLICY: pull
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      variables:
+        CACHE_POLICY: pull-push
+    - when: on_success
+  cache:
+    key:
+      files: [api/Cargo.lock]
+      prefix: rust-minimum
+    paths: [.cache/cargo]
+    policy: $CACHE_POLICY
+  script:
+    - (cd api && cargo check --locked --all-targets)
+    - (cd models_rs && cargo check --locked --all-targets --features seaorm)
