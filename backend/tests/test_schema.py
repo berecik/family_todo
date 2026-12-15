@@ -59,6 +59,13 @@ def test_only_the_users_of_auth_are_exported(description):
     assert sorted(r["name"] for r in description["auth.User"]["left_out"]) == ["groups", "user_permissions"]
 
 
+def test_the_smoke_test_has_samples_for_the_token_hashes(description):
+    """AuthToken's check constraint wants 64 characters; the generated smoke test inserts these."""
+    fields = {f["name"]: f for f in description["accounts.AuthToken"]["fields"]}
+    for name in ("token_hash", "password_fingerprint"):
+        assert len(fields[name]["sample"]["value"]) == 64
+
+
 def test_timestamps_have_database_defaults(family, user):
     """A writer that omits the timestamp columns (the Rust service, raw SQL) still gets them."""
     with connection.cursor() as cursor:

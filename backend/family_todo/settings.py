@@ -103,10 +103,15 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 # The models django_orm_bridge exports to the Rust crate (models_rs/, `make bridge`): this app's
 # own, and auth.User without its groups and permissions (so no Group, Permission, ContentType).
 # The admin's log and the sessions stay out. auth.User.password is secret by default; AuthToken
-# marks its hashes itself (ORM_BRIDGE_SECRET_FIELDS).
+# marks its hashes itself (ORM_BRIDGE_SECRET_FIELDS). The samples are the generated smoke test's
+# values for the columns AuthToken's check constraint wants 64 characters long.
 ORM_BRIDGE = {
     "INCLUDE": ["auth.User", "families", "todos", "accounts"],
     "EXCLUDE_FIELDS": ["auth.User.groups", "auth.User.user_permissions"],
+    "SAMPLES": {
+        "accounts.AuthToken.token_hash": "a" * 64,
+        "accounts.AuthToken.password_fingerprint": "b" * 64,
+    },
 }
 
 if not DEBUG:

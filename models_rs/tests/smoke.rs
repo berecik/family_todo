@@ -19,7 +19,6 @@ async fn every_model_inserts_reads_updates_and_deletes() -> Result<(), Box<dyn s
     let db = connection.begin().await?;
     // Django's foreign keys are deferred to the commit, which never comes: check them at once
     db.execute_unprepared("SET CONSTRAINTS ALL IMMEDIATE").await?;
-    // accounts.AuthToken has check constraints (token_hashes_are_64_characters) and no sample in ORM_BRIDGE['SAMPLES']: the invented values may break them (set SAMPLES, or SMOKE_SKIP the model).
 
     // auth.User
     let auth_user_values = models::auth::user::ActiveModel {
@@ -56,8 +55,8 @@ async fn every_model_inserts_reads_updates_and_deletes() -> Result<(), Box<dyn s
     // accounts.AuthToken
     let accounts_auth_token_values = models::accounts::auth_token::ActiveModel {
         user_id: Set(auth_user.id),
-        token_hash: Set(Some("3".to_string())),
-        password_fingerprint: Set(Some("4".to_string())),
+        token_hash: Set(Some("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_string())),
+        password_fingerprint: Set(Some("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb".to_string())),
         expires: Set(django_orm_bridge::types::DateTime::parse_from_rfc3339("2000-01-07T00:00:00+00:00").unwrap()),
         last_used: Set(Some(django_orm_bridge::types::DateTime::parse_from_rfc3339("2000-01-08T00:00:00+00:00").unwrap())),
         ..Default::default()
@@ -70,10 +69,10 @@ async fn every_model_inserts_reads_updates_and_deletes() -> Result<(), Box<dyn s
     assert_eq!(&found.expires, accounts_auth_token_values.expires.as_ref(), "accounts.AuthToken.expires");
     assert_eq!(&found.last_used, accounts_auth_token_values.last_used.as_ref(), "accounts.AuthToken.last_used");
     let mut changed: models::accounts::auth_token::ActiveModel = found.into();
-    changed.password_fingerprint = Set(Some("5".to_string()));
+    changed.expires = Set(django_orm_bridge::types::DateTime::parse_from_rfc3339("2000-01-08T00:00:00+00:00").unwrap());
     changed.clone().update(&db).await?;
     let found = models::accounts::auth_token::Entity::find_by_id(accounts_auth_token.id).one(&db).await?.expect("accounts.AuthToken: the row reads back");
-    assert_eq!(&found.password_fingerprint, changed.password_fingerprint.as_ref(), "accounts.AuthToken.password_fingerprint after the update");
+    assert_eq!(&found.expires, changed.expires.as_ref(), "accounts.AuthToken.expires after the update");
 
     // families.Family
     let families_family_values = models::families::family::ActiveModel {

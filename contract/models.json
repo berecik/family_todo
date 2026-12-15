@@ -62,7 +62,10 @@
           "name": "token_hash",
           "null": false,
           "pk": false,
-          "sample": null,
+          "sample": {
+            "kind": "constant",
+            "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
           "secret": true,
           "target_class": null,
           "unique": true
@@ -80,7 +83,10 @@
           "name": "password_fingerprint",
           "null": false,
           "pk": false,
-          "sample": null,
+          "sample": {
+            "kind": "constant",
+            "value": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          },
           "secret": true,
           "target_class": null,
           "unique": false
