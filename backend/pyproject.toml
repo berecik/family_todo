@@ -1,0 +1,21 @@
+[project]
+name = "family-todo-backend"
+version = "0.1.0"
+description = "Family Todo: the Django layer (users, families, lists, todos, tokens)."
+requires-python = ">=3.13"
+dependencies = [
+    "django>=6.0,<7",
+    "psycopg[binary]>=3.2",
+    "django-orm-bridge>=0.2.1",
+]
+
+[dependency-groups]
+dev = ["pytest", "pytest-django"]
+
+[tool.pytest.ini_options]
+DJANGO_SETTINGS_MODULE = "family_todo.settings"
+pythonpath = ["."]
+testpaths = ["tests"]
+
+[tool.uv]
+package = false
