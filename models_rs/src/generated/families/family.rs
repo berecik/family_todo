@@ -89,7 +89,7 @@ impl django_orm_bridge::BridgeModel for Model {
             .target_table(<crate::generated::families::membership::Model as django_orm_bridge::BridgeModel>::TABLE),
     ];
     const EXPRESSIONS: &'static [django_orm_bridge::ExpressionMeta] = &[];
-    const ORDERING: django_orm_bridge::DefaultOrdering = django_orm_bridge::DefaultOrdering::Keys(&[]);
+    const ORDERING: django_orm_bridge::DefaultOrdering = django_orm_bridge::DefaultOrdering::Keys(&[django_orm_bridge::OrderMeta::new("name", false), django_orm_bridge::OrderMeta::new("id", false)]);
     #[cfg(feature = "seaorm")]
     const SEA_ORM: Option<django_orm_bridge::SeaOrmOps<Self>> = Some(django_orm_bridge::SeaOrmOps::of());
 

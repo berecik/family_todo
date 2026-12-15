@@ -42,8 +42,7 @@ pub async fn me(State(state): State<AppState>, auth: AuthUser) -> Result<Json<Me
     let mine = auth.user.memberships(store).to_vec().await?;
     let family_ids: Vec<i64> = mine.iter().map(|m| m.family_id).collect();
     let families = family::Model::objects(store)
-        .filter(family::fields::ID.is_in(family_ids.iter().copied()))
-        .order_by([family::fields::NAME.asc(), family::fields::ID.asc()])
+        .filter(family::fields::ID.is_in(family_ids.iter().copied())) // Family.Meta.ordering: name, id
         .to_vec()
         .await?;
     let memberships = membership::Model::objects(store)

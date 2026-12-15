@@ -474,7 +474,16 @@
       "members": [],
       "name": "Family",
       "ordering": {
-        "keys": []
+        "keys": [
+          [
+            "name",
+            false
+          ],
+          [
+            "id",
+            false
+          ]
+        ]
       },
       "pk": "id",
       "relations": [],
@@ -1061,7 +1070,7 @@
     }
   ],
   "schema": {
-    "hash": "1eab4f721f1723451c331eefa6b1f26bdb07b2a70e98c087e78ca7f51b815b09",
+    "hash": "94ce312130abb9b4ef4f34541d8cf0ce5f997cc0874f18b00232cc4dd8ffbadf",
     "migrations": {
       "accounts": [
         "0001_initial",
@@ -1082,7 +1091,8 @@
         "0012_alter_user_first_name_max_length"
       ],
       "families": [
-        "0001_initial"
+        "0001_initial",
+        "0002_family_ordering"
       ],
       "todos": [
         "0001_initial",

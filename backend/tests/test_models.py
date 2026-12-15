@@ -98,3 +98,12 @@ def test_str():
 
 def test_membership_str(family, user):
     assert str(Membership.objects.get(user=user)) == "anna in Smiths (parent)"
+
+
+def test_families_come_by_name_then_key(db):
+    # Family.Meta.ordering: the one place the order is said; the Rust API and the fronts follow it
+    zoo = Family.objects.create(name="Zoo")
+    first = Family.objects.create(name="Demo")
+    second = Family.objects.create(name="Demo")
+    assert Family._meta.ordering == ["name", "id"]
+    assert [f.pk for f in Family.objects.all()] == [first.pk, second.pk, zoo.pk]

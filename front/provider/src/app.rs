@@ -10,11 +10,10 @@ use family_todo_models::todos::todo_list::{self, TodoListLike};
 
 use crate::views::{Family, Todo, TodoList};
 
-/// The families the store shows: the service gives a user only their own, so these are "mine".
-/// By name, then key.
+/// The families the store shows, in `Family.Meta.ordering`. They are "mine" because the service
+/// gives a user only their own: a store that replaces today's must keep that scoping.
 pub async fn families<S: Store>(store: &S) -> Result<Vec<Family>, StoreError> {
     family::Model::objects(store)
-        .order_by([family::fields::NAME.asc(), family::fields::ID.asc()])
         .to_vec()
         .await?
         .iter()
