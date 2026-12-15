@@ -169,7 +169,9 @@ front_provider:
   - curl -fsSL https://deb.nodesource.com/setup_22.x | bash -
   - apt-get install -y --no-install-recommends nodejs
   - rustup target add wasm32-unknown-unknown
-  - curl -sSf https://rustwasm.github.io/wasm-pack/installer/init.sh | sh
+  # a pinned version, built by cargo (kept in the cached CARGO_HOME), not an installer script
+  - command -v wasm-pack || cargo install wasm-pack --locked --version 0.13.1
+  - export PATH="$CARGO_HOME/bin:$PATH"
 
 # The web app: the provider as WebAssembly with its generated types, then types, unit tests, build.
 front_web:
