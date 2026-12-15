@@ -45,7 +45,9 @@ token in the platform's secure storage, and uses it from then on.
 | `todos.Todo` | `list`, `title`, `done`, `due` (date, nullable), `assigned_to` (user, nullable), `created_by`, `created`, `updated` | `@shared label`: title with a mark when done; `@shared is_assigned` |
 | `accounts.AuthToken` | `user`, `token_hash` (unique), `password_fingerprint`, `created`, `expires`, `last_used` | written by Rust; schema by Django |
 
-The shared models derive from the bridge's `SharedModel` once that exists (bridge 0.4).
+The app's models derive from the bridge's `SharedModel` (bridge 0.4; no migration). The hashes
+(`auth.User.password`, `AuthToken.token_hash`, `AuthToken.password_fingerprint`) are the bridge's
+secret fields: never in the JSON form of the Rust models, nor in their `Debug` output.
 
 ## Authentication
 

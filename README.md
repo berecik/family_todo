@@ -9,11 +9,11 @@ A family shares todo lists. A small, complete application built on
   todos, using models generated from the Django models: no table is defined twice.
 - **`app/`: Flutter** logs in and shows the lists (comes with the bridge's Flutter layer).
 
-The design is in [docs/design.md](docs/design.md). Status: steps 1 and 2 of "Order of
+The design is in [docs/design.md](docs/design.md). Status: steps 1 to 3 of "Order of
 delivery" are done: `backend/` (models, admin, tests; [backend/README.md](backend/README.md)),
 `models_rs/` (the Rust models generated from the Django models, with `contract/models.json`, their
 description; `make bridge` regenerates both) and `api/` (authentication and the todo API, tests;
-[api/README.md](api/README.md)). `app/` comes with the bridge's Flutter layer.
+[api/README.md](api/README.md)), on django_orm_bridge 0.4 (`SharedModel`, secret fields). `app/` comes with the bridge's Flutter layer.
 
 ## Try it
 

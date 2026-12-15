@@ -16,6 +16,10 @@ Instructions for coding agents working in this repository.
   their families' data; an id they may not reach answers 404 (as a missing one), a user id from a
   client outside the family 422. Every new endpoint needs a test that another family's member is
   refused (`api/tests/api/endpoints.rs` loops over every route: add the new one there).
+- **Secret fields are marked in Django** (`ORM_BRIDGE_SECRET_FIELDS` on the model;
+  `auth.User.password` is secret by default): in Rust they are `Option<T>`, `None` meaning "not
+  read" (an error, never a match), and never in the JSON form. A new hash or fingerprint column
+  is marked the same way.
 - **Never return a model that carries secrets**: not `auth.User` (its `password`), not
   `AuthToken` (hashes, fingerprints). Return explicit response types (`UserOut`). Take input
   through small request structs with `deny_unknown_fields`, never a full model.
