@@ -1,0 +1,119 @@
+import { act, renderHook, waitFor } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { describe, expect, it } from "vitest";
+
+import { DataRoot, useActions, useLists, useSession, useTodos } from "./hooks";
+import { FakeProvider, PASSWORD, TOKEN, failure } from "./testing/fakeProvider";
+import { tokenStore } from "./token";
+
+function setup(provider = new FakeProvider()) {
+  const wrapper = ({ children }: { children: ReactNode }) => <DataRoot provider={provider}>{children}</DataRoot>;
+  const hooks = renderHook(
+    () => ({ session: useSession(), lists: useLists(1n), todos: useTodos(10n), actions: useActions() }),
+    { wrapper },
+  );
+  return { provider, hooks, now: () => hooks.result.current };
+}
+
+async function loggedIn() {
+  const made = setup();
+  await waitFor(() => expect(made.now().session.phase).toBe("out"));
+  await act(() => made.now().session.login("demo_mom", PASSWORD));
+  await waitFor(() => expect(made.now().todos.data).toHaveLength(3));
+  return made;
+}
+
+describe("the session", () => {
+  it("starts logged out without a kept token, asking the provider nothing", async () => {
+    const { provider, now } = setup();
+    await waitFor(() => expect(now().session.phase).toBe("out"));
+    expect(provider.calls.filter((c) => c === "resume")).toEqual([]);
+  });
+
+  it("continues with a kept token", async () => {
+    tokenStore.write(TOKEN);
+    const { now } = setup();
+    expect(now().session.phase).toBe("starting");
+    await waitFor(() => expect(now().session.phase).toBe("in"));
+    expect(now().session.user?.username).toBe("demo_mom");
+  });
+
+  it("forgets a token the service no longer takes", async () => {
+    tokenStore.write("stale");
+    const { now } = setup();
+    await waitFor(() => expect(now().session.phase).toBe("out"));
+    expect(tokenStore.read()).toBeNull();
+  });
+
+  it("keeps the token when the service is not reached at start, and can try again", async () => {
+    tokenStore.write(TOKEN);
+    const provider = new FakeProvider();
+    provider.failNext = failure("Unavailable", "Can't reach the server.");
+    const { now } = setup(provider);
+    await waitFor(() => expect(now().session.notice?.kind).toBe("Unavailable"));
+    expect(now().session.phase).toBe("starting");
+    expect(tokenStore.read()).toBe(TOKEN);
+    act(() => now().session.retry());
+    await waitFor(() => expect(now().session.phase).toBe("in"));
+  });
+
+  it("keeps the token of a login and drops it at logout", async () => {
+    const { provider, now } = await loggedIn();
+    expect(tokenStore.read()).toBe(TOKEN);
+    await act(() => now().session.logout());
+    expect(now().session.phase).toBe("out");
+    expect(tokenStore.read()).toBeNull();
+    expect(provider.calls).toContain("logout");
+  });
+
+  it("rejects a refused login with the provider's error and stays out", async () => {
+    const { now } = setup();
+    await waitFor(() => expect(now().session.phase).toBe("out"));
+    await expect(now().session.login("demo_mom", "wrong")).rejects.toMatchObject({ kind: "InvalidCredentials" });
+    expect(now().session.phase).toBe("out");
+    expect(tokenStore.read()).toBeNull();
+  });
+});
+
+describe("the data", () => {
+  it("reads lists with the provider's open_count and todos with its label", async () => {
+    const { now } = await loggedIn();
+    expect(now().lists.data?.map((l) => [l.title, l.open_count])).toEqual([
+      ["Chores", 1n],
+      ["Groceries", 3n],
+    ]);
+    expect(now().todos.data?.map((t) => t.label)).toEqual(["Milk", "Bread", "Apples"]);
+  });
+
+  it("reads again after a write", async () => {
+    const { now } = await loggedIn();
+    await act(() => now().actions.setTodoDone(20n, true));
+    await waitFor(() => expect(now().todos.data?.map((t) => t.label)).toEqual(["Bread", "Apples", "✓ Milk"]));
+    expect(now().lists.data?.[1].open_count).toBe(2n);
+    await act(() => now().actions.addTodo(10n, "Eggs"));
+    await waitFor(() => expect(now().todos.data).toHaveLength(4));
+  });
+
+  it("rejects a failed write with the provider's error and keeps what was read", async () => {
+    const { provider, now } = await loggedIn();
+    provider.failNext = failure("Unavailable", "Can't reach the server.");
+    let thrown: unknown;
+    await act(async () => {
+      thrown = await now().actions.setTodoDone(20n, true).catch((e) => e);
+    });
+    expect(thrown).toMatchObject({ kind: "Unavailable", message: "Can't reach the server." });
+    await waitFor(() => expect(now().todos.data?.[0].label).toBe("Milk"));
+    expect(now().session.phase).toBe("in");
+  });
+
+  it("ends the session when any call says it is over", async () => {
+    const { provider, now } = await loggedIn();
+    provider.token = null; // logged out elsewhere
+    await act(async () => {
+      await now().actions.addTodo(10n, "Eggs").catch(() => undefined);
+    });
+    expect(now().session.phase).toBe("out");
+    expect(now().session.notice?.message).toMatch(/session has ended/);
+    expect(tokenStore.read()).toBeNull();
+  });
+});
