@@ -5,7 +5,7 @@ use family_todo_models::todos::todo::{self, TodoLike};
 
 use crate::app;
 use crate::error::ErrorKind;
-use crate::provider::Inner;
+use crate::inner::Inner;
 use crate::testing::{FakeService, PASSWORD};
 
 fn provider() -> (Inner<FakeService>, FakeService) {
