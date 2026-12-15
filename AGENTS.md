@@ -39,5 +39,8 @@ Instructions for coding agents working in this repository.
   rows, against the running stack (`scripts/demo.py`, the Rust side `models_rs/examples/layers.rs`).
   Run it after changing a model, a bridge member, an endpoint or the seed; a new endpoint or member
   gets its line there too. `make demo` is the stack for people. The demo users (`seed_demo`) are
-  demo only: never seed them where `DEBUG` is off, never print a real password.
+  demo only: never seed them where `DEBUG` is off, never print a password (not even a demo one:
+  point at `.demo/credentials.json`). The demo scripts drop only databases carrying their marker
+  (`COMMENT ON DATABASE`); keep it that way. Never `make destroy-database-of-every-checkout` or
+  `docker compose down -v` without the user's word: the container is shared by every checkout.
 - Read `docs/design.md` before changing behaviour.

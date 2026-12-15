@@ -27,7 +27,7 @@ make run-backend   # http://127.0.0.1:8000/admin/
 make test-backend
 make seed          # the demo data (DEMO_PASSWORD=... to choose the password)
 make demo          # all of it, with the Rust API (see ../README.md)
-make down
+make down          # stops the database (shared by every checkout; its data stays)
 ```
 
 Without `make`, run `uv` in `backend/` with `DEBUG=1` in the environment (`uv run pytest`
