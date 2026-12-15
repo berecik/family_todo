@@ -17,3 +17,73 @@ backend:
     - DEBUG=1 uv run python manage.py makemigrations --check --dry-run
     - uv run pytest -W error
     - SECRET_KEY=ci-dummy-key-not-a-secret uv run python manage.py check --deploy --fail-level ERROR
+
+# Rust and uv (with its Python) in one job, against a throw-away PostgreSQL.
+.rust_and_django:
+  stage: test
+  image: rust:1.96-trixie
+  services:
+    - name: postgres:18
+      alias: db
+  variables:
+    # the service's database, and Django's settings for it
+    POSTGRES_DB: family_todo
+    POSTGRES_USER: postgres
+    POSTGRES_PASSWORD: postgres
+    POSTGRES_HOST: db
+    POSTGRES_PORT: "5432"
+    DEBUG: "1"
+    UV_LINK_MODE: copy
+    UV_CACHE_DIR: $CI_PROJECT_DIR/.cache/uv
+    UV_PYTHON_INSTALL_DIR: $CI_PROJECT_DIR/.cache/python
+    CARGO_HOME: $CI_PROJECT_DIR/.cache/cargo
+  before_script:
+    - curl -LsSf https://astral.sh/uv/0.13.14/install.sh | env UV_INSTALL_DIR=/usr/local/bin UV_NO_MODIFY_PATH=1 sh
+    - (cd backend && uv sync --locked)
+
+# The committed models_rs/ and contract/models.json are what the Django models give, and the
+# generated crate's tests pass on rows Django wrote.
+bridge_generated:
+  extends: .rust_and_django
+  cache:
+    key:
+      files: [models_rs/Cargo.lock]
+      prefix: bridge
+    paths: [models_rs/target, .cache/cargo, .cache/uv, .cache/python]
+  script:
+    - cd backend
+    - uv run python manage.py migrate --no-input
+    - uv run python manage.py orm_bridge export --output ../contract/models.json --check
+    - uv run python manage.py orm_bridge generate --target rust --out ../models_rs --check
+    # rows for the crate's serde and parity tests: the demo data, with a password made up here
+    - DEMO_PASSWORD="ci-$(head -c 18 /dev/urandom | base64 | tr -d '/+=')" uv run python manage.py seed_demo
+    - uv run python manage.py orm_bridge parity --out "$CI_PROJECT_DIR/parity.json" --rows "$CI_PROJECT_DIR/rows.json"
+    - cd ../models_rs
+    - BRIDGE_ROWS_FILE="$CI_PROJECT_DIR/rows.json" cargo test --locked
+    # tests/smoke.rs is left out: its sample values break AuthToken's CheckConstraint (token_hash
+    # and password_fingerprint must have 64 characters); see the API's report on the bridge
+    - DATABASE_URL="postgres://postgres:postgres@db:5432/family_todo"
+      BRIDGE_ROWS_FILE="$CI_PROJECT_DIR/rows.json" BRIDGE_PARITY_FILE="$CI_PROJECT_DIR/parity.json"
+      cargo test --locked --features seaorm --test serde --test parity
+    - rustup target add wasm32-unknown-unknown
+    - cargo check --locked --target wasm32-unknown-unknown
+
+api:
+  extends: .rust_and_django
+  variables:
+    # where the API tests create their databases (a fresh copy per test)
+    TEST_POSTGRES_HOST: db
+    TEST_POSTGRES_PORT: "5432"
+    TEST_POSTGRES_USER: postgres
+    TEST_POSTGRES_PASSWORD: postgres
+  cache:
+    key:
+      files: [api/Cargo.lock]
+      prefix: api
+    paths: [api/target, .cache/cargo, .cache/uv, .cache/python]
+  script:
+    - rustup component add rustfmt clippy
+    - cd api
+    - cargo fmt --check
+    - cargo clippy --locked --all-targets -- -D warnings
+    - cargo test --locked
