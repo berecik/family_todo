@@ -1,0 +1,46 @@
+import json
+
+import pytest
+from django.core.management import call_command
+from django.db import IntegrityError, connection, transaction
+
+
+def test_migrations_are_complete(db):
+    call_command("makemigrations", "--check", "--dry-run")
+
+
+def test_orm_bridge_export_lists_the_members(db, tmp_path):
+    output = tmp_path / "models.json"
+    call_command("orm_bridge", "export", "--output", str(output))
+    models = {(m["app"], m["name"]): m for m in json.loads(output.read_text())["models"]}
+
+    def members(app: str, name: str) -> dict[str, tuple[str, str]]:
+        return {m["name"]: (m["kind"], m["returns"]) for m in models[(app, name)]["members"]}
+
+    assert members("todos", "Todo") == {"label": ("shared", "str"), "is_assigned": ("shared", "bool")}
+    assert members("todos", "TodoList") == {"open_count": ("expression", "int")}
+
+
+def test_timestamps_have_database_defaults(family, user):
+    """A writer that omits the timestamp columns (the Rust service, raw SQL) still gets them."""
+    with connection.cursor() as cursor:
+        cursor.execute("INSERT INTO todos_todolist (family_id, title) VALUES (%s, 'raw') RETURNING id, created", [family.pk])
+        list_id, list_created = cursor.fetchone()
+        cursor.execute("INSERT INTO todos_todo (list_id, title, done) VALUES (%s, 'raw', false) RETURNING created, updated", [list_id])
+        todo_created, todo_updated = cursor.fetchone()
+        cursor.execute(
+            "INSERT INTO accounts_authtoken (user_id, token_hash, password_fingerprint, expires)"
+            " VALUES (%s, %s, %s, now()) RETURNING created",
+            [user.pk, "a" * 64, "b" * 64],
+        )
+        (token_created,) = cursor.fetchone()
+    assert None not in (list_created, todo_created, todo_updated, token_created)
+
+
+def test_token_hashes_must_be_64_characters(user):
+    with pytest.raises(IntegrityError), transaction.atomic(), connection.cursor() as cursor:
+        cursor.execute(
+            "INSERT INTO accounts_authtoken (user_id, token_hash, password_fingerprint, expires)"
+            " VALUES (%s, 'short', %s, now())",
+            [user.pk, "b" * 64],
+        )

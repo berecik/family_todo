@@ -43,7 +43,7 @@ token in the platform's secure storage, and uses it from then on.
 | `families.Membership` | `family`, `user`, `role` (`parent` / `child`), unique together | a user can be in several families |
 | `todos.TodoList` | `family`, `title`, `created_by`, `created` | `@expression open_count`: todos not done |
 | `todos.Todo` | `list`, `title`, `done`, `due` (date, nullable), `assigned_to` (user, nullable), `created_by`, `created`, `updated` | `@shared label`: title with a mark when done; `@shared is_assigned` |
-| `accounts.AuthToken` | `user`, `token_hash` (unique), `created`, `expires`, `last_used` | written by Rust; schema by Django |
+| `accounts.AuthToken` | `user`, `token_hash` (unique), `password_fingerprint`, `created`, `expires`, `last_used` | written by Rust; schema by Django |
 
 The shared models derive from the bridge's `SharedModel` once that exists (bridge 0.4).
 
@@ -55,10 +55,19 @@ The shared models derive from the bridge's `SharedModel` once that exists (bridg
   a clear error rather than guessed), and returns a random 256-bit token once. Only the
   SHA-256 of the token is stored (`AuthToken.token_hash`), with an expiry (30 days).
   A wrong name and a wrong password give the same answer and take the same time.
+- A token is bound to the password it was issued under: the row stores
+  `password_fingerprint`, the hex SHA-256 of the user's whole `password` value (the encoded
+  hash string) at issue time.
 - Every other request carries `Authorization: Bearer <token>`. The service hashes it, finds
-  the token row, checks expiry and that the user is still active, and updates `last_used`.
-- `POST /auth/logout` deletes the token. Changing a password in Django deletes the user's
-  tokens (a Django signal), so a changed password logs every device out.
+  the token row, checks expiry, that the user is still active, and that the fingerprint equals
+  the SHA-256 of the user's current `password` value, and updates `last_used`.
+- `POST /auth/logout` deletes the token. A changed password therefore logs every device out by
+  construction, also when it is changed without Django's signals (`QuerySet.update()`,
+  `bulk_update`). A Django signal additionally deletes the tokens of a user whose password
+  changes or who is deactivated (after the commit), as cleanup, not as the boundary.
+- A hash upgrade by Django (more iterations after a Django upgrade, rewritten when the user
+  logs in through Django) changes the stored value too and so invalidates the tokens; this
+  costs one fresh login.
 - Login attempts are limited per user name and per address (a small in-memory limiter in the
   first version; noted as not enough for several service instances).
 - Passwords and tokens are never logged.
