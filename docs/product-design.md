@@ -120,6 +120,29 @@ account or a paid service of the owner — not created by the agent):
   mobile with a fake places source in tests and the real one behind the key.
 - **C. Pushes** (optional): `Device`, APNs/FCM, "an item was added".
 
+## Phase A as built (2026-12-15)
+
+Built as above, with these calls taken where the design left room (say if one is wrong):
+
+- **The organiser is a member whose role is `parent`.** No new role: `Membership.Role` stays
+  `parent` / `child`, an invitation carries the role it gives, and a parent may invite a parent.
+- **Creating a family from the app is not in phase A** (the brief's endpoints have none): the
+  first family is made in Django's admin; everybody else comes in by invitation.
+- **The email goes through an outbox.** The Rust API writes `accounts.OutgoingEmail` in the
+  invitation's transaction; Django's `send_outbox` renders the one template and sends. The link's
+  token is in that row, in clear, until the mail is sent (then emptied): the price of rendering
+  in Django without a second channel between the services.
+- **`is_open(now)` is not generated**: bridge 0.4 translates no member with a parameter and no
+  date comparison. `is_pending` is the `@shared` member; `is_open` is one line on it in Python
+  and one in Rust (`models_rs/src/custom/`), compared by `make demo-check` and the API's tests.
+- **The API's own endpoints, not the generated data API** (`serve(store, policy)` is bridge 0.5):
+  `GET/POST /families/{id}/invitations`, `DELETE .../{invitation_id}`, `POST /invitations/accept`.
+- **A member who opens an invitation link** gets "you are a member" and the invitation stays open
+  for the person it was meant for.
+- **The nonce** of a sign-in is made by the front (the provider crate), the provider is given its
+  SHA-256, and the API checks that the ID token carries that hash.
+- **Facebook on mobile is prepared, not linked** (front/mobile/README.md says why and how).
+
 ## Open points
 
 1. Call 2 (email need not match): keep, or the strict variant?

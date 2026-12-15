@@ -12,6 +12,11 @@ A family shares todo lists. A small, complete application built on
   use the same Rust crate on the same generated models: nothing about the data is written twice
   ([The front layer](#the-front-layer)).
 
+Since phase A of [docs/product-design.md](docs/product-design.md): an organiser **invites by
+email** (a single-use link), and people **sign in with Google, Apple or Facebook** once the owner
+has configured them ([Sign-in providers](#sign-in-providers-what-to-create-and-which-variables-to-set));
+until then the demo users log in with a password, as before.
+
 The design is in [docs/design.md](docs/design.md). Status: steps 1 to 3 of "Order of
 delivery" are done: `backend/` (models, admin, tests; [backend/README.md](backend/README.md)),
 `models_rs/` (the Rust models generated from the Django models, with `contract/models.json`, their
@@ -48,6 +53,11 @@ TOKEN=$(jq -n --arg p "$(jq -r .password .demo/credentials.json)" '{username: "d
   curl -s -X POST $API/auth/login -H 'Content-Type: application/json' -d @- | jq -r .token)
 curl -s $API/me -H "Authorization: Bearer $TOKEN" | jq
 curl -s $API/families/1/lists -H "Authorization: Bearer $TOKEN" | jq
+# invite somebody: the email with its link is printed in the terminal of `make demo` (DEMO ONLY:
+# Django's console mail; nothing is sent). With `make front-web` running, the link opens the app.
+curl -s -X POST $API/families/1/invitations -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' -d '{"email": "guest@example.org"}' | jq
+curl -s $API/auth/config | jq            # no sign-in provider is configured in the demo
 ```
 
 The same by hand, one step per terminal where a server runs (on the database `family_todo`, not
@@ -70,7 +80,10 @@ members computed in SQL) and `MemoryStore` (filled from Django's export, so its 
 round trip; it computes no `@expression` member, so it is given `SeaOrmStore`'s values and its
 filter and ordering on them are compared); no secret in JSON nor `Debug`; the generated tests;
 every API endpoint, read back in Django, with the refusals across families, token expiry, logout
-and a password change in the Django admin. It exits 1 on any failure.
+and a password change in the Django admin; the invitations (an organiser invites, Django renders
+the mail into a file, the link is accepted once, a used, a revoked, an expired and an unknown link
+get one answer, `is_open` is the same in Rust and Django) and that no sign-in provider is
+configured or accepted. It exits 1 on any failure.
 `scripts/test-demo-signals.sh` kills `make demo` and `make demo-check` while they start, with each
 of SIGINT, SIGTERM and SIGHUP, and checks that no server is left.
 
@@ -124,13 +137,19 @@ make front-test-stack                 # the provider and the web app (headless C
                                       #   stack of their own; once before: (cd front/web && npm run e2e:install)
 make front-mobile-e2e DEVICE=<id>     # the Flutter app with the real provider on a simulator,
                                       #   on a real stack (an Android emulator: add HOST=10.0.2.2)
+                                      #   (both with a TEST identity provider and mail as files)
 make front-provider-targets           # cargo check: host, wasm32, iOS, Android
 make front-mobile-bindings            # regenerate the Dart bindings after the provider changed
 ```
 
 The runs "on a real stack" need only `make up`: `front/scripts/with-stack.sh` creates a database
 of its own on the throw-away server, lets Django migrate and seed it with a password made up for
-the run, starts the Rust service on it, and drops the database afterwards.
+the run, starts the Rust service on it, and drops the database afterwards. Since phase A it also
+starts a test identity provider (`front/scripts/test-idp.mjs`, a key made at start, on 127.0.0.1)
+that the service trusts only as a test build (cargo feature `test-idp`), and lets Django write the
+invitations' emails as files: the runs go through invite, mail, link, sign-in and membership
+without a real provider or a mail leaving the machine. The browser runs a test build of the web
+app (`front/web/dist-test`, never deployed).
 
 Where the service is: the web app asks `/api` on its own origin, which the dev and preview servers
 pass on to `API_TARGET` (default `http://127.0.0.1:8088`); build with `VITE_API_URL=https://...`
@@ -138,6 +157,75 @@ for a service elsewhere (and set its `ALLOWED_ORIGINS`). The mobile app takes
 `make front-mobile API_URL=https://...` (default: the service of `make run-api` on the machine
 the simulator runs on). The web app keeps the session's token in `sessionStorage` (this tab
 only), the mobile app in the platform's secure storage.
+
+## Sign-in providers: what to create and which variables to set
+
+The code is built and tested against a test provider and fake mail; nothing below exists in the
+repository, and nothing in the tests or the demo calls a provider or sends a mail. Each line is an
+account or a value only the owner can make. A provider whose variables are empty is "not
+configured": `GET /auth/config` says so, both apps say so on the sign-in screen, and its tokens
+are refused. Configure any subset. The variables are in [.env.example](.env.example), with empty
+values; **only `FACEBOOK_APP_SECRET`, the mail password and Django's `SECRET_KEY` are secrets**
+(keep them in the server's environment, never in the repository), the ids are public.
+
+**The host (do this first).**
+
+- [ ] A public host name with HTTPS for the web app and the API (the web app asks the API at
+      `/api` on its own origin; or build it with `VITE_API_URL` and set the API's `ALLOWED_ORIGINS`).
+- [ ] `WEB_BASE_URL=https://<host>` for Django: the invitation links are `<WEB_BASE_URL>/i/<token>`.
+      The web server must answer `/i/...` with the app's `index.html` (as any path of a
+      single-page app).
+- [ ] For the links to open the mobile app: `front/scripts/link-files.py` writes the two files the
+      host must serve under `/.well-known/` ([front/mobile/README.md](front/mobile/README.md)).
+
+**Mail** (the invitations).
+
+- [ ] An SMTP account: `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`,
+      `EMAIL_USE_TLS`, and `DEFAULT_FROM_EMAIL` (a sender the mail service lets you use).
+- [ ] Run `manage.py send_outbox --loop 5` beside the API (or `send_outbox` from cron).
+
+**Google** ([Google Cloud console](https://console.cloud.google.com/), APIs & Services, Credentials).
+
+- [ ] The OAuth consent screen.
+- [ ] An OAuth client of type "Web application", with `https://<host>` as an authorised JavaScript
+      origin → `GOOGLE_WEB_CLIENT_ID`.
+- [ ] For iOS: a client of type "iOS" (the bundle id) → `GOOGLE_IOS_CLIENT_ID`, and its id in the
+      iOS project. For Android: a client of type "Android" (package and signing certificate); the
+      app asks tokens for the web client.
+
+**Apple** ([Apple Developer](https://developer.apple.com/account/), Certificates, Identifiers & Profiles).
+
+- [ ] The app id with the capability "Sign in with Apple" → its bundle id is `APPLE_BUNDLE_ID`.
+- [ ] For the web: a Services ID with "Sign in with Apple", the domain `<host>` and the return URL
+      `https://<host>` → `APPLE_SERVICES_ID`.
+- [ ] No key and no client secret are needed: the API only verifies Apple's ID tokens.
+
+**Facebook** ([Meta for Developers](https://developers.facebook.com/)).
+
+- [ ] An app with the product "Facebook Login"; `https://<host>` among its valid origins →
+      `FACEBOOK_APP_ID` and `FACEBOOK_APP_SECRET` (both or neither).
+- [ ] For the mobile app, the plugin and its native set-up: [front/mobile/README.md](front/mobile/README.md), "Facebook Login".
+- [ ] Check the Graph API version the web SDK is started with (`VITE_FACEBOOK_SDK_VERSION`,
+      default `v21.0`) and Limited Login's issuer and key address in `api/src/auth/identity.rs`
+      against Facebook's current documentation: they are written from it and were never run
+      against Facebook.
+
+**The builds.**
+
+- [ ] The web app: `VITE_SIGN_IN_PROVIDERS=google,apple,facebook npm run build` (the providers you
+      configured): the app's Content-Security-Policy lets a provider's SDK load only when the
+      build names it.
+- [ ] The API: a normal build (`cargo build --release`). Never with `--features test-idp`, which is
+      the tests' provider.
+- [ ] The first person of a family still needs a family: create it in the Django admin and add
+      them as a parent (creating a family from the app is not in phase A). Everybody else comes
+      in by invitation.
+
+What was verified without the accounts: the API's verification of each kind of token against keys
+made in the tests (every refusal an attacker would try for), the whole flow through a test
+provider in a real browser, and the mobile app's handling up to the plugins. What was not, and
+cannot be until the accounts exist: the three real SDKs in the web app and the two plugins in the
+mobile app against the real providers, a real mail service, and links opening the mobile app.
 
 **One database server for every checkout.** The docker compose project is named `family_todo`:
 every checkout of the repository (worktrees too) shares one database container. `make down` stops

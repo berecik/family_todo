@@ -29,7 +29,9 @@ pub enum ApiError {
     #[error("sign-in with this provider is not configured")]
     ProviderNotConfigured,
     /// An invitation that cannot be used: unknown, used, revoked or expired. Always the same answer.
-    #[error("this invitation link cannot be used: it was used already, was withdrawn, or has expired")]
+    #[error(
+        "this invitation link cannot be used: it was used already, was withdrawn, or has expired"
+    )]
     InvitationRefused,
     /// A member of the family, but not one who may do this (only an organiser invites).
     #[error("only an organiser of the family may do this")]
