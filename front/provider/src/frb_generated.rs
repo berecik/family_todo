@@ -1325,10 +1325,12 @@ impl SseDecode for crate::views::InvitationState {
         let mut var_invitation = <crate::views::Invitation>::sse_decode(deserializer);
         let mut var_isOpen = <bool>::sse_decode(deserializer);
         let mut var_acceptedBy = <Option<String>>::sse_decode(deserializer);
+        let mut var_status = <String>::sse_decode(deserializer);
         return crate::views::InvitationState {
             invitation: var_invitation,
             is_open: var_isOpen,
             accepted_by: var_acceptedBy,
+            status: var_status,
         };
     }
 }
@@ -1829,6 +1831,7 @@ impl flutter_rust_bridge::IntoDart for crate::views::InvitationState {
             self.invitation.into_into_dart().into_dart(),
             self.is_open.into_into_dart().into_dart(),
             self.accepted_by.into_into_dart().into_dart(),
+            self.status.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -2134,6 +2137,7 @@ impl SseEncode for crate::views::InvitationState {
         <crate::views::Invitation>::sse_encode(self.invitation, serializer);
         <bool>::sse_encode(self.is_open, serializer);
         <Option<String>>::sse_encode(self.accepted_by, serializer);
+        <String>::sse_encode(self.status, serializer);
     }
 }
 

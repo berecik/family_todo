@@ -123,15 +123,22 @@ class InvitationState {
   final bool isOpen;
   final String? acceptedBy;
 
+  /// What became of it, in words to show: "Open", "Joined: gran", "Revoked", "Expired".
+  final String status;
+
   const InvitationState({
     required this.invitation,
     required this.isOpen,
     this.acceptedBy,
+    required this.status,
   });
 
   @override
   int get hashCode =>
-      invitation.hashCode ^ isOpen.hashCode ^ acceptedBy.hashCode;
+      invitation.hashCode ^
+      isOpen.hashCode ^
+      acceptedBy.hashCode ^
+      status.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -140,7 +147,8 @@ class InvitationState {
           runtimeType == other.runtimeType &&
           invitation == other.invitation &&
           isOpen == other.isOpen &&
-          acceptedBy == other.acceptedBy;
+          acceptedBy == other.acceptedBy &&
+          status == other.status;
 }
 
 /// The family an invitation link led into, with the sentence to show.

@@ -121,8 +121,10 @@ front-test-stack:
 	$(STACK) sh -c 'cd front/provider && cargo test --test stack -- --include-ignored'
 	$(MAKE) front-e2e
 
-front-e2e: front-web-build
-	$(STACK) sh -c 'cd front/web && npm run e2e'
+# The browser runs a TEST build of the web app (front/web/dist-test, never deployed): it has the
+# test identity provider of the stack, which a normal build has not.
+front-e2e: front-wasm
+	$(STACK) sh -c 'cd front/web && VITE_TEST_IDP_URL=$$TEST_IDP_URL npm run build:test && npm run e2e'
 
 # The Flutter app with the real provider on a simulator or an emulator, against the real stack:
 # make front-mobile-e2e DEVICE=<id of `flutter devices`>. An Android emulator reaches its host

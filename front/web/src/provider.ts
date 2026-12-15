@@ -3,7 +3,21 @@
 // about the data is declared in TypeScript.
 import type { Provider, ProviderError } from "./wasm/family_todo_front";
 
-export type { Family, ProviderError, Session, SessionUser, Todo, TodoList } from "./wasm/family_todo_front";
+export type {
+  Family,
+  FamilyPeople,
+  Invitation,
+  InvitationState,
+  Joined,
+  Member,
+  ProviderError,
+  Session,
+  SessionUser,
+  SignInConfig,
+  SignInNonce,
+  Todo,
+  TodoList,
+} from "./wasm/family_todo_front";
 
 /** What the app uses of the provider: the generated class without its memory management. */
 export type DataProvider = Omit<Provider, "free" | typeof Symbol.dispose>;

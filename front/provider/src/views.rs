@@ -110,6 +110,8 @@ view! {
         pub invitation: Invitation,
         pub is_open: bool,
         pub accepted_by: Option<String>,
+        /// What became of it, in words to show: "Open", "Joined: gran", "Revoked", "Expired".
+        pub status: String,
     }
 }
 
@@ -259,10 +261,19 @@ impl InvitationState {
         now: django_orm_bridge::types::DateTime,
         accepted_by: Option<String>,
     ) -> Result<InvitationState, StoreError> {
+        let is_open = row.is_open(now);
+        let status = match (&accepted_by, row.accepted_at, row.revoked_at) {
+            (Some(name), _, _) => format!("Joined: {name}"),
+            (None, Some(_), _) => "Joined".to_owned(),
+            (None, None, Some(_)) => "Revoked".to_owned(),
+            (None, None, None) if is_open => "Open".to_owned(),
+            (None, None, None) => "Expired".to_owned(),
+        };
         Ok(InvitationState {
             invitation: Invitation::of(row)?,
-            is_open: row.is_open(now),
+            is_open,
             accepted_by,
+            status,
         })
     }
 }
@@ -442,6 +453,7 @@ mod tests {
         let open = invitation_row("2026-12-21T20:23:07+00:00", None, None);
         let view = InvitationState::of(&open, now, None).unwrap();
         assert!(view.is_open && view.invitation.is_pending);
+        assert_eq!(view.status, "Open");
         assert_of_attaches_every_member::<invitation::Model, _>(&{
             // the model's fields but the secret one, which no JSON form has
             let mut keys = serde_json::to_value(&view.invitation).unwrap();
@@ -462,12 +474,18 @@ mod tests {
         );
         let view = InvitationState::of(&used, now, Some("gran".into())).unwrap();
         assert!(!view.is_open && !view.invitation.is_pending);
+        assert_eq!(view.status, "Joined: gran");
+        assert_eq!(
+            InvitationState::of(&used, now, None).unwrap().status,
+            "Joined"
+        );
         let revoked = invitation_row(
             "2026-12-21T20:23:07+00:00",
             None,
             Some("2026-12-15T08:00:00+00:00"),
         );
-        assert!(!InvitationState::of(&revoked, now, None).unwrap().is_open);
+        let view = InvitationState::of(&revoked, now, None).unwrap();
+        assert_eq!((view.is_open, view.status.as_str()), (false, "Revoked"));
     }
 
     #[test]

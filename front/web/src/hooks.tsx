@@ -15,8 +15,12 @@ import {
   providerError,
   type DataProvider,
   type Family,
+  type FamilyPeople,
   type ProviderError,
+  type Session,
   type SessionUser,
+  type SignInConfig,
+  type SignInNonce,
   type Todo,
   type TodoList,
 } from "./provider";
@@ -30,7 +34,13 @@ interface SessionState {
   user: SessionUser | null;
   /** Why the session is not `in`: an ended session, or a start that did not reach the service. */
   notice: ProviderError | null;
+  /** An invitation link waits for the sign-in. */
+  invited: boolean;
+  /** What became of the invitation link this page was opened with, in the provider's words. */
+  invitation: { text: string; refused: boolean } | null;
 }
+
+const OUT: SessionState = { phase: "out", user: null, notice: null, invited: false, invitation: null };
 
 interface Data {
   provider: DataProvider;
@@ -41,6 +51,8 @@ interface Data {
   run<T>(call: (provider: DataProvider) => Promise<T>): Promise<T>;
   changed(): void;
   login(username: string, password: string): Promise<void>;
+  signInWith(provider: string, token: string, nonce?: string): Promise<void>;
+  dismissInvitation(): void;
   logout(): Promise<void>;
   start(): void;
 }
@@ -53,9 +65,23 @@ function useData(): Data {
   return data;
 }
 
-/** Gives the provider to the hooks below it and owns the session. */
-export function DataRoot({ provider, children }: { provider: DataProvider; children: ReactNode }) {
-  const [session, setSession] = useState<SessionState>({ phase: "starting", user: null, notice: null });
+/**
+ * Gives the provider to the hooks below it and owns the session. `invitation` is the token of
+ * the invitation link the page was opened with (`takeLinkToken`), if it was.
+ */
+export function DataRoot({
+  provider,
+  invitation = null,
+  children,
+}: {
+  provider: DataProvider;
+  invitation?: string | null;
+  children: ReactNode;
+}) {
+  const [session, setSession] = useState<SessionState>({ ...OUT, phase: "starting" });
+  // The link's token until the provider has it: accepted at once by a signed-in user, kept by
+  // the provider through the sign-in otherwise. Never put in state, storage or the address.
+  const link = useRef(invitation);
   const [version, setVersion] = useState(0);
   const changed = useCallback(() => setVersion((v) => v + 1), []);
 
@@ -68,29 +94,57 @@ export function DataRoot({ provider, children }: { provider: DataProvider; child
     tokenStore.clear();
     // the address of the list that was open is not the next user's
     if (window.location.hash !== "" && window.location.hash !== "#/") window.location.hash = "#/";
-    setSession({ phase: "out", user: null, notice });
+    setSession((was) => ({ ...OUT, notice, invited: was.invited }));
   }, []);
+
+  /** Gives the link's token to the provider, once: what happened, for the session's state. */
+  const openLink = useCallback(async (): Promise<Pick<SessionState, "invited" | "invitation">> => {
+    const token = link.current;
+    if (token === null) return { invited: provider.hasPendingInvitation(), invitation: null };
+    link.current = null;
+    try {
+      const joined = await provider.openInvitation(token);
+      return joined
+        ? { invited: false, invitation: { text: joined.message, refused: false } }
+        : { invited: true, invitation: null };
+    } catch (thrown) {
+      return { invited: false, invitation: { text: providerError(thrown).message, refused: true } };
+    }
+  }, [provider]);
 
   // At start: continue the session of a kept token.
   const start = useCallback(() => {
     const token = tokenStore.read();
+    const asked = (epoch.current += 1);
+    // nobody is signed in: an invitation link waits (in the provider) for the sign-in
+    const signedOut = () =>
+      void openLink().then((link) => asked === epoch.current && setSession((was) => ({ ...was, ...link })));
     if (!token) {
-      setSession({ phase: "out", user: null, notice: null });
+      setSession(OUT);
+      signedOut();
       return;
     }
-    setSession({ phase: "starting", user: null, notice: null });
-    const asked = (epoch.current += 1);
+    setSession({ ...OUT, phase: "starting" });
     provider.resume(token).then(
-      (user) => asked === epoch.current && setSession({ phase: "in", user, notice: null }),
+      async (user) => {
+        // signed in: the link is accepted at once, and the family it led into is read
+        const link = await openLink();
+        if (asked !== epoch.current) return;
+        setSession({ phase: "in", user, notice: null, ...link });
+        if (link.invitation) setVersion((v) => v + 1);
+      },
       (thrown) => {
         const error = providerError(thrown);
         if (asked !== epoch.current || error.kind === "Superseded") return;
-        if (error.kind === "Unauthorized") ended(null);
+        if (error.kind === "Unauthorized") {
+          ended(null);
+          signedOut();
+        }
         // not reached: the token may still be good, so it is kept and the start can be retried
-        else setSession({ phase: "starting", user: null, notice: error });
+        else setSession({ ...OUT, phase: "starting", notice: error });
       },
     );
-  }, [provider, ended]);
+  }, [provider, ended, openLink]);
 
   const started = useRef(false);
   useEffect(() => {
@@ -120,22 +174,40 @@ export function DataRoot({ provider, children }: { provider: DataProvider; child
     [provider, ended],
   );
 
-  const login = useCallback(
-    async (username: string, password: string) => {
+  /** A login or a sign-in: the session it gives, with the fate of the link that waited. */
+  const begin = useCallback(
+    async (signIn: () => Promise<Session>) => {
       // a new session: what is still on its way was asked in the one before
       epoch.current += 1;
       let session;
       try {
-        session = await provider.login(username, password);
+        session = await signIn();
       } catch (thrown) {
         throw providerError(thrown);
       }
       tokenStore.write(session.token);
-      setSession({ phase: "in", user: session.user, notice: null });
+      const invitation = session.joined
+        ? { text: session.joined.message, refused: false }
+        : session.invitation_error
+          ? { text: session.invitation_error, refused: true }
+          : null;
+      setSession({ phase: "in", user: session.user, notice: null, invited: false, invitation });
       changed();
     },
     [provider, changed],
   );
+
+  const login = useCallback(
+    (username: string, password: string) => begin(() => provider.login(username, password)),
+    [provider, begin],
+  );
+
+  const signInWith = useCallback(
+    (name: string, token: string, nonce?: string) => begin(() => provider.signInWith(name, token, nonce)),
+    [provider, begin],
+  );
+
+  const dismissInvitation = useCallback(() => setSession((was) => ({ ...was, invitation: null })), []);
 
   const logout = useCallback(async () => {
     // logged out here whatever the service answers
@@ -144,8 +216,8 @@ export function DataRoot({ provider, children }: { provider: DataProvider; child
   }, [provider, ended]);
 
   const data = useMemo(
-    () => ({ provider, session, version, run, changed, login, logout, start }),
-    [provider, session, version, run, changed, login, logout, start],
+    () => ({ provider, session, version, run, changed, login, signInWith, dismissInvitation, logout, start }),
+    [provider, session, version, run, changed, login, signInWith, dismissInvitation, logout, start],
   );
   return <DataContext.Provider value={data}>{children}</DataContext.Provider>;
 }
@@ -161,8 +233,30 @@ export function shown(thrown: unknown): ProviderError | null {
 
 /** The session: who is logged in, and logging in and out. */
 export function useSession() {
-  const { session, login, logout, start } = useData();
-  return { ...session, login, logout, retry: start };
+  const { session, login, signInWith, dismissInvitation, logout, start } = useData();
+  return { ...session, login, signInWith, dismissInvitation, logout, retry: start };
+}
+
+/**
+ * What the sign-in screen needs of the providers: which of them the service is configured for
+ * (`undefined` until it has answered; `null` when it could not be asked), and a nonce for a
+ * sign-in. The token a provider's SDK gives goes to `useSession().signInWith`.
+ */
+export function useSignIn(): { config: SignInConfig | null | undefined; newNonce(): SignInNonce } {
+  const { provider } = useData();
+  const [config, setConfig] = useState<SignInConfig | null | undefined>(undefined);
+  useEffect(() => {
+    let current = true;
+    provider.signInConfig().then(
+      (answered) => current && setConfig(answered),
+      () => current && setConfig(null),
+    );
+    return () => {
+      current = false;
+    };
+  }, [provider]);
+  const newNonce = useCallback(() => provider.newNonce(), [provider]);
+  return { config, newNonce };
 }
 
 export interface Read<T> {
@@ -210,6 +304,11 @@ export function useTodos(listId: bigint): Read<Todo[]> {
   return useRead((provider) => provider.todos(listId), `todos/${listId}`);
 }
 
+/** A family's members, whether the user may invite, and (an organiser's) its invitations. */
+export function usePeople(familyId: bigint): Read<FamilyPeople> {
+  return useRead((provider) => provider.people(familyId), `people/${familyId}`);
+}
+
 /**
  * The writes. Each resolves when the service has answered and the reads have been told; each
  * rejects with a ProviderError, whose `message` is ready to show.
@@ -232,6 +331,8 @@ export function useActions() {
       setTodoDone: write((p, todoId: bigint, done: boolean) => p.setTodoDone(todoId, done)),
       renameTodo: write((p, todoId: bigint, title: string) => p.renameTodo(todoId, title)),
       deleteTodo: write((p, todoId: bigint) => p.deleteTodo(todoId)),
+      invite: write((p, familyId: bigint, email: string, role: string) => p.invite(familyId, email, role)),
+      revokeInvitation: write((p, familyId: bigint, id: bigint) => p.revokeInvitation(familyId, id)),
       /** Reads the user's data again from the service. */
       refresh: write((p) => p.refresh()),
     };

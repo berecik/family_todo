@@ -1054,12 +1054,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   InvitationState dco_decode_invitation_state(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 3)
-      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
     return InvitationState(
       invitation: dco_decode_invitation(arr[0]),
       isOpen: dco_decode_bool(arr[1]),
       acceptedBy: dco_decode_opt_String(arr[2]),
+      status: dco_decode_String(arr[3]),
     );
   }
 
@@ -1438,10 +1439,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_invitation = sse_decode_invitation(deserializer);
     var var_isOpen = sse_decode_bool(deserializer);
     var var_acceptedBy = sse_decode_opt_String(deserializer);
+    var var_status = sse_decode_String(deserializer);
     return InvitationState(
       invitation: var_invitation,
       isOpen: var_isOpen,
       acceptedBy: var_acceptedBy,
+      status: var_status,
     );
   }
 
@@ -1886,6 +1889,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_invitation(self.invitation, serializer);
     sse_encode_bool(self.isOpen, serializer);
     sse_encode_opt_String(self.acceptedBy, serializer);
+    sse_encode_String(self.status, serializer);
   }
 
   @protected

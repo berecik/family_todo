@@ -408,3 +408,56 @@ input:not([type="checkbox"]):focus-visible {
     transition: none !important;
   }
 }
+
+/* sign-in with a provider; members and invitations */
+.button--provider {
+  width: 100%;
+}
+
+.small {
+  font-size: 0.9rem;
+}
+
+.more summary {
+  cursor: pointer;
+  color: var(--accent);
+  font-weight: 600;
+  min-height: 2.75rem;
+  display: flex;
+  align-items: center;
+}
+
+.more[open] {
+  display: grid;
+  gap: 0.9rem;
+}
+
+.notice:not(.notice--error) {
+  background: var(--accent-soft, var(--surface));
+  border: 1px solid var(--line);
+}
+
+.notice--row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.page--flush {
+  padding-bottom: 0;
+}
+
+.heading--section {
+  margin-top: 1rem;
+}
+
+.field select {
+  min-height: 2.75rem;
+  padding: 0 0.75rem;
+  font: inherit;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}

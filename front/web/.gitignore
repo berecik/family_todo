@@ -1,5 +1,7 @@
 node_modules/
 dist/
+# the TEST build of the end-to-end run (it has the test identity provider): never deploy it
+dist-test/
 # built by `npm run wasm` (wasm-pack) from front/provider: the module and its TypeScript types
 src/wasm/
 test-results/
