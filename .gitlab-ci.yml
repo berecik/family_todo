@@ -239,8 +239,11 @@ front_web_e2e:
 # committed bindings are what the codegen writes (`make front-mobile-bindings`).
 front_mobile:
   stage: test
-  image: ghcr.io/cirruslabs/flutter:3.50.1
+  # No published image carries this Flutter version: the SDK is cloned at its tag (and cached).
+  image: ubuntu:24.04
   variables:
+    FLUTTER_VERSION: "3.50.1"
+    FLUTTER_HOME: $CI_PROJECT_DIR/.cache/flutter
     PUB_CACHE: $CI_PROJECT_DIR/.cache/pub
     # the cache is written by the default branch only; other pipelines read it
     CACHE_POLICY: pull
@@ -253,9 +256,18 @@ front_mobile:
     key:
       files: [front/mobile/pubspec.lock]
       prefix: front-mobile
-    paths: [.cache/pub]
+    paths: [.cache/pub, .cache/flutter]
     policy: $CACHE_POLICY
   script:
+    - apt-get update -qq && apt-get install -y -qq --no-install-recommends ca-certificates curl git unzip xz-utils > /dev/null
+    - git config --global --add safe.directory "$FLUTTER_HOME"
+    - |
+      if [ "$(cat "$FLUTTER_HOME/version" 2>/dev/null)" != "$FLUTTER_VERSION" ]; then
+        rm -rf "$FLUTTER_HOME"
+        git clone --quiet --depth 1 --branch "$FLUTTER_VERSION" https://github.com/flutter/flutter.git "$FLUTTER_HOME"
+      fi
+    - export PATH="$FLUTTER_HOME/bin:$PATH"
+    - flutter --version
     - cd front/mobile
     - flutter pub get --enforce-lockfile
     - flutter analyze
