@@ -21,6 +21,51 @@ def test_orm_bridge_export_lists_the_members(db, tmp_path):
     assert members("todos", "TodoList") == {"open_count": ("expression", "int")}
 
 
+@pytest.fixture
+def description(db, tmp_path):
+    output = tmp_path / "models.json"
+    call_command("orm_bridge", "export", "--output", str(output))
+    return {f"{m['app']}.{m['name']}": m for m in json.loads(output.read_text())["models"]}
+
+
+def test_the_apps_models_are_shared_models(description):
+    from django.apps import apps
+    from django_orm_bridge.models import SharedModel
+
+    own = [m for m in apps.get_models() if m._meta.app_label in {"families", "todos", "accounts"}]
+    assert own and all(issubclass(m, SharedModel) for m in own)
+    assert sorted(label for label, m in description.items() if m.get("shared")) == sorted(
+        m._meta.label for m in own
+    )
+
+
+def test_secret_fields_are_marked(description):
+    secret = sorted(
+        f"{label}.{f['name']}" for label, m in description.items() for f in m["fields"] if f.get("secret")
+    )
+    assert secret == ["accounts.AuthToken.password_fingerprint", "accounts.AuthToken.token_hash", "auth.User.password"]
+
+
+def test_only_the_users_of_auth_are_exported(description):
+    """auth.User without its groups and permissions: Group, Permission, ContentType stay out."""
+    assert sorted(description) == [
+        "accounts.AuthToken",
+        "auth.User",
+        "families.Family",
+        "families.Membership",
+        "todos.Todo",
+        "todos.TodoList",
+    ]
+    assert sorted(r["name"] for r in description["auth.User"]["left_out"]) == ["groups", "user_permissions"]
+
+
+def test_the_smoke_test_has_samples_for_the_token_hashes(description):
+    """AuthToken's check constraint wants 64 characters; the generated smoke test inserts these."""
+    fields = {f["name"]: f for f in description["accounts.AuthToken"]["fields"]}
+    for name in ("token_hash", "password_fingerprint"):
+        assert len(fields[name]["sample"]["value"]) == 64
+
+
 def test_timestamps_have_database_defaults(family, user):
     """A writer that omits the timestamp columns (the Rust service, raw SQL) still gets them."""
     with connection.cursor() as cursor:

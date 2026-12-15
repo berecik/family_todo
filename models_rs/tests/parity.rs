@@ -8,6 +8,10 @@
 //! and `BRIDGE_MEDIA_URL` set to Django's `MEDIA_URL` when a member builds file URLs. Without
 //! `BRIDGE_PARITY_FILE` it is skipped. A row on which the Python member raised an accepted
 //! exception (division by zero, overflow) is not compared, but a file with entries must compare one.
+//! A member that uses the database is answered by `SeaOrmStore` and by a `MemoryStore` holding the
+//! same rows; a row is compared as its key, a queryset as the keys of its rows (in order, or as a
+//! set when the Python queryset is not ordered), and `DoesNotExist` or `MultipleObjectsReturned`
+//! as Python's `{"error": ...}`.
 
 use family_todo_models as models;
 use sea_orm::entity::prelude::*;
@@ -58,6 +62,21 @@ impl<T: Py> Py for Option<T> {
     }
 }
 
+/// Equal as Python compares them: an int and a float by value; an unordered queryset as a set.
+fn same_as_set(python: &Value, rust: &Value) -> bool {
+    match (python, rust) {
+        (Value::Array(a), Value::Array(b)) => {
+            let sorted = |v: &Vec<Value>| {
+                let mut v: Vec<String> = v.iter().map(Value::to_string).collect();
+                v.sort();
+                v
+            };
+            sorted(a) == sorted(b)
+        }
+        _ => same(python, rust),
+    }
+}
+
 /// Equal as Python compares them: an int and a float by value.
 fn same(python: &Value, rust: &Value) -> bool {
     match (python, rust) {
@@ -65,25 +84,27 @@ fn same(python: &Value, rust: &Value) -> bool {
             (Some(a), Some(b)) => a == b,
             _ => a.as_f64() == b.as_f64(),
         },
+        (Value::Array(a), Value::Array(b)) => a.len() == b.len() && a.iter().zip(b).all(|(a, b)| same(a, b)),
         _ => python == rust,
     }
 }
 
-/// The Rust value of `model`'s `member` on the row `pk`.
+/// The Rust values of `model`'s `member` on the row `pk`: one for a member without the
+/// database, one per store for a member that uses it.
 async fn rust_value(
     db: &DatabaseConnection,
     model: &str,
     pk: &Value,
     member: &str,
-) -> Result<Value, Box<dyn std::error::Error>> {
+) -> Result<Vec<(&'static str, Value)>, Box<dyn std::error::Error>> {
     Ok(match model {
         "todos.Todo" => {
             let key = serde_json::from_value::<i64>(pk.clone())?;
             let row = models::todos::todo::Entity::find_by_id(key).one(db).await?;
             let row = row.ok_or_else(|| format!("todos.Todo pk {pk}: no such row"))?;
             match member {
-                "label" => models::todos::todo::Generated(&row).label().py(),
-                "is_assigned" => models::todos::todo::Generated(&row).is_assigned().py(),
+                "label" => vec![("", models::todos::todo::Generated(&row).label().py())],
+                "is_assigned" => vec![("", models::todos::todo::Generated(&row).is_assigned().py())],
                 _ => unreachable!("the table lists the members"),
             }
         }
@@ -104,6 +125,7 @@ async fn shared_members_compute_what_python_computes() -> Result<(), Box<dyn std
         .map_err(|e| format!("BRIDGE_PARITY_FILE={path}: {e}"))?;
     let db = Database::connect(std::env::var("DATABASE_URL")?).await?;
     let (mut compared, mut raised, mut differ) = (0, 0, Vec::new());
+    let mut on_stores = 0;
     for entry in &entries {
         let (Some(model), Some(member)) = (entry["model"].as_str(), entry["member"].as_str()) else {
             return Err(format!("an entry without a model or a member: {entry}").into());
@@ -117,14 +139,26 @@ async fn shared_members_compute_what_python_computes() -> Result<(), Box<dyn std
         }
         let python = entry.get("value").ok_or_else(|| format!("an entry without a value: {entry}"))?;
         let pk = &entry["pk"];
-        let rust = rust_value(&db, model, pk, member).await?;
-        if same(python, &rust) {
+        let set = entry.get("ordered") == Some(&Value::Bool(false));
+        let mut all = true;
+        let values = rust_value(&db, model, pk, member).await?;
+        let stores = values.len() > 1;
+        for (store, rust) in values {
+            if !(if set { same_as_set(python, &rust) } else { same(python, &rust) }) {
+                all = false;
+                let on = if store.is_empty() { String::new() } else { format!(" on {store}") };
+                differ.push(format!("{model} pk {pk} {member}: Python {python}, Rust {rust}{on}"));
+            }
+        }
+        if all {
             compared += 1;
-        } else {
-            differ.push(format!("{model} pk {pk} {member}: Python {python}, Rust {rust}"));
+            on_stores += usize::from(stores);
         }
     }
     println!("parity: compared {compared} values, skipped {raised} where Python raised");
+    if on_stores > 0 {
+        println!("parity: {on_stores} of them use the database, each answered by SeaOrmStore and by MemoryStore");
+    }
     assert!(differ.is_empty(), "the Rust values differ:\n{}", differ.join("\n"));
     // a file whose every row raised in Python proves nothing
     assert!(entries.is_empty() || compared > 0, "parity: none of the {} entries was compared", entries.len());

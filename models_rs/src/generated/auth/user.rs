@@ -5,13 +5,14 @@
 #[cfg(feature = "seaorm")]
 use sea_orm::entity::prelude::*;
 
-#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "seaorm", derive(sea_orm::DeriveEntityModel))]
 #[cfg_attr(feature = "seaorm", sea_orm(table_name = "auth_user"))]
 pub struct Model {
     #[cfg_attr(feature = "seaorm", sea_orm(primary_key))]
     pub id: i32,
-    pub password: String,
+    #[serde(skip_serializing_if = "django_orm_bridge::__private::secret_hidden", default)]
+    pub password: Option<String>,
     #[serde(with = "django_orm_bridge::serde_datetime::option")]
     pub last_login: Option<django_orm_bridge::types::DateTime>,
     pub is_superuser: bool,
@@ -25,12 +26,30 @@ pub struct Model {
     pub date_joined: django_orm_bridge::types::DateTime,
 }
 
+impl std::fmt::Debug for Model {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Model")
+            .field("id", &self.id)
+            .field("password", &django_orm_bridge::__private::SecretDebug)
+            .field("last_login", &self.last_login)
+            .field("is_superuser", &self.is_superuser)
+            .field("username", &self.username)
+            .field("first_name", &self.first_name)
+            .field("last_name", &self.last_name)
+            .field("email", &self.email)
+            .field("is_staff", &self.is_staff)
+            .field("is_active", &self.is_active)
+            .field("date_joined", &self.date_joined)
+            .finish()
+    }
+}
+
 /// The interface of auth.User: one accessor per field, named as the struct's field. `Model`
 /// implements it, and so may any other type that offers the same data (a remote handle, a cached
 /// row, a test double): with `impl UserShared for <type> {}`, the shared members run on it.
 pub trait UserLike {
     fn id(&self) -> i32;
-    fn password(&self) -> &str;
+    fn password(&self) -> Option<&str>;
     fn last_login(&self) -> Option<django_orm_bridge::types::DateTime>;
     fn is_superuser(&self) -> bool;
     fn username(&self) -> &str;
@@ -58,18 +77,6 @@ pub trait UserLike {
         let key = self.id();
         crate::generated::accounts::auth_token::Model::objects(store).filter(crate::generated::accounts::auth_token::fields::USER_ID.exact(key))
     }
-
-    /// The auth.Group rows of `groups`, as a queryset (Django's `self.groups`).
-    fn groups<'s, S: django_orm_bridge::Store>(&self, store: &'s S) -> django_orm_bridge::QuerySet<'s, crate::generated::auth::group::Model, S> {
-        let key = self.id();
-        crate::generated::auth::group::Model::objects(store).filter(crate::generated::auth::group::fields::USER_SET.via(crate::generated::auth::user::fields::ID.exact(key)))
-    }
-
-    /// The auth.Permission rows of `user_permissions`, as a queryset (Django's `self.user_permissions`).
-    fn user_permissions<'s, S: django_orm_bridge::Store>(&self, store: &'s S) -> django_orm_bridge::QuerySet<'s, crate::generated::auth::permission::Model, S> {
-        let key = self.id();
-        crate::generated::auth::permission::Model::objects(store).filter(crate::generated::auth::permission::fields::USER_SET.via(crate::generated::auth::user::fields::ID.exact(key)))
-    }
 }
 
 impl UserLike for Model {
@@ -77,8 +84,8 @@ impl UserLike for Model {
         self.id
     }
 
-    fn password(&self) -> &str {
-        &self.password
+    fn password(&self) -> Option<&str> {
+        self.password.as_deref()
     }
 
     fn last_login(&self) -> Option<django_orm_bridge::types::DateTime> {
@@ -142,7 +149,8 @@ impl django_orm_bridge::BridgeModel for Model {
             "password",
             django_orm_bridge::FieldKind::Text,
             false,
-        ),
+        )
+        .secret(),
         django_orm_bridge::FieldMeta::new(
             "last_login",
             "last_login",
@@ -223,38 +231,6 @@ impl django_orm_bridge::BridgeModel for Model {
         )
             .on("id", "id", "user_id", "user_id")
             .target_table(<crate::generated::accounts::auth_token::Model as django_orm_bridge::BridgeModel>::TABLE),
-        django_orm_bridge::RelationMeta::new(
-            "groups",
-            django_orm_bridge::RelationKind::ManyToMany,
-            "auth.Group",
-            <crate::generated::auth::group::Model as django_orm_bridge::BridgeModel>::FIELDS,
-        )
-            .on("id", "id", "id", "id")
-            .target_table(<crate::generated::auth::group::Model as django_orm_bridge::BridgeModel>::TABLE)
-            .through(
-                django_orm_bridge::Through::new(
-                    "auth.User_groups",
-                    "auth_user_groups",
-                    ("user_id", "user_id"),
-                    ("group_id", "group_id"),
-                ),
-            ),
-        django_orm_bridge::RelationMeta::new(
-            "user_permissions",
-            django_orm_bridge::RelationKind::ManyToMany,
-            "auth.Permission",
-            <crate::generated::auth::permission::Model as django_orm_bridge::BridgeModel>::FIELDS,
-        )
-            .on("id", "id", "id", "id")
-            .target_table(<crate::generated::auth::permission::Model as django_orm_bridge::BridgeModel>::TABLE)
-            .through(
-                django_orm_bridge::Through::new(
-                    "auth.User_user_permissions",
-                    "auth_user_user_permissions",
-                    ("user_id", "user_id"),
-                    ("permission_id", "permission_id"),
-                ),
-            ),
     ];
     const EXPRESSIONS: &'static [django_orm_bridge::ExpressionMeta] = &[];
     const ORDERING: django_orm_bridge::DefaultOrdering = django_orm_bridge::DefaultOrdering::Keys(&[]);
@@ -273,7 +249,7 @@ pub mod fields {
     use super::Model;
 
     pub const ID: Field<Model, i32> = Field::new("id");
-    pub const PASSWORD: Field<Model, String> = Field::new("password");
+    pub const PASSWORD: Field<Model, Option<String>> = Field::new("password");
     pub const LAST_LOGIN: Field<Model, Option<django_orm_bridge::types::DateTime>> = Field::new("last_login");
     pub const IS_SUPERUSER: Field<Model, bool> = Field::new("is_superuser");
     pub const USERNAME: Field<Model, String> = Field::new("username");
@@ -286,8 +262,6 @@ pub mod fields {
     pub const ASSIGNED_TODOS: Rel<Model, crate::generated::todos::todo::Model> = Rel::new("assigned_todos");
     pub const MEMBERSHIPS: Rel<Model, crate::generated::families::membership::Model> = Rel::new("memberships");
     pub const TOKENS: Rel<Model, crate::generated::accounts::auth_token::Model> = Rel::new("tokens");
-    pub const GROUPS: Rel<Model, crate::generated::auth::group::Model> = Rel::new("groups");
-    pub const USER_PERMISSIONS: Rel<Model, crate::generated::auth::permission::Model> = Rel::new("user_permissions");
 }
 
 impl Model {
@@ -318,10 +292,11 @@ impl Model {
 
 /// A row of auth.User to insert (`Model::objects(&store).create(new)`): the fields without a
 /// default plain, the others `Option` (None: not given, left out of the JSON form).
-#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct New {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub id: Option<i32>,
+    #[serde(skip_serializing_if = "django_orm_bridge::__private::secret_hidden")]
     pub password: String,
     #[serde(default, skip_serializing_if = "Option::is_none", with = "django_orm_bridge::serde_datetime::option")]
     pub last_login: Option<django_orm_bridge::types::DateTime>,
@@ -343,10 +318,10 @@ pub struct New {
 /// a nullable field is `Option<Option<T>>`, `Some(None)` setting it NULL.
 /// It has no field for the primary key: a row's key is not changed (an unknown key in JSON is an
 /// error).
-#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Changes {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "django_orm_bridge::__private::secret_absent")]
     pub password: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none", serialize_with = "changes_serde::last_login_ser", deserialize_with = "changes_serde::last_login_de")]
     pub last_login: Option<Option<django_orm_bridge::types::DateTime>>,
@@ -366,6 +341,41 @@ pub struct Changes {
     pub is_active: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none", with = "django_orm_bridge::serde_datetime::option")]
     pub date_joined: Option<django_orm_bridge::types::DateTime>,
+}
+
+impl std::fmt::Debug for New {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("New")
+            .field("id", &self.id)
+            .field("password", &django_orm_bridge::__private::SecretDebug)
+            .field("last_login", &self.last_login)
+            .field("is_superuser", &self.is_superuser)
+            .field("username", &self.username)
+            .field("first_name", &self.first_name)
+            .field("last_name", &self.last_name)
+            .field("email", &self.email)
+            .field("is_staff", &self.is_staff)
+            .field("is_active", &self.is_active)
+            .field("date_joined", &self.date_joined)
+            .finish()
+    }
+}
+
+impl std::fmt::Debug for Changes {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Changes")
+            .field("password", &self.password.as_ref().map(|_| django_orm_bridge::__private::SecretDebug))
+            .field("last_login", &self.last_login)
+            .field("is_superuser", &self.is_superuser)
+            .field("username", &self.username)
+            .field("first_name", &self.first_name)
+            .field("last_name", &self.last_name)
+            .field("email", &self.email)
+            .field("is_staff", &self.is_staff)
+            .field("is_active", &self.is_active)
+            .field("date_joined", &self.date_joined)
+            .finish()
+    }
 }
 
 /// The JSON form of `Changes`' nullable fields: absent, `null`, or the value.
@@ -404,26 +414,6 @@ impl Related<crate::generated::families::membership::Entity> for Entity {
 impl Related<crate::generated::accounts::auth_token::Entity> for Entity {
     fn to() -> RelationDef {
         Relation::Tokens.def()
-    }
-}
-
-#[cfg(feature = "seaorm")]
-impl Related<crate::generated::auth::group::Entity> for Entity {
-    fn to() -> RelationDef {
-        crate::generated::auth::user_groups::Relation::Group.def()
-    }
-    fn via() -> Option<RelationDef> {
-        Some(crate::generated::auth::user_groups::Relation::User.def().rev())
-    }
-}
-
-#[cfg(feature = "seaorm")]
-impl Related<crate::generated::auth::permission::Entity> for Entity {
-    fn to() -> RelationDef {
-        crate::generated::auth::user_user_permissions::Relation::Permission.def()
-    }
-    fn via() -> Option<RelationDef> {
-        Some(crate::generated::auth::user_user_permissions::Relation::User.def().rev())
     }
 }
 
@@ -525,24 +515,6 @@ async fn collect_unvisited(
         .all(db)
         .await?;
     crate::generated::accounts::auth_token::collect(db, rows, state).await?;
-    // auth.User_groups.user: CASCADE
-    let rows: Vec<i64> = crate::generated::auth::user_groups::Entity::find()
-        .select_only()
-        .column(crate::generated::auth::user_groups::Column::Id)
-        .filter(django_orm_bridge::__private::any_of(crate::generated::auth::user_groups::Column::UserId, pks.iter(), "integer"))
-        .into_tuple()
-        .all(db)
-        .await?;
-    crate::generated::auth::user_groups::collect(db, rows, state).await?;
-    // auth.User_user_permissions.user: CASCADE
-    let rows: Vec<i64> = crate::generated::auth::user_user_permissions::Entity::find()
-        .select_only()
-        .column(crate::generated::auth::user_user_permissions::Column::Id)
-        .filter(django_orm_bridge::__private::any_of(crate::generated::auth::user_user_permissions::Column::UserId, pks.iter(), "integer"))
-        .into_tuple()
-        .all(db)
-        .await?;
-    crate::generated::auth::user_user_permissions::collect(db, rows, state).await?;
     // families.Membership.user: CASCADE
     let rows: Vec<i64> = crate::generated::families::membership::Entity::find()
         .select_only()
@@ -610,7 +582,7 @@ impl django_orm_bridge::SeaOrmModel for Model {
     fn active_new(new: New) -> ActiveModel {
         ActiveModel {
             id: new.id.map_or(sea_orm::ActiveValue::NotSet, sea_orm::ActiveValue::Set),
-            password: sea_orm::ActiveValue::Set(new.password),
+            password: sea_orm::ActiveValue::Set(Some(new.password)),
             last_login: new.last_login.map_or(sea_orm::ActiveValue::NotSet, |v| sea_orm::ActiveValue::Set(Some(v))),
             is_superuser: new.is_superuser.map_or(sea_orm::ActiveValue::NotSet, sea_orm::ActiveValue::Set),
             username: sea_orm::ActiveValue::Set(new.username),
@@ -626,7 +598,7 @@ impl django_orm_bridge::SeaOrmModel for Model {
     fn active_changes(changes: Changes) -> ActiveModel {
         ActiveModel {
             id: sea_orm::ActiveValue::NotSet,
-            password: changes.password.map_or(sea_orm::ActiveValue::NotSet, sea_orm::ActiveValue::Set),
+            password: changes.password.map_or(sea_orm::ActiveValue::NotSet, |v| sea_orm::ActiveValue::Set(Some(v))),
             last_login: changes.last_login.map_or(sea_orm::ActiveValue::NotSet, sea_orm::ActiveValue::Set),
             is_superuser: changes.is_superuser.map_or(sea_orm::ActiveValue::NotSet, sea_orm::ActiveValue::Set),
             username: changes.username.map_or(sea_orm::ActiveValue::NotSet, sea_orm::ActiveValue::Set),

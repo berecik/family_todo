@@ -2,6 +2,5 @@
 
 pub mod accounts;
 pub mod auth;
-pub mod contenttypes;
 pub mod families;
 pub mod todos;

@@ -8,10 +8,16 @@ table and never writes a password or creates a user: Django does that. The desig
 [../docs/design.md](../docs/design.md).
 
 At start it checks that the database has exactly the Django migrations the models were generated
-from (`ensure_schema`), and refuses to start otherwise. The models include `auth.User` and, as its
-relations require, Django's `auth` and `contenttypes` models: a Django upgrade that adds a
-migration to those apps makes the service refuse to start until `make bridge` has regenerated
-`models_rs/` and the service is rebuilt and redeployed.
+from (`ensure_schema`), and refuses to start otherwise. The models include `auth.User` (without its
+groups and permissions, left out by `ORM_BRIDGE["EXCLUDE_FIELDS"]`, so no `Group`, `Permission` or
+`ContentType`), and the check covers the migrations of `auth`, `families`, `todos` and `accounts`:
+a Django upgrade that adds a migration to `auth` makes the service refuse to start until
+`make bridge` has regenerated `models_rs/` and the service is rebuilt and redeployed.
+
+`auth.User.password`, `AuthToken.token_hash` and `AuthToken.password_fingerprint` are secret fields
+of the models (django_orm_bridge 0.4): `Option<String>` on a row read from the store (`None` would
+mean "not read", which the service treats as an error, never as a match), a plain `String` in
+`New`, never in the models' JSON form, `<secret>` in their `Debug` output.
 
 ## How authentication works
 

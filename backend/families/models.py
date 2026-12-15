@@ -1,8 +1,9 @@
 from django.conf import settings
 from django.db import models
+from django_orm_bridge.models import SharedModel
 
 
-class Family(models.Model):
+class Family(SharedModel):
     name = models.CharField(max_length=100)
 
     class Meta:
@@ -12,7 +13,7 @@ class Family(models.Model):
         return self.name
 
 
-class Membership(models.Model):
+class Membership(SharedModel):
     class Role(models.TextChoices):
         PARENT = "parent", "Parent"
         CHILD = "child", "Child"

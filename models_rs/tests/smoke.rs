@@ -20,19 +20,9 @@ async fn every_model_inserts_reads_updates_and_deletes() -> Result<(), Box<dyn s
     // Django's foreign keys are deferred to the commit, which never comes: check them at once
     db.execute_unprepared("SET CONSTRAINTS ALL IMMEDIATE").await?;
 
-    // auth.Group
-    let auth_group_values = models::auth::group::ActiveModel {
-        name: Set("2".to_string()),
-        ..Default::default()
-    };
-    let auth_group = auth_group_values.clone().insert(&db).await?;
-    let found = models::auth::group::Entity::find_by_id(auth_group.id).one(&db).await?.expect("auth.Group: the row reads back");
-    assert_eq!(&found.name, auth_group_values.name.as_ref(), "auth.Group.name");
-    // no column but keys to update
-
     // auth.User
     let auth_user_values = models::auth::user::ActiveModel {
-        password: Set("2".to_string()),
+        password: Set(Some("2".to_string())),
         last_login: Set(Some(django_orm_bridge::types::DateTime::parse_from_rfc3339("2000-01-04T00:00:00+00:00").unwrap())),
         is_superuser: Set(false),
         username: Set("5".to_string()),
@@ -57,7 +47,7 @@ async fn every_model_inserts_reads_updates_and_deletes() -> Result<(), Box<dyn s
     assert_eq!(&found.is_active, auth_user_values.is_active.as_ref(), "auth.User.is_active");
     assert_eq!(&found.date_joined, auth_user_values.date_joined.as_ref(), "auth.User.date_joined");
     let mut changed: models::auth::user::ActiveModel = found.into();
-    changed.password = Set("3".to_string());
+    changed.password = Set(Some("3".to_string()));
     changed.clone().update(&db).await?;
     let found = models::auth::user::Entity::find_by_id(auth_user.id).one(&db).await?.expect("auth.User: the row reads back");
     assert_eq!(&found.password, changed.password.as_ref(), "auth.User.password after the update");
@@ -65,8 +55,8 @@ async fn every_model_inserts_reads_updates_and_deletes() -> Result<(), Box<dyn s
     // accounts.AuthToken
     let accounts_auth_token_values = models::accounts::auth_token::ActiveModel {
         user_id: Set(auth_user.id),
-        token_hash: Set("3".to_string()),
-        password_fingerprint: Set("4".to_string()),
+        token_hash: Set(Some("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_string())),
+        password_fingerprint: Set(Some("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb".to_string())),
         expires: Set(django_orm_bridge::types::DateTime::parse_from_rfc3339("2000-01-07T00:00:00+00:00").unwrap()),
         last_used: Set(Some(django_orm_bridge::types::DateTime::parse_from_rfc3339("2000-01-08T00:00:00+00:00").unwrap())),
         ..Default::default()
@@ -79,80 +69,10 @@ async fn every_model_inserts_reads_updates_and_deletes() -> Result<(), Box<dyn s
     assert_eq!(&found.expires, accounts_auth_token_values.expires.as_ref(), "accounts.AuthToken.expires");
     assert_eq!(&found.last_used, accounts_auth_token_values.last_used.as_ref(), "accounts.AuthToken.last_used");
     let mut changed: models::accounts::auth_token::ActiveModel = found.into();
-    changed.password_fingerprint = Set("5".to_string());
+    changed.expires = Set(django_orm_bridge::types::DateTime::parse_from_rfc3339("2000-01-08T00:00:00+00:00").unwrap());
     changed.clone().update(&db).await?;
     let found = models::accounts::auth_token::Entity::find_by_id(accounts_auth_token.id).one(&db).await?.expect("accounts.AuthToken: the row reads back");
-    assert_eq!(&found.password_fingerprint, changed.password_fingerprint.as_ref(), "accounts.AuthToken.password_fingerprint after the update");
-
-    // auth.User_groups
-    let auth_user_groups_values = models::auth::user_groups::ActiveModel {
-        user_id: Set(auth_user.id),
-        group_id: Set(auth_group.id),
-        ..Default::default()
-    };
-    let auth_user_groups = auth_user_groups_values.clone().insert(&db).await?;
-    let found = models::auth::user_groups::Entity::find_by_id(auth_user_groups.id).one(&db).await?.expect("auth.User_groups: the row reads back");
-    assert_eq!(&found.user_id, auth_user_groups_values.user_id.as_ref(), "auth.User_groups.user_id");
-    assert_eq!(&found.group_id, auth_user_groups_values.group_id.as_ref(), "auth.User_groups.group_id");
-    // no column but keys to update
-
-    // contenttypes.ContentType
-    let contenttypes_content_type_values = models::contenttypes::content_type::ActiveModel {
-        app_label: Set("2".to_string()),
-        model: Set("3".to_string()),
-        ..Default::default()
-    };
-    let contenttypes_content_type = contenttypes_content_type_values.clone().insert(&db).await?;
-    let found = models::contenttypes::content_type::Entity::find_by_id(contenttypes_content_type.id).one(&db).await?.expect("contenttypes.ContentType: the row reads back");
-    assert_eq!(&found.app_label, contenttypes_content_type_values.app_label.as_ref(), "contenttypes.ContentType.app_label");
-    assert_eq!(&found.model, contenttypes_content_type_values.model.as_ref(), "contenttypes.ContentType.model");
-    let mut changed: models::contenttypes::content_type::ActiveModel = found.into();
-    changed.app_label = Set("3".to_string());
-    changed.clone().update(&db).await?;
-    let found = models::contenttypes::content_type::Entity::find_by_id(contenttypes_content_type.id).one(&db).await?.expect("contenttypes.ContentType: the row reads back");
-    assert_eq!(&found.app_label, changed.app_label.as_ref(), "contenttypes.ContentType.app_label after the update");
-
-    // auth.Permission
-    let auth_permission_values = models::auth::permission::ActiveModel {
-        name: Set("2".to_string()),
-        content_type_id: Set(contenttypes_content_type.id),
-        codename: Set("4".to_string()),
-        ..Default::default()
-    };
-    let auth_permission = auth_permission_values.clone().insert(&db).await?;
-    let found = models::auth::permission::Entity::find_by_id(auth_permission.id).one(&db).await?.expect("auth.Permission: the row reads back");
-    assert_eq!(&found.name, auth_permission_values.name.as_ref(), "auth.Permission.name");
-    assert_eq!(&found.content_type_id, auth_permission_values.content_type_id.as_ref(), "auth.Permission.content_type_id");
-    assert_eq!(&found.codename, auth_permission_values.codename.as_ref(), "auth.Permission.codename");
-    let mut changed: models::auth::permission::ActiveModel = found.into();
-    changed.name = Set("3".to_string());
-    changed.clone().update(&db).await?;
-    let found = models::auth::permission::Entity::find_by_id(auth_permission.id).one(&db).await?.expect("auth.Permission: the row reads back");
-    assert_eq!(&found.name, changed.name.as_ref(), "auth.Permission.name after the update");
-
-    // auth.Group_permissions
-    let auth_group_permissions_values = models::auth::group_permissions::ActiveModel {
-        group_id: Set(auth_group.id),
-        permission_id: Set(auth_permission.id),
-        ..Default::default()
-    };
-    let auth_group_permissions = auth_group_permissions_values.clone().insert(&db).await?;
-    let found = models::auth::group_permissions::Entity::find_by_id(auth_group_permissions.id).one(&db).await?.expect("auth.Group_permissions: the row reads back");
-    assert_eq!(&found.group_id, auth_group_permissions_values.group_id.as_ref(), "auth.Group_permissions.group_id");
-    assert_eq!(&found.permission_id, auth_group_permissions_values.permission_id.as_ref(), "auth.Group_permissions.permission_id");
-    // no column but keys to update
-
-    // auth.User_user_permissions
-    let auth_user_user_permissions_values = models::auth::user_user_permissions::ActiveModel {
-        user_id: Set(auth_user.id),
-        permission_id: Set(auth_permission.id),
-        ..Default::default()
-    };
-    let auth_user_user_permissions = auth_user_user_permissions_values.clone().insert(&db).await?;
-    let found = models::auth::user_user_permissions::Entity::find_by_id(auth_user_user_permissions.id).one(&db).await?.expect("auth.User_user_permissions: the row reads back");
-    assert_eq!(&found.user_id, auth_user_user_permissions_values.user_id.as_ref(), "auth.User_user_permissions.user_id");
-    assert_eq!(&found.permission_id, auth_user_user_permissions_values.permission_id.as_ref(), "auth.User_user_permissions.permission_id");
-    // no column but keys to update
+    assert_eq!(&found.expires, changed.expires.as_ref(), "accounts.AuthToken.expires after the update");
 
     // families.Family
     let families_family_values = models::families::family::ActiveModel {
@@ -237,22 +157,10 @@ async fn every_model_inserts_reads_updates_and_deletes() -> Result<(), Box<dyn s
     assert!(models::families::membership::Entity::find_by_id(families_membership.id).one(&db).await?.is_none(), "families.Membership: the row is gone");
     assert_eq!(models::families::family::delete_cascade(&db, families_family.id).await?.total, 1, "families.Family: only its own row");
     assert!(models::families::family::Entity::find_by_id(families_family.id).one(&db).await?.is_none(), "families.Family: the row is gone");
-    assert_eq!(models::auth::user_user_permissions::delete_cascade(&db, auth_user_user_permissions.id).await?.total, 1, "auth.User_user_permissions: only its own row");
-    assert!(models::auth::user_user_permissions::Entity::find_by_id(auth_user_user_permissions.id).one(&db).await?.is_none(), "auth.User_user_permissions: the row is gone");
-    assert_eq!(models::auth::group_permissions::delete_cascade(&db, auth_group_permissions.id).await?.total, 1, "auth.Group_permissions: only its own row");
-    assert!(models::auth::group_permissions::Entity::find_by_id(auth_group_permissions.id).one(&db).await?.is_none(), "auth.Group_permissions: the row is gone");
-    assert_eq!(models::auth::permission::delete_cascade(&db, auth_permission.id).await?.total, 1, "auth.Permission: only its own row");
-    assert!(models::auth::permission::Entity::find_by_id(auth_permission.id).one(&db).await?.is_none(), "auth.Permission: the row is gone");
-    assert_eq!(models::contenttypes::content_type::delete_cascade(&db, contenttypes_content_type.id).await?.total, 1, "contenttypes.ContentType: only its own row");
-    assert!(models::contenttypes::content_type::Entity::find_by_id(contenttypes_content_type.id).one(&db).await?.is_none(), "contenttypes.ContentType: the row is gone");
-    assert_eq!(models::auth::user_groups::delete_cascade(&db, auth_user_groups.id).await?.total, 1, "auth.User_groups: only its own row");
-    assert!(models::auth::user_groups::Entity::find_by_id(auth_user_groups.id).one(&db).await?.is_none(), "auth.User_groups: the row is gone");
     assert_eq!(models::accounts::auth_token::delete_cascade(&db, accounts_auth_token.id).await?.total, 1, "accounts.AuthToken: only its own row");
     assert!(models::accounts::auth_token::Entity::find_by_id(accounts_auth_token.id).one(&db).await?.is_none(), "accounts.AuthToken: the row is gone");
     assert_eq!(models::auth::user::delete_cascade(&db, auth_user.id).await?.total, 1, "auth.User: only its own row");
     assert!(models::auth::user::Entity::find_by_id(auth_user.id).one(&db).await?.is_none(), "auth.User: the row is gone");
-    assert_eq!(models::auth::group::delete_cascade(&db, auth_group.id).await?.total, 1, "auth.Group: only its own row");
-    assert!(models::auth::group::Entity::find_by_id(auth_group.id).one(&db).await?.is_none(), "auth.Group: the row is gone");
     db.rollback().await?;
     Ok(())
 }

@@ -73,6 +73,12 @@ runs only with `DEBUG` on, and keeps the password of demo users that exist alrea
 | `todos.Todo` | `list`, `title`, `done`, `due`, `assigned_to`, `created_by`, `created`, `updated` | `label` (shared): title, with "✓ " when done; `is_assigned` (shared) |
 | `accounts.AuthToken` | `user`, `token_hash` (unique), `password_fingerprint`, `created`, `expires`, `last_used` | |
 
+The models derive from django_orm_bridge's `SharedModel` (an abstract model without fields).
+`AuthToken` marks `token_hash` and `password_fingerprint` secret (`ORM_BRIDGE_SECRET_FIELDS`), as
+`auth.User.password` is by default: the Rust models never serialise or print them. What is
+exported, and the samples of the generated smoke test, are in `ORM_BRIDGE` in
+`family_todo/settings.py`.
+
 Deleting a user deletes their memberships and tokens; their lists and todos stay, with
 `created_by` / `assigned_to` set to null. Deleting a family deletes its lists and todos.
 

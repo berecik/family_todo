@@ -81,12 +81,11 @@ bridge_generated:
     - uv run python manage.py orm_bridge parity --out "$CI_PROJECT_DIR/parity.json" --rows "$CI_PROJECT_DIR/rows.json"
     - cd ../models_rs
     - BRIDGE_ROWS_FILE="$CI_PROJECT_DIR/rows.json" cargo test --locked
-    # Every generated test but the smoke test: django_orm_bridge 0.3 inserts sample values that
-    # ignore the model's CheckConstraint (AuthToken's hashes must have 64 characters) and has no
-    # per-field sample override. Skipped by name, so tests the library adds later still run.
+    # Every generated test, the smoke test too (ORM_BRIDGE["SAMPLES"] gives AuthToken's hashes
+    # the 64 characters its check constraint wants).
     - DATABASE_URL="postgres://postgres:postgres@db:5432/family_todo"
       BRIDGE_ROWS_FILE="$CI_PROJECT_DIR/rows.json" BRIDGE_PARITY_FILE="$CI_PROJECT_DIR/parity.json"
-      cargo test --locked --features seaorm -- --skip every_model_inserts_reads_updates_and_deletes
+      cargo test --locked --features seaorm
     - rustup target add wasm32-unknown-unknown
     - cargo check --locked --target wasm32-unknown-unknown
 

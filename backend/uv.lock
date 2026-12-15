@@ -36,14 +36,14 @@ wheels = [
 
 [[package]]
 name = "django-orm-bridge"
-version = "0.3.0"
+version = "0.4.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "django" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/93/17/48b44bbca8d3b17981e55a7ee1dbd2d1558d9e2e129db85f96ac0c2c8e14/django_orm_bridge-0.3.0.tar.gz", hash = "sha256:c09661e19956ec1bde5031bace80694b1ccfe72c1d043460b9c8ab1777522e72", size = 67334, upload-time = "2026-12-15T03:32:59.402Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/5b/f2/bd95f7dd2c6aa32dff6d6ce1141310bbca7d71f017e8b16ac7461bfd6647/django_orm_bridge-0.4.0.tar.gz", hash = "sha256:1f6d6254805ca6a1b041e403649ba0f8aa5fa9c2b02bfc456d02185219700b45", size = 110007, upload-time = "2026-12-15T15:42:17.515Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/04/18/fb4095d2a4e3fb4a22dd0ffc939ea1dc74dc1e076f3c1fd336b498979ae4/django_orm_bridge-0.3.0-py3-none-any.whl", hash = "sha256:07b266ab49ed3937b20892754d1b15015c8a9fe2ed2cfd77af278a08158a101f", size = 83363, upload-time = "2026-12-15T03:32:58.263Z" },
+    { url = "https://files.pythonhosted.org/packages/5b/1c/8612ee4adc3fe3e6874b9f0acc92b9ce520986cbb054b30b342146ceb5be/django_orm_bridge-0.4.0-py3-none-any.whl", hash = "sha256:e9390f97eed964d09dde18bb2cf92f896e3ac938765461943f83c5faa5196033", size = 128511, upload-time = "2026-12-15T15:42:16.468Z" },
 ]
 
 [[package]]
@@ -65,7 +65,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "django", specifier = ">=6.0,<7" },
-    { name = "django-orm-bridge", specifier = ">=0.3,<0.4" },
+    { name = "django-orm-bridge", specifier = ">=0.4,<0.5" },
     { name = "psycopg", extras = ["binary"], specifier = ">=3.2" },
 ]
 

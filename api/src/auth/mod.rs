@@ -56,6 +56,33 @@ enum Refusal {
     Unverifiable(Unverifiable),
     PasswordTooLong,
     WrongPassword,
+    /// The store gave the user without `password` (a secret field, `None` when not read). Never
+    /// the case with `SeaOrmStore`; refused rather than guessed.
+    PasswordNotRead,
+}
+
+/// The user's stored password value (Django's encoded hash).
+fn stored_password(user: &user::Model) -> Result<String, Refusal> {
+    user.password.clone().ok_or(Refusal::PasswordNotRead)
+}
+
+/// Whether `token` was issued under `user`'s current password: the fingerprint it stores equals
+/// the SHA-256 of the stored password value, compared in constant time. A secret the store did not
+/// read is an internal error, never a match.
+fn issued_under(token: &auth_token::Model, user: &user::Model) -> Result<bool, ApiError> {
+    let (Some(stored), Some(issued)) = (
+        user.password.as_deref(),
+        token.password_fingerprint.as_deref(),
+    ) else {
+        tracing::error!(
+            token_id = token.id,
+            user_id = user.id,
+            "a secret column was not read"
+        );
+        return Err(ApiError::Internal);
+    };
+    let current = token::password_fingerprint(stored);
+    Ok(bool::from(current.as_bytes().ct_eq(issued.as_bytes())))
 }
 
 /// A place in the login queue: at most [`crate::MAX_QUEUED_LOGINS_PER_PERMIT`] logins per hashing
@@ -94,7 +121,7 @@ pub async fn authenticate(
             .await?
     };
     let stored = match &found {
-        Some(u) if u.is_active => Ok(u.password.clone()),
+        Some(u) if u.is_active => stored_password(u),
         Some(_) => Err(Refusal::Inactive),
         None => Err(Refusal::UnknownUser),
     };
@@ -153,6 +180,10 @@ pub async fn issue_token(
     state: &AppState,
     user: &user::Model,
 ) -> Result<(String, DateTime), ApiError> {
+    let stored = user.password.as_deref().ok_or_else(|| {
+        tracing::error!(user_id = user.id, "the user's password was not read");
+        ApiError::Internal
+    })?;
     let token = token::new_token();
     // PostgreSQL keeps microseconds: answer with the value as stored.
     let expires = (Utc::now().fixed_offset() + state.config.token_ttl).trunc_subsecs(6);
@@ -161,7 +192,7 @@ pub async fn issue_token(
             id: None,
             user_id: user.id,
             token_hash: token::token_hash(&token),
-            password_fingerprint: token::password_fingerprint(&user.password),
+            password_fingerprint: token::password_fingerprint(stored),
             created: None, // Django's auto_now_add, applied by the store
             expires,
             last_used: None,
@@ -206,12 +237,7 @@ impl FromRequestParts<AppState> for AuthUser {
         }
         // Bound to the password it was issued under: any change of the stored value (a new
         // password, a hash upgrade, a bulk update that skipped Django's signals) locks it out.
-        let current = token::password_fingerprint(&user.password);
-        if !bool::from(
-            current
-                .as_bytes()
-                .ct_eq(token.password_fingerprint.as_bytes()),
-        ) {
+        if !issued_under(&token, &user)? {
             return Err(refused(&token, "password changed"));
         }
 
@@ -253,4 +279,78 @@ fn bearer_token(parts: &Parts) -> Option<&str> {
     let (scheme, token) = value.split_once(' ')?;
     let token = token.trim();
     (scheme.eq_ignore_ascii_case("bearer") && token::looks_like_token(token)).then_some(token)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn user(password: Option<&str>) -> user::Model {
+        user::Model {
+            id: 7,
+            password: password.map(str::to_owned),
+            last_login: None,
+            is_superuser: false,
+            username: "anna".into(),
+            first_name: String::new(),
+            last_name: String::new(),
+            email: String::new(),
+            is_staff: false,
+            is_active: true,
+            date_joined: Utc::now().fixed_offset(),
+        }
+    }
+
+    fn token(fingerprint: Option<&str>) -> auth_token::Model {
+        auth_token::Model {
+            id: 1,
+            user_id: 7,
+            token_hash: Some("f".repeat(64)),
+            password_fingerprint: fingerprint.map(str::to_owned),
+            created: Utc::now().fixed_offset(),
+            expires: Utc::now().fixed_offset(),
+            last_used: None,
+        }
+    }
+
+    const STORED: &str = "pbkdf2_sha256$1500000$salt$aGFzaA==";
+
+    #[test]
+    fn a_password_that_was_not_read_is_refused_not_guessed() {
+        assert_eq!(stored_password(&user(Some(STORED))), Ok(STORED.to_owned()));
+        assert_eq!(stored_password(&user(None)), Err(Refusal::PasswordNotRead));
+    }
+
+    #[test]
+    fn a_token_matches_the_password_it_was_issued_under() {
+        let fingerprint = token::password_fingerprint(STORED);
+        let anna = user(Some(STORED));
+        assert!(matches!(
+            issued_under(&token(Some(&fingerprint)), &anna),
+            Ok(true)
+        ));
+        assert!(matches!(
+            issued_under(&token(Some(&"0".repeat(64))), &anna),
+            Ok(false)
+        ));
+        // A secret the store did not read is a fault of the service, never a match or a guess.
+        assert!(matches!(
+            issued_under(&token(None), &anna),
+            Err(ApiError::Internal)
+        ));
+        assert!(matches!(
+            issued_under(&token(Some(&fingerprint)), &user(None)),
+            Err(ApiError::Internal)
+        ));
+    }
+
+    #[test]
+    fn debug_of_a_user_and_a_token_hides_their_secrets() {
+        let fingerprint = token::password_fingerprint(STORED);
+        let text = format!("{:?} {:#?}", user(Some(STORED)), token(Some(&fingerprint)));
+        assert!(text.contains("anna"));
+        for secret in [STORED, &fingerprint, &"f".repeat(64)] {
+            assert!(!text.contains(secret), "{text}");
+        }
+    }
 }
