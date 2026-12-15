@@ -575,3 +575,102 @@ async fn delete_a_todo() {
         .unwrap();
     assert_eq!(left.len(), 2);
 }
+
+/// No successful answer of any route carries a secret, at any depth: a future handler that
+/// returns a generated `auth.User` or `AuthToken` directly fails here.
+#[tokio::test]
+async fn no_successful_answer_carries_a_secret() {
+    let app = TestApp::start().await;
+    let login = app.login_as("anna", &app.world.passwords["anna"]).await;
+    let token = login.body["token"].as_str().unwrap().to_owned();
+    let t = Some(token.as_str());
+    let family = app.world.family("Smiths");
+    let list = app.world.list("Groceries");
+    let ben = app.world.user("ben");
+    let mut answers = vec![("POST /auth/login", login)];
+    answers.push(("GET /me", app.call(Method::GET, "/me", t, None).await));
+    let path = format!("/families/{family}/lists");
+    answers.push(("GET lists", app.call(Method::GET, &path, t, None).await));
+    let made = app
+        .call(Method::POST, &path, t, Some(json!({"title": "New"})))
+        .await;
+    let new_list = made.body["id"].as_i64().unwrap();
+    answers.push(("POST lists", made));
+    answers.push((
+        "GET list",
+        app.call(Method::GET, &format!("/lists/{list}"), t, None)
+            .await,
+    ));
+    let todo = app
+        .call(
+            Method::POST,
+            &format!("/lists/{list}/todos"),
+            t,
+            Some(json!({"title": "Eggs", "assigned_to_id": ben})),
+        )
+        .await;
+    let todo_id = todo.body["id"].as_i64().unwrap();
+    answers.push(("POST todos", todo));
+    answers.push((
+        "PATCH todo",
+        app.call(
+            Method::PATCH,
+            &format!("/todos/{todo_id}"),
+            t,
+            Some(json!({"done": true})),
+        )
+        .await,
+    ));
+    answers.push((
+        "DELETE todo",
+        app.call(Method::DELETE, &format!("/todos/{todo_id}"), t, None)
+            .await,
+    ));
+    answers.push((
+        "DELETE list",
+        app.call(Method::DELETE, &format!("/lists/{new_list}"), t, None)
+            .await,
+    ));
+    answers.push((
+        "POST /auth/logout",
+        app.call(Method::POST, "/auth/logout", t, None).await,
+    ));
+    assert_eq!(answers.len(), 10, "the ten routes of the design");
+    for (route, r) in &answers {
+        assert!(r.status.is_success(), "{route}: {}", r.status);
+        for secret in ["password", "token_hash", "password_fingerprint"] {
+            assert!(!has_key(&r.body, secret), "{route} answers a {secret}");
+        }
+        assert!(!r.body.to_string().contains("pbkdf2_sha256"), "{route}");
+    }
+}
+
+#[tokio::test]
+async fn null_is_refused_for_fields_that_cannot_be_null() {
+    let app = TestApp::start().await;
+    let anna = app.token("anna").await;
+    let uri = format!("/todos/{}", app.world.todo("Milk"));
+    for body in [
+        json!({"done": null}),
+        json!({"title": null}),
+        json!({"title": null, "done": true}),
+    ] {
+        let r = app
+            .call(Method::PATCH, &uri, Some(&anna), Some(body.clone()))
+            .await;
+        assert_eq!(
+            (r.status, r.code()),
+            (StatusCode::UNPROCESSABLE_ENTITY, "validation_failed"),
+            "{body}"
+        );
+    }
+    let milk = todo::Model::objects(app.store())
+        .get(todo::fields::ID.exact(app.world.todo("Milk")))
+        .await
+        .unwrap();
+    assert_eq!(
+        (milk.title.as_str(), milk.done),
+        ("Milk", false),
+        "nothing changed"
+    );
+}

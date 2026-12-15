@@ -5,7 +5,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use chrono::NaiveDate;
 use django_orm_bridge::Store;
-use family_todo_models::todos::todo;
+use family_todo_models::todos::todo::{self, TodoLike};
 use serde::Deserialize;
 
 use super::{ApiJson, ApiPath, present};
@@ -22,14 +22,15 @@ pub struct NewTodo {
     pub assigned_to_id: Option<i32>,
 }
 
-/// The fields a client may change; absent ones stay, `null` clears `due` or `assigned_to_id`.
+/// The fields a client may change; absent ones stay, `null` clears `due` or `assigned_to_id`
+/// and is refused for `title` and `done` (NOT NULL in Django).
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TodoPatch {
-    #[serde(default)]
-    pub title: Option<String>,
-    #[serde(default)]
-    pub done: Option<bool>,
+    #[serde(default, deserialize_with = "present")]
+    pub title: Option<Option<String>>,
+    #[serde(default, deserialize_with = "present")]
+    pub done: Option<Option<bool>>,
     #[serde(default, deserialize_with = "present")]
     pub due: Option<Option<NaiveDate>>,
     #[serde(default, deserialize_with = "present")]
@@ -72,17 +73,22 @@ pub async fn update(
     ApiJson(body): ApiJson<TodoPatch>,
 ) -> Result<Json<todo::Model>, ApiError> {
     let store = &*state.store;
-    let (found, list) = policy::todo(store, &auth.user, todo_id).await?;
+    let found = policy::todo(store, &auth.user, todo_id).await?;
     if let Some(Some(user_id)) = body.assigned_to_id {
+        let list = found.list(store).await?;
         policy::require_member(store, list.family_id, user_id).await?;
     }
     let changes = todo::Changes {
-        title: body
-            .title
-            .as_deref()
-            .map(|t| super::title("title", t))
-            .transpose()?,
-        done: body.done,
+        title: match body.title {
+            None => None,
+            Some(None) => return Err(ApiError::Validation("title: may not be null".into())),
+            Some(Some(t)) => Some(super::title("title", &t)?),
+        },
+        done: match body.done {
+            None => None,
+            Some(None) => return Err(ApiError::Validation("done: may not be null".into())),
+            Some(done) => done,
+        },
         due: body
             .due
             .map(|d| d.map(super::due).transpose())
@@ -101,7 +107,7 @@ pub async fn destroy(
     ApiPath(todo_id): ApiPath<i64>,
 ) -> Result<StatusCode, ApiError> {
     let store = &*state.store;
-    let (found, _) = policy::todo(store, &auth.user, todo_id).await?;
+    let found = policy::todo(store, &auth.user, todo_id).await?;
     found.delete(store).await?;
     Ok(StatusCode::NO_CONTENT)
 }

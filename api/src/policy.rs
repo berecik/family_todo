@@ -14,26 +14,17 @@
 use django_orm_bridge::Store;
 use family_todo_models::auth::user;
 use family_todo_models::families::{family, membership};
-use family_todo_models::todos::todo::{self, TodoLike};
+use family_todo_models::todos::todo;
 use family_todo_models::todos::todo_list;
 
 use crate::error::ApiError;
 
-/// The ids of the families `user` is a member of.
+/// The ids of the families `user` is a member of: the first query of every check below, so an
+/// id outside them and an id that does not exist take the same queries and the same answer.
 pub async fn family_ids<S: Store>(store: &S, user: &user::Model) -> Result<Vec<i64>, ApiError> {
     Ok(membership::Model::objects(store)
         .filter(membership::fields::USER_ID.exact(user.id))
         .values_list(membership::fields::FAMILY_ID)
-        .await?)
-}
-
-async fn is_member<S: Store>(store: &S, family_id: i64, user_id: i32) -> Result<bool, ApiError> {
-    Ok(membership::Model::objects(store)
-        .filter(
-            membership::fields::FAMILY_ID.exact(family_id)
-                & membership::fields::USER_ID.exact(user_id),
-        )
-        .exists()
         .await?)
 }
 
@@ -43,7 +34,7 @@ pub async fn family<S: Store>(
     user: &user::Model,
     family_id: i64,
 ) -> Result<family::Model, ApiError> {
-    if !is_member(store, family_id, user.id).await? {
+    if !family_ids(store, user).await?.contains(&family_id) {
         return Err(ApiError::NotFound);
     }
     Ok(family::Model::objects(store)
@@ -57,31 +48,39 @@ pub async fn list<S: Store>(
     user: &user::Model,
     list_id: i64,
 ) -> Result<todo_list::Model, ApiError> {
-    // DoesNotExist answers NotFound (`From<StoreError> for ApiError`)
-    let list = todo_list::Model::objects(store)
-        .get(todo_list::fields::ID.exact(list_id))
-        .await?;
-    if !is_member(store, list.family_id, user.id).await? {
-        return Err(ApiError::NotFound);
-    }
-    Ok(list)
+    let ids = family_ids(store, user).await?;
+    todo_list::Model::objects(store)
+        .filter(todo_list::fields::ID.exact(list_id) & todo_list::fields::FAMILY_ID.is_in(ids))
+        .first()
+        .await?
+        .ok_or(ApiError::NotFound)
 }
 
-/// The todo `todo_id` and its list, if the list belongs to one of `user`'s families; else
-/// `NotFound`.
+/// The todo `todo_id`, if its list belongs to one of `user`'s families; else `NotFound`.
 pub async fn todo<S: Store>(
     store: &S,
     user: &user::Model,
     todo_id: i64,
-) -> Result<(todo::Model, todo_list::Model), ApiError> {
-    let todo = todo::Model::objects(store)
-        .get(todo::fields::ID.exact(todo_id))
-        .await?;
-    let list = todo.list(store).await?;
-    if !is_member(store, list.family_id, user.id).await? {
-        return Err(ApiError::NotFound);
-    }
-    Ok((todo, list))
+) -> Result<todo::Model, ApiError> {
+    let ids = family_ids(store, user).await?;
+    todo::Model::objects(store)
+        .filter(
+            todo::fields::ID.exact(todo_id)
+                & todo::fields::LIST.via(todo_list::fields::FAMILY_ID.is_in(ids)),
+        )
+        .first()
+        .await?
+        .ok_or(ApiError::NotFound)
+}
+
+async fn is_member<S: Store>(store: &S, family_id: i64, user_id: i32) -> Result<bool, ApiError> {
+    Ok(membership::Model::objects(store)
+        .filter(
+            membership::fields::FAMILY_ID.exact(family_id)
+                & membership::fields::USER_ID.exact(user_id),
+        )
+        .exists()
+        .await?)
 }
 
 /// Refuses (422) a user id a client sent that is not a member of `family_id`.
