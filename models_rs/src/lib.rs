@@ -12,6 +12,9 @@
 pub mod custom;
 pub mod generated;
 mod schema_version;
+// `pub mod remote;` (the dispatcher) when the support crate has its feature `remote`, which this
+// crate's feature `remote` turns on
+django_orm_bridge::remote_module!();
 
 pub use schema_version::SCHEMA_VERSION;
 

@@ -1,9 +1,26 @@
+from datetime import date
+
 from django.conf import settings
 from django.db import models
 from django.db.models import Count, Q
 from django.db.models.functions import Now
 from django_orm_bridge import expression, shared
 from django_orm_bridge.models import SharedModel
+
+
+def title_rules(name: str) -> list[models.CheckConstraint]:
+    """What a title is, for every writer (the admin, the Rust service's data API, whose clients
+    write rows directly): no space at either end, not empty, no control character. The database
+    keeps it, so no layer has to be trusted with it; `max_length` is the column's."""
+    return [
+        models.CheckConstraint(
+            condition=Q(title__regex=r"^\S(.*\S)?$"), name=f"{name}_title_is_trimmed_and_not_empty"
+        ),
+        models.CheckConstraint(
+            condition=~Q(title__regex=r"[\u0001-\u001f\u007f-\u009f]"),
+            name=f"{name}_title_has_no_control_character",
+        ),
+    ]
 
 
 class TodoList(SharedModel):
@@ -16,6 +33,7 @@ class TodoList(SharedModel):
 
     class Meta:
         ordering = ["title", "id"]
+        constraints = title_rules("todolist")
 
     def __str__(self) -> str:
         return self.title
@@ -42,6 +60,14 @@ class Todo(SharedModel):
         # Plain field names only (the bridge carries those). PostgreSQL sorts NULLs last when
         # ascending, so todos without a due date come after the dated ones.
         ordering = ["done", "due", "created", "id"]
+        constraints = [
+            *title_rules("todo"),
+            # a date Django reads back (`datetime.date`: years 1 to 9999; PostgreSQL holds more)
+            models.CheckConstraint(
+                condition=Q(due__isnull=True) | Q(due__range=(date(1, 1, 1), date(9999, 12, 31))),
+                name="todo_due_is_a_date_django_reads",
+            ),
+        ]
 
     def __str__(self) -> str:
         return self.title

@@ -3,6 +3,7 @@
   "models": [
     {
       "app": "accounts",
+      "auto_created": false,
       "check_constraints": [
         {
           "fields": [
@@ -175,6 +176,7 @@
     },
     {
       "app": "accounts",
+      "auto_created": false,
       "check_constraints": [],
       "fields": [
         {
@@ -397,6 +399,7 @@
     },
     {
       "app": "auth",
+      "auto_created": false,
       "check_constraints": [],
       "fields": [
         {
@@ -468,7 +471,7 @@
           "null": false,
           "pk": false,
           "sample": null,
-          "secret": false,
+          "secret": true,
           "target_class": null,
           "unique": false
         },
@@ -540,7 +543,7 @@
           "null": false,
           "pk": false,
           "sample": null,
-          "secret": false,
+          "secret": true,
           "target_class": null,
           "unique": false
         },
@@ -559,7 +562,7 @@
           "null": false,
           "pk": false,
           "sample": null,
-          "secret": false,
+          "secret": true,
           "target_class": null,
           "unique": false
         },
@@ -578,7 +581,7 @@
           "null": false,
           "pk": false,
           "sample": null,
-          "secret": false,
+          "secret": true,
           "target_class": null,
           "unique": false
         },
@@ -597,7 +600,7 @@
           "null": false,
           "pk": false,
           "sample": null,
-          "secret": false,
+          "secret": true,
           "target_class": null,
           "unique": false
         }
@@ -651,6 +654,7 @@
     },
     {
       "app": "families",
+      "auto_created": false,
       "check_constraints": [],
       "fields": [
         {
@@ -735,6 +739,7 @@
     },
     {
       "app": "families",
+      "auto_created": false,
       "check_constraints": [
         {
           "fields": [
@@ -1055,6 +1060,7 @@
     },
     {
       "app": "families",
+      "auto_created": false,
       "check_constraints": [],
       "fields": [
         {
@@ -1133,7 +1139,31 @@
       "left_out": [],
       "managed": true,
       "many_to_many": [],
-      "members": [],
+      "members": [
+        {
+          "database": "none",
+          "kind": "shared",
+          "name": "is_organiser",
+          "returns": "bool",
+          "rust": "generated",
+          "tree": {
+            "fn": "==",
+            "l": {
+              "class": "django.db.models.CharField",
+              "name": "role",
+              "op": "field",
+              "type": "str"
+            },
+            "op": "cmp",
+            "r": {
+              "op": "lit",
+              "type": "str",
+              "value": "parent"
+            },
+            "type": "bool"
+          }
+        }
+      ],
       "name": "Membership",
       "ordering": {
         "keys": []
@@ -1170,7 +1200,27 @@
     },
     {
       "app": "todos",
-      "check_constraints": [],
+      "auto_created": false,
+      "check_constraints": [
+        {
+          "fields": [
+            "title"
+          ],
+          "name": "todo_title_is_trimmed_and_not_empty"
+        },
+        {
+          "fields": [
+            "title"
+          ],
+          "name": "todo_title_has_no_control_character"
+        },
+        {
+          "fields": [
+            "due"
+          ],
+          "name": "todo_due_is_a_date_django_reads"
+        }
+      ],
       "fields": [
         {
           "auto_now": false,
@@ -1461,7 +1511,21 @@
     },
     {
       "app": "todos",
-      "check_constraints": [],
+      "auto_created": false,
+      "check_constraints": [
+        {
+          "fields": [
+            "title"
+          ],
+          "name": "todolist_title_is_trimmed_and_not_empty"
+        },
+        {
+          "fields": [
+            "title"
+          ],
+          "name": "todolist_title_has_no_control_character"
+        }
+      ],
       "fields": [
         {
           "auto_now": false,
@@ -1618,7 +1682,7 @@
     }
   ],
   "schema": {
-    "hash": "b20215153393a79b84aebef5dbdd6ec9a2af9b7ee9db8e7bdb338ec0dfd29322",
+    "hash": "ad1412a5f70d98e2a3091880519f0c3311f4d51b1ad98a31a746b0a592bfb67a",
     "migrations": {
       "accounts": [
         "0001_initial",
@@ -1647,7 +1711,8 @@
       ],
       "todos": [
         "0001_initial",
-        "0002_db_defaults_and_plain_ordering"
+        "0002_db_defaults_and_plain_ordering",
+        "0003_title_and_due_rules"
       ]
     },
     "replaced": {}

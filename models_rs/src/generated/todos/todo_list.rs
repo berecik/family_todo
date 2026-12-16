@@ -109,7 +109,8 @@ impl django_orm_bridge::BridgeModel for Model {
             "id",
             django_orm_bridge::FieldKind::Int { bits: 64 },
             false,
-        ),
+        )
+        .generated(),
         django_orm_bridge::FieldMeta::new(
             "family_id",
             "family_id",
@@ -121,7 +122,8 @@ impl django_orm_bridge::BridgeModel for Model {
             "title",
             django_orm_bridge::FieldKind::Text,
             false,
-        ),
+        )
+        .max_length(200),
         django_orm_bridge::FieldMeta::new(
             "created_by_id",
             "created_by_id",
@@ -144,6 +146,7 @@ impl django_orm_bridge::BridgeModel for Model {
         )
             .on("family_id", "family_id", "id", "id")
             .target_table(<crate::generated::families::family::Model as django_orm_bridge::BridgeModel>::TABLE)
+            .target_relations(|| <crate::generated::families::family::Model as django_orm_bridge::BridgeModel>::RELATIONS)
             .on_delete(django_orm_bridge::OnDelete::Cascade),
         django_orm_bridge::RelationMeta::new(
             "created_by",
@@ -153,6 +156,7 @@ impl django_orm_bridge::BridgeModel for Model {
         )
             .on("created_by_id", "created_by_id", "id", "id")
             .target_table(<crate::generated::auth::user::Model as django_orm_bridge::BridgeModel>::TABLE)
+            .target_relations(|| <crate::generated::auth::user::Model as django_orm_bridge::BridgeModel>::RELATIONS)
             .on_delete(django_orm_bridge::OnDelete::SetNull),
         django_orm_bridge::RelationMeta::new(
             "todos",
@@ -161,7 +165,8 @@ impl django_orm_bridge::BridgeModel for Model {
             <crate::generated::todos::todo::Model as django_orm_bridge::BridgeModel>::FIELDS,
         )
             .on("id", "id", "list_id", "list_id")
-            .target_table(<crate::generated::todos::todo::Model as django_orm_bridge::BridgeModel>::TABLE),
+            .target_table(<crate::generated::todos::todo::Model as django_orm_bridge::BridgeModel>::TABLE)
+            .target_relations(|| <crate::generated::todos::todo::Model as django_orm_bridge::BridgeModel>::RELATIONS),
     ];
     const EXPRESSIONS: &'static [django_orm_bridge::ExpressionMeta] = &[
         django_orm_bridge::ExpressionMeta::new(

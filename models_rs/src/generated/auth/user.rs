@@ -15,15 +15,19 @@ pub struct Model {
     pub password: Option<String>,
     #[serde(with = "django_orm_bridge::serde_datetime::option")]
     pub last_login: Option<django_orm_bridge::types::DateTime>,
-    pub is_superuser: bool,
+    #[serde(skip_serializing_if = "django_orm_bridge::__private::secret_hidden", default)]
+    pub is_superuser: Option<bool>,
     pub username: String,
     pub first_name: String,
     pub last_name: String,
-    pub email: String,
-    pub is_staff: bool,
-    pub is_active: bool,
-    #[serde(with = "django_orm_bridge::serde_datetime")]
-    pub date_joined: django_orm_bridge::types::DateTime,
+    #[serde(skip_serializing_if = "django_orm_bridge::__private::secret_hidden", default)]
+    pub email: Option<String>,
+    #[serde(skip_serializing_if = "django_orm_bridge::__private::secret_hidden", default)]
+    pub is_staff: Option<bool>,
+    #[serde(skip_serializing_if = "django_orm_bridge::__private::secret_hidden", default)]
+    pub is_active: Option<bool>,
+    #[serde(skip_serializing_if = "django_orm_bridge::__private::secret_hidden", default, with = "django_orm_bridge::serde_datetime::option")]
+    pub date_joined: Option<django_orm_bridge::types::DateTime>,
 }
 
 impl std::fmt::Debug for Model {
@@ -32,14 +36,14 @@ impl std::fmt::Debug for Model {
             .field("id", &self.id)
             .field("password", &django_orm_bridge::__private::SecretDebug)
             .field("last_login", &self.last_login)
-            .field("is_superuser", &self.is_superuser)
+            .field("is_superuser", &django_orm_bridge::__private::SecretDebug)
             .field("username", &self.username)
             .field("first_name", &self.first_name)
             .field("last_name", &self.last_name)
-            .field("email", &self.email)
-            .field("is_staff", &self.is_staff)
-            .field("is_active", &self.is_active)
-            .field("date_joined", &self.date_joined)
+            .field("email", &django_orm_bridge::__private::SecretDebug)
+            .field("is_staff", &django_orm_bridge::__private::SecretDebug)
+            .field("is_active", &django_orm_bridge::__private::SecretDebug)
+            .field("date_joined", &django_orm_bridge::__private::SecretDebug)
             .finish()
     }
 }
@@ -51,14 +55,14 @@ pub trait UserLike {
     fn id(&self) -> i32;
     fn password(&self) -> Option<&str>;
     fn last_login(&self) -> Option<django_orm_bridge::types::DateTime>;
-    fn is_superuser(&self) -> bool;
+    fn is_superuser(&self) -> Option<bool>;
     fn username(&self) -> &str;
     fn first_name(&self) -> &str;
     fn last_name(&self) -> &str;
-    fn email(&self) -> &str;
-    fn is_staff(&self) -> bool;
-    fn is_active(&self) -> bool;
-    fn date_joined(&self) -> django_orm_bridge::types::DateTime;
+    fn email(&self) -> Option<&str>;
+    fn is_staff(&self) -> Option<bool>;
+    fn is_active(&self) -> Option<bool>;
+    fn date_joined(&self) -> Option<django_orm_bridge::types::DateTime>;
 
     /// The todos.Todo rows of `assigned_todos`, as a queryset (Django's `self.assigned_todos`).
     fn assigned_todos<'s, S: django_orm_bridge::Store>(&self, store: &'s S) -> django_orm_bridge::QuerySet<'s, crate::generated::todos::todo::Model, S> {
@@ -92,7 +96,7 @@ impl UserLike for Model {
         self.last_login
     }
 
-    fn is_superuser(&self) -> bool {
+    fn is_superuser(&self) -> Option<bool> {
         self.is_superuser
     }
 
@@ -108,19 +112,19 @@ impl UserLike for Model {
         &self.last_name
     }
 
-    fn email(&self) -> &str {
-        &self.email
+    fn email(&self) -> Option<&str> {
+        self.email.as_deref()
     }
 
-    fn is_staff(&self) -> bool {
+    fn is_staff(&self) -> Option<bool> {
         self.is_staff
     }
 
-    fn is_active(&self) -> bool {
+    fn is_active(&self) -> Option<bool> {
         self.is_active
     }
 
-    fn date_joined(&self) -> django_orm_bridge::types::DateTime {
+    fn date_joined(&self) -> Option<django_orm_bridge::types::DateTime> {
         self.date_joined
     }
 }
@@ -143,13 +147,15 @@ impl django_orm_bridge::BridgeModel for Model {
             "id",
             django_orm_bridge::FieldKind::Int { bits: 32 },
             false,
-        ),
+        )
+        .generated(),
         django_orm_bridge::FieldMeta::new(
             "password",
             "password",
             django_orm_bridge::FieldKind::Text,
             false,
         )
+        .max_length(128)
         .secret(),
         django_orm_bridge::FieldMeta::new(
             "last_login",
@@ -162,49 +168,58 @@ impl django_orm_bridge::BridgeModel for Model {
             "is_superuser",
             django_orm_bridge::FieldKind::Bool,
             false,
-        ),
+        )
+        .secret(),
         django_orm_bridge::FieldMeta::new(
             "username",
             "username",
             django_orm_bridge::FieldKind::Text,
             false,
-        ),
+        )
+        .max_length(150),
         django_orm_bridge::FieldMeta::new(
             "first_name",
             "first_name",
             django_orm_bridge::FieldKind::Text,
             false,
-        ),
+        )
+        .max_length(150),
         django_orm_bridge::FieldMeta::new(
             "last_name",
             "last_name",
             django_orm_bridge::FieldKind::Text,
             false,
-        ),
+        )
+        .max_length(150),
         django_orm_bridge::FieldMeta::new(
             "email",
             "email",
             django_orm_bridge::FieldKind::Text,
             false,
-        ),
+        )
+        .max_length(254)
+        .secret(),
         django_orm_bridge::FieldMeta::new(
             "is_staff",
             "is_staff",
             django_orm_bridge::FieldKind::Bool,
             false,
-        ),
+        )
+        .secret(),
         django_orm_bridge::FieldMeta::new(
             "is_active",
             "is_active",
             django_orm_bridge::FieldKind::Bool,
             false,
-        ),
+        )
+        .secret(),
         django_orm_bridge::FieldMeta::new(
             "date_joined",
             "date_joined",
             django_orm_bridge::FieldKind::DateTime,
             false,
-        ),
+        )
+        .secret(),
     ];
     const RELATIONS: &'static [django_orm_bridge::RelationMeta] = &[
         django_orm_bridge::RelationMeta::new(
@@ -214,7 +229,8 @@ impl django_orm_bridge::BridgeModel for Model {
             <crate::generated::todos::todo::Model as django_orm_bridge::BridgeModel>::FIELDS,
         )
             .on("id", "id", "assigned_to_id", "assigned_to_id")
-            .target_table(<crate::generated::todos::todo::Model as django_orm_bridge::BridgeModel>::TABLE),
+            .target_table(<crate::generated::todos::todo::Model as django_orm_bridge::BridgeModel>::TABLE)
+            .target_relations(|| <crate::generated::todos::todo::Model as django_orm_bridge::BridgeModel>::RELATIONS),
         django_orm_bridge::RelationMeta::new(
             "memberships",
             django_orm_bridge::RelationKind::Reverse,
@@ -222,7 +238,8 @@ impl django_orm_bridge::BridgeModel for Model {
             <crate::generated::families::membership::Model as django_orm_bridge::BridgeModel>::FIELDS,
         )
             .on("id", "id", "user_id", "user_id")
-            .target_table(<crate::generated::families::membership::Model as django_orm_bridge::BridgeModel>::TABLE),
+            .target_table(<crate::generated::families::membership::Model as django_orm_bridge::BridgeModel>::TABLE)
+            .target_relations(|| <crate::generated::families::membership::Model as django_orm_bridge::BridgeModel>::RELATIONS),
         django_orm_bridge::RelationMeta::new(
             "tokens",
             django_orm_bridge::RelationKind::Reverse,
@@ -230,7 +247,8 @@ impl django_orm_bridge::BridgeModel for Model {
             <crate::generated::accounts::auth_token::Model as django_orm_bridge::BridgeModel>::FIELDS,
         )
             .on("id", "id", "user_id", "user_id")
-            .target_table(<crate::generated::accounts::auth_token::Model as django_orm_bridge::BridgeModel>::TABLE),
+            .target_table(<crate::generated::accounts::auth_token::Model as django_orm_bridge::BridgeModel>::TABLE)
+            .target_relations(|| <crate::generated::accounts::auth_token::Model as django_orm_bridge::BridgeModel>::RELATIONS),
     ];
     const EXPRESSIONS: &'static [django_orm_bridge::ExpressionMeta] = &[];
     const ORDERING: django_orm_bridge::DefaultOrdering = django_orm_bridge::DefaultOrdering::Keys(&[]);
@@ -251,14 +269,14 @@ pub mod fields {
     pub const ID: Field<Model, i32> = Field::new("id");
     pub const PASSWORD: Field<Model, Option<String>> = Field::new("password");
     pub const LAST_LOGIN: Field<Model, Option<django_orm_bridge::types::DateTime>> = Field::new("last_login");
-    pub const IS_SUPERUSER: Field<Model, bool> = Field::new("is_superuser");
+    pub const IS_SUPERUSER: Field<Model, Option<bool>> = Field::new("is_superuser");
     pub const USERNAME: Field<Model, String> = Field::new("username");
     pub const FIRST_NAME: Field<Model, String> = Field::new("first_name");
     pub const LAST_NAME: Field<Model, String> = Field::new("last_name");
-    pub const EMAIL: Field<Model, String> = Field::new("email");
-    pub const IS_STAFF: Field<Model, bool> = Field::new("is_staff");
-    pub const IS_ACTIVE: Field<Model, bool> = Field::new("is_active");
-    pub const DATE_JOINED: Field<Model, django_orm_bridge::types::DateTime> = Field::new("date_joined");
+    pub const EMAIL: Field<Model, Option<String>> = Field::new("email");
+    pub const IS_STAFF: Field<Model, Option<bool>> = Field::new("is_staff");
+    pub const IS_ACTIVE: Field<Model, Option<bool>> = Field::new("is_active");
+    pub const DATE_JOINED: Field<Model, Option<django_orm_bridge::types::DateTime>> = Field::new("date_joined");
     pub const ASSIGNED_TODOS: Rel<Model, crate::generated::todos::todo::Model> = Rel::new("assigned_todos");
     pub const MEMBERSHIPS: Rel<Model, crate::generated::families::membership::Model> = Rel::new("memberships");
     pub const TOKENS: Rel<Model, crate::generated::accounts::auth_token::Model> = Rel::new("tokens");
@@ -300,17 +318,18 @@ pub struct New {
     pub password: String,
     #[serde(default, skip_serializing_if = "Option::is_none", with = "django_orm_bridge::serde_datetime::option")]
     pub last_login: Option<django_orm_bridge::types::DateTime>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "django_orm_bridge::__private::secret_absent")]
     pub is_superuser: Option<bool>,
     pub username: String,
     pub first_name: String,
     pub last_name: String,
+    #[serde(skip_serializing_if = "django_orm_bridge::__private::secret_hidden")]
     pub email: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "django_orm_bridge::__private::secret_absent")]
     pub is_staff: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "django_orm_bridge::__private::secret_absent")]
     pub is_active: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none", with = "django_orm_bridge::serde_datetime::option")]
+    #[serde(default, skip_serializing_if = "django_orm_bridge::__private::secret_absent", with = "django_orm_bridge::serde_datetime::option")]
     pub date_joined: Option<django_orm_bridge::types::DateTime>,
 }
 
@@ -325,7 +344,7 @@ pub struct Changes {
     pub password: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none", serialize_with = "changes_serde::last_login_ser", deserialize_with = "changes_serde::last_login_de")]
     pub last_login: Option<Option<django_orm_bridge::types::DateTime>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "django_orm_bridge::__private::secret_absent")]
     pub is_superuser: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub username: Option<String>,
@@ -333,13 +352,13 @@ pub struct Changes {
     pub first_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_name: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "django_orm_bridge::__private::secret_absent")]
     pub email: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "django_orm_bridge::__private::secret_absent")]
     pub is_staff: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "django_orm_bridge::__private::secret_absent")]
     pub is_active: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none", with = "django_orm_bridge::serde_datetime::option")]
+    #[serde(default, skip_serializing_if = "django_orm_bridge::__private::secret_absent", with = "django_orm_bridge::serde_datetime::option")]
     pub date_joined: Option<django_orm_bridge::types::DateTime>,
 }
 
@@ -349,14 +368,14 @@ impl std::fmt::Debug for New {
             .field("id", &self.id)
             .field("password", &django_orm_bridge::__private::SecretDebug)
             .field("last_login", &self.last_login)
-            .field("is_superuser", &self.is_superuser)
+            .field("is_superuser", &self.is_superuser.as_ref().map(|_| django_orm_bridge::__private::SecretDebug))
             .field("username", &self.username)
             .field("first_name", &self.first_name)
             .field("last_name", &self.last_name)
-            .field("email", &self.email)
-            .field("is_staff", &self.is_staff)
-            .field("is_active", &self.is_active)
-            .field("date_joined", &self.date_joined)
+            .field("email", &django_orm_bridge::__private::SecretDebug)
+            .field("is_staff", &self.is_staff.as_ref().map(|_| django_orm_bridge::__private::SecretDebug))
+            .field("is_active", &self.is_active.as_ref().map(|_| django_orm_bridge::__private::SecretDebug))
+            .field("date_joined", &self.date_joined.as_ref().map(|_| django_orm_bridge::__private::SecretDebug))
             .finish()
     }
 }
@@ -366,14 +385,14 @@ impl std::fmt::Debug for Changes {
         f.debug_struct("Changes")
             .field("password", &self.password.as_ref().map(|_| django_orm_bridge::__private::SecretDebug))
             .field("last_login", &self.last_login)
-            .field("is_superuser", &self.is_superuser)
+            .field("is_superuser", &self.is_superuser.as_ref().map(|_| django_orm_bridge::__private::SecretDebug))
             .field("username", &self.username)
             .field("first_name", &self.first_name)
             .field("last_name", &self.last_name)
-            .field("email", &self.email)
-            .field("is_staff", &self.is_staff)
-            .field("is_active", &self.is_active)
-            .field("date_joined", &self.date_joined)
+            .field("email", &self.email.as_ref().map(|_| django_orm_bridge::__private::SecretDebug))
+            .field("is_staff", &self.is_staff.as_ref().map(|_| django_orm_bridge::__private::SecretDebug))
+            .field("is_active", &self.is_active.as_ref().map(|_| django_orm_bridge::__private::SecretDebug))
+            .field("date_joined", &self.date_joined.as_ref().map(|_| django_orm_bridge::__private::SecretDebug))
             .finish()
     }
 }
@@ -425,16 +444,16 @@ impl Related<crate::generated::accounts::auth_token::Entity> for Entity {
 pub fn apply_write_defaults(model: &mut ActiveModel, insert: bool) {
     let now = django_orm_bridge::__private::now();
     if insert && model.is_superuser.is_not_set() {
-        model.is_superuser = sea_orm::ActiveValue::Set(false);
+        model.is_superuser = sea_orm::ActiveValue::Set(Some(false));
     }
     if insert && model.is_staff.is_not_set() {
-        model.is_staff = sea_orm::ActiveValue::Set(false);
+        model.is_staff = sea_orm::ActiveValue::Set(Some(false));
     }
     if insert && model.is_active.is_not_set() {
-        model.is_active = sea_orm::ActiveValue::Set(true);
+        model.is_active = sea_orm::ActiveValue::Set(Some(true));
     }
     if insert && model.date_joined.is_not_set() {
-        model.date_joined = sea_orm::ActiveValue::Set(now);
+        model.date_joined = sea_orm::ActiveValue::Set(Some(now));
     }
 }
 
@@ -608,14 +627,14 @@ impl django_orm_bridge::SeaOrmModel for Model {
             id: new.id.map_or(sea_orm::ActiveValue::NotSet, sea_orm::ActiveValue::Set),
             password: sea_orm::ActiveValue::Set(Some(new.password)),
             last_login: new.last_login.map_or(sea_orm::ActiveValue::NotSet, |v| sea_orm::ActiveValue::Set(Some(v))),
-            is_superuser: new.is_superuser.map_or(sea_orm::ActiveValue::NotSet, sea_orm::ActiveValue::Set),
+            is_superuser: new.is_superuser.map_or(sea_orm::ActiveValue::NotSet, |v| sea_orm::ActiveValue::Set(Some(v))),
             username: sea_orm::ActiveValue::Set(new.username),
             first_name: sea_orm::ActiveValue::Set(new.first_name),
             last_name: sea_orm::ActiveValue::Set(new.last_name),
-            email: sea_orm::ActiveValue::Set(new.email),
-            is_staff: new.is_staff.map_or(sea_orm::ActiveValue::NotSet, sea_orm::ActiveValue::Set),
-            is_active: new.is_active.map_or(sea_orm::ActiveValue::NotSet, sea_orm::ActiveValue::Set),
-            date_joined: new.date_joined.map_or(sea_orm::ActiveValue::NotSet, sea_orm::ActiveValue::Set),
+            email: sea_orm::ActiveValue::Set(Some(new.email)),
+            is_staff: new.is_staff.map_or(sea_orm::ActiveValue::NotSet, |v| sea_orm::ActiveValue::Set(Some(v))),
+            is_active: new.is_active.map_or(sea_orm::ActiveValue::NotSet, |v| sea_orm::ActiveValue::Set(Some(v))),
+            date_joined: new.date_joined.map_or(sea_orm::ActiveValue::NotSet, |v| sea_orm::ActiveValue::Set(Some(v))),
         }
     }
 
@@ -624,14 +643,14 @@ impl django_orm_bridge::SeaOrmModel for Model {
             id: sea_orm::ActiveValue::NotSet,
             password: changes.password.map_or(sea_orm::ActiveValue::NotSet, |v| sea_orm::ActiveValue::Set(Some(v))),
             last_login: changes.last_login.map_or(sea_orm::ActiveValue::NotSet, sea_orm::ActiveValue::Set),
-            is_superuser: changes.is_superuser.map_or(sea_orm::ActiveValue::NotSet, sea_orm::ActiveValue::Set),
+            is_superuser: changes.is_superuser.map_or(sea_orm::ActiveValue::NotSet, |v| sea_orm::ActiveValue::Set(Some(v))),
             username: changes.username.map_or(sea_orm::ActiveValue::NotSet, sea_orm::ActiveValue::Set),
             first_name: changes.first_name.map_or(sea_orm::ActiveValue::NotSet, sea_orm::ActiveValue::Set),
             last_name: changes.last_name.map_or(sea_orm::ActiveValue::NotSet, sea_orm::ActiveValue::Set),
-            email: changes.email.map_or(sea_orm::ActiveValue::NotSet, sea_orm::ActiveValue::Set),
-            is_staff: changes.is_staff.map_or(sea_orm::ActiveValue::NotSet, sea_orm::ActiveValue::Set),
-            is_active: changes.is_active.map_or(sea_orm::ActiveValue::NotSet, sea_orm::ActiveValue::Set),
-            date_joined: changes.date_joined.map_or(sea_orm::ActiveValue::NotSet, sea_orm::ActiveValue::Set),
+            email: changes.email.map_or(sea_orm::ActiveValue::NotSet, |v| sea_orm::ActiveValue::Set(Some(v))),
+            is_staff: changes.is_staff.map_or(sea_orm::ActiveValue::NotSet, |v| sea_orm::ActiveValue::Set(Some(v))),
+            is_active: changes.is_active.map_or(sea_orm::ActiveValue::NotSet, |v| sea_orm::ActiveValue::Set(Some(v))),
+            date_joined: changes.date_joined.map_or(sea_orm::ActiveValue::NotSet, |v| sea_orm::ActiveValue::Set(Some(v))),
         }
     }
 

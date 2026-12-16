@@ -40,6 +40,13 @@ class Membership(SharedModel):
     def __str__(self) -> str:
         return f"{self.user} in {self.family} ({self.role})"
 
+    @property
+    @shared
+    def is_organiser(self) -> bool:
+        """An organiser of the family: may invite, and sees its invitations. Said once, here:
+        the Rust service's policy and both fronts read the generated member."""
+        return self.role == "parent"
+
 
 class Invitation(SharedModel):
     """An organiser's invitation of one person into a family, by a link sent to `email`.

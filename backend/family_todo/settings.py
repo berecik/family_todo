@@ -120,6 +120,17 @@ ORM_BRIDGE = {
     "INCLUDE": ["auth.User", "families", "todos", "accounts"],
     "EXCLUDE": ["account", "socialaccount"],
     "EXCLUDE_FIELDS": ["auth.User.groups", "auth.User.user_permissions"],
+    # What the data API shows of a user to the members of their families is the id and the names:
+    # everything else of auth.User stays in the service, as its password does. (`last_login` is
+    # nullable, which a secret field cannot be: it is the one column beyond the names that a
+    # co-member's row carries.)
+    "SECRET_FIELDS": [
+        "auth.User.email",
+        "auth.User.is_staff",
+        "auth.User.is_superuser",
+        "auth.User.is_active",
+        "auth.User.date_joined",
+    ],
     "SAMPLES": {
         "accounts.AuthToken.token_hash": "a" * 64,
         "accounts.AuthToken.password_fingerprint": "b" * 64,

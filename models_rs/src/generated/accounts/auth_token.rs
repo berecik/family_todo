@@ -107,7 +107,8 @@ impl django_orm_bridge::BridgeModel for Model {
             "id",
             django_orm_bridge::FieldKind::Int { bits: 64 },
             false,
-        ),
+        )
+        .generated(),
         django_orm_bridge::FieldMeta::new(
             "user_id",
             "user_id",
@@ -120,6 +121,7 @@ impl django_orm_bridge::BridgeModel for Model {
             django_orm_bridge::FieldKind::Text,
             false,
         )
+        .max_length(64)
         .secret(),
         django_orm_bridge::FieldMeta::new(
             "password_fingerprint",
@@ -127,6 +129,7 @@ impl django_orm_bridge::BridgeModel for Model {
             django_orm_bridge::FieldKind::Text,
             false,
         )
+        .max_length(64)
         .secret(),
         django_orm_bridge::FieldMeta::new(
             "created",
@@ -156,6 +159,7 @@ impl django_orm_bridge::BridgeModel for Model {
         )
             .on("user_id", "user_id", "id", "id")
             .target_table(<crate::generated::auth::user::Model as django_orm_bridge::BridgeModel>::TABLE)
+            .target_relations(|| <crate::generated::auth::user::Model as django_orm_bridge::BridgeModel>::RELATIONS)
             .on_delete(django_orm_bridge::OnDelete::Cascade),
     ];
     const EXPRESSIONS: &'static [django_orm_bridge::ExpressionMeta] = &[];

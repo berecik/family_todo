@@ -68,13 +68,10 @@ impl django_orm_bridge::BridgeModel for Model {
             "id",
             django_orm_bridge::FieldKind::Int { bits: 64 },
             false,
-        ),
-        django_orm_bridge::FieldMeta::new(
-            "name",
-            "name",
-            django_orm_bridge::FieldKind::Text,
-            false,
-        ),
+        )
+        .generated(),
+        django_orm_bridge::FieldMeta::new("name", "name", django_orm_bridge::FieldKind::Text, false)
+        .max_length(100),
     ];
     const RELATIONS: &'static [django_orm_bridge::RelationMeta] = &[
         django_orm_bridge::RelationMeta::new(
@@ -84,7 +81,8 @@ impl django_orm_bridge::BridgeModel for Model {
             <crate::generated::families::invitation::Model as django_orm_bridge::BridgeModel>::FIELDS,
         )
             .on("id", "id", "family_id", "family_id")
-            .target_table(<crate::generated::families::invitation::Model as django_orm_bridge::BridgeModel>::TABLE),
+            .target_table(<crate::generated::families::invitation::Model as django_orm_bridge::BridgeModel>::TABLE)
+            .target_relations(|| <crate::generated::families::invitation::Model as django_orm_bridge::BridgeModel>::RELATIONS),
         django_orm_bridge::RelationMeta::new(
             "lists",
             django_orm_bridge::RelationKind::Reverse,
@@ -92,7 +90,8 @@ impl django_orm_bridge::BridgeModel for Model {
             <crate::generated::todos::todo_list::Model as django_orm_bridge::BridgeModel>::FIELDS,
         )
             .on("id", "id", "family_id", "family_id")
-            .target_table(<crate::generated::todos::todo_list::Model as django_orm_bridge::BridgeModel>::TABLE),
+            .target_table(<crate::generated::todos::todo_list::Model as django_orm_bridge::BridgeModel>::TABLE)
+            .target_relations(|| <crate::generated::todos::todo_list::Model as django_orm_bridge::BridgeModel>::RELATIONS),
         django_orm_bridge::RelationMeta::new(
             "memberships",
             django_orm_bridge::RelationKind::Reverse,
@@ -100,7 +99,8 @@ impl django_orm_bridge::BridgeModel for Model {
             <crate::generated::families::membership::Model as django_orm_bridge::BridgeModel>::FIELDS,
         )
             .on("id", "id", "family_id", "family_id")
-            .target_table(<crate::generated::families::membership::Model as django_orm_bridge::BridgeModel>::TABLE),
+            .target_table(<crate::generated::families::membership::Model as django_orm_bridge::BridgeModel>::TABLE)
+            .target_relations(|| <crate::generated::families::membership::Model as django_orm_bridge::BridgeModel>::RELATIONS),
     ];
     const EXPRESSIONS: &'static [django_orm_bridge::ExpressionMeta] = &[];
     const ORDERING: django_orm_bridge::DefaultOrdering = django_orm_bridge::DefaultOrdering::Keys(&[django_orm_bridge::OrderMeta::new("name", false), django_orm_bridge::OrderMeta::new("id", false)]);

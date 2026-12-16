@@ -47,6 +47,13 @@ def test_secret_fields_are_marked(description):
         "accounts.AuthToken.password_fingerprint",
         "accounts.AuthToken.token_hash",
         "accounts.OutgoingEmail.token",
+        # of a user, the data API shows the id and the names (and `last_login`, which is nullable
+        # and so cannot be secret): everything else stays in the service
+        "auth.User.date_joined",
+        "auth.User.email",
+        "auth.User.is_active",
+        "auth.User.is_staff",
+        "auth.User.is_superuser",
         "auth.User.password",
         "families.Invitation.token_hash",
     ]

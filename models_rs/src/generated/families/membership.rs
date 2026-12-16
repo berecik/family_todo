@@ -63,7 +63,50 @@ impl MembershipLike for Model {
 /// The shared members of families.Membership: generated from the Python source as default methods written
 /// against [`MembershipLike`], or written natively. `impl MembershipShared for <type> {}` gives them to an
 /// implementation of the interface, which may override any of them (`Model`'s is in the custom file).
-pub trait MembershipShared: MembershipLike {}
+pub trait MembershipShared: MembershipLike {
+    fn is_organiser(&self) -> bool {
+        self.role() == "parent"
+    }
+}
+
+/// The generated bodies of the shared members on an implementation of [`MembershipLike`] (`Model` when
+/// not named), whatever that implementation overrides: `Generated(self).tier()`. Native members are
+/// passed to the wrapped value: do not call a native member from itself through `Generated`.
+pub struct Generated<'a, T = Model>(pub &'a T);
+
+impl<T> std::ops::Deref for Generated<'_, T> {
+    type Target = T;
+
+    fn deref(&self) -> &T {
+        self.0
+    }
+}
+
+impl<T: MembershipLike> MembershipLike for Generated<'_, T> {
+    fn id(&self) -> i64 {
+        self.0.id()
+    }
+
+    fn family_id(&self) -> i64 {
+        self.0.family_id()
+    }
+
+    fn user_id(&self) -> i32 {
+        self.0.user_id()
+    }
+
+    fn role(&self) -> &str {
+        self.0.role()
+    }
+}
+
+impl<T: MembershipShared> MembershipShared for Generated<'_, T> {}
+
+impl<T: MembershipShared> Generated<'_, T> {
+    pub fn is_organiser(&self) -> bool {
+        <Self as MembershipShared>::is_organiser(self)
+    }
+}
 
 impl django_orm_bridge::BridgeModel for Model {
     type Pk = i64;
@@ -78,7 +121,8 @@ impl django_orm_bridge::BridgeModel for Model {
             "id",
             django_orm_bridge::FieldKind::Int { bits: 64 },
             false,
-        ),
+        )
+        .generated(),
         django_orm_bridge::FieldMeta::new(
             "family_id",
             "family_id",
@@ -91,12 +135,8 @@ impl django_orm_bridge::BridgeModel for Model {
             django_orm_bridge::FieldKind::Int { bits: 32 },
             false,
         ),
-        django_orm_bridge::FieldMeta::new(
-            "role",
-            "role",
-            django_orm_bridge::FieldKind::Text,
-            false,
-        ),
+        django_orm_bridge::FieldMeta::new("role", "role", django_orm_bridge::FieldKind::Text, false)
+        .max_length(10),
     ];
     const RELATIONS: &'static [django_orm_bridge::RelationMeta] = &[
         django_orm_bridge::RelationMeta::new(
@@ -107,6 +147,7 @@ impl django_orm_bridge::BridgeModel for Model {
         )
             .on("family_id", "family_id", "id", "id")
             .target_table(<crate::generated::families::family::Model as django_orm_bridge::BridgeModel>::TABLE)
+            .target_relations(|| <crate::generated::families::family::Model as django_orm_bridge::BridgeModel>::RELATIONS)
             .on_delete(django_orm_bridge::OnDelete::Cascade),
         django_orm_bridge::RelationMeta::new(
             "user",
@@ -116,6 +157,7 @@ impl django_orm_bridge::BridgeModel for Model {
         )
             .on("user_id", "user_id", "id", "id")
             .target_table(<crate::generated::auth::user::Model as django_orm_bridge::BridgeModel>::TABLE)
+            .target_relations(|| <crate::generated::auth::user::Model as django_orm_bridge::BridgeModel>::RELATIONS)
             .on_delete(django_orm_bridge::OnDelete::Cascade),
     ];
     const EXPRESSIONS: &'static [django_orm_bridge::ExpressionMeta] = &[];
