@@ -74,7 +74,7 @@ runs only with `DEBUG` on, and keeps the password of demo users that exist alrea
 | Model | Fields | Bridge members |
 | --- | --- | --- |
 | `families.Family` | `name` | |
-| `families.Membership` | `family`, `user`, `role` (`parent` / `child`); unique per family and user | |
+| `families.Membership` | `family`, `user`, `role` (`parent` / `child`); unique per family and user | `is_organiser` (shared): the role is `parent` |
 | `todos.TodoList` | `family`, `title`, `created_by`, `created` | `open_count` (expression): todos not done |
 | `todos.Todo` | `list`, `title`, `done`, `due`, `assigned_to`, `created_by`, `created`, `updated` | `label` (shared): title, with "✓ " when done; `is_assigned` (shared) |
 | `accounts.AuthToken` | `user`, `token_hash` (unique), `password_fingerprint`, `created`, `expires`, `last_used` | |
@@ -85,7 +85,15 @@ The models derive from django_orm_bridge's `SharedModel` (an abstract model with
 `AuthToken` marks `token_hash` and `password_fingerprint` secret (`ORM_BRIDGE_SECRET_FIELDS`), as
 `auth.User.password` is by default: the Rust models never serialise or print them. What is
 exported, and the samples of the generated smoke test, are in `ORM_BRIDGE` in
-`family_todo/settings.py`.
+`family_todo/settings.py`. So are the secret fields of `auth.User` beyond its password (`email`,
+`is_staff`, `is_superuser`, `is_active`, `date_joined`): the Rust service's data API shows a
+user's row to the members of their families, and of a user that is the id and the names (and
+`last_login`: it is nullable, which a secret field cannot be).
+
+**The rules of a row are the database's.** The fronts write rows through the Rust service's data
+API, so what a value may be is a constraint here, for every writer: a title (`TodoList`, `Todo`)
+has no space at either end, is not empty and holds no control character; `Todo.due` is a date
+Django reads back (years 1 to 9999).
 
 ## Invitations and their email
 
@@ -123,8 +131,10 @@ the bridge export (`ORM_BRIDGE["EXCLUDE"]`): they hold the providers' tokens and
 Deleting a user deletes their memberships and tokens; their lists and todos stay, with
 `created_by` / `assigned_to` set to null. Deleting a family deletes its lists and todos.
 
-The data model does not restrict `assigned_to` to members of the todo's family; the Rust layer
-enforces it. Timestamps have database defaults (`now()`), so any writer may omit them.
+The data model does not restrict `assigned_to` to members of the todo's family; the Rust layer's
+policy enforces it on every write, and relies on it for the rows there are: when a membership
+ends in Django (the admin, a delete, the cascade of a user or a family), a signal
+(`families/signals.py`) makes what was assigned to that member in that family nobody's. Timestamps have database defaults (`now()`), so any writer may omit them.
 
 For the Rust layer: Django's user ids are 32-bit integers (`auth_user.id` is an `AutoField`),
 while this app's own tables use 64-bit keys.

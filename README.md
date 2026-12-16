@@ -6,10 +6,12 @@ A family shares todo lists. A small, complete application built on
 - **`backend/`: Django** manages the users and owns the data: families, lists, todos, tokens,
   migrations, the admin.
 - **`api/`: Rust** authenticates (against the password hashes Django stored) and serves the
-  todos, using models generated from the Django models: no table is defined twice.
+  models generated from the Django models through the bridge's data API (`serve` under a
+  `Policy`, over a WebSocket): no table is defined twice, and no endpoint is written per model.
 - **`front/`: one Rust provider, two apps.** A React web app (the provider as WebAssembly) and a
   Flutter mobile app (the provider through flutter_rust_bridge) log in and show the lists. Both
-  use the same Rust crate on the same generated models: nothing about the data is written twice
+  use the same Rust crate, which holds the bridge's `RemoteStore` on the same generated models:
+  nothing about the data is written twice
   ([The front layer](#the-front-layer)).
 
 Since phase A of [docs/product-design.md](docs/product-design.md): an organiser **invites by
@@ -21,10 +23,10 @@ until then the demo users log in with a password, as before. A link asks before 
 The design is in [docs/design.md](docs/design.md). Status: steps 1 to 3 of "Order of
 delivery" are done: `backend/` (models, admin, tests; [backend/README.md](backend/README.md)),
 `models_rs/` (the Rust models generated from the Django models, with `contract/models.json`, their
-description; `make bridge` regenerates both) and `api/` (authentication and the todo API, tests;
-[api/README.md](api/README.md)), on django_orm_bridge 0.4 (`SharedModel`, secret fields). The
-front layer's foundation is there too (`front/`), reading through the service's first API until
-the bridge's remote store (0.5) replaces that one file.
+description; `make bridge` regenerates both) and `api/` (authentication, the data API and its
+policy, tests; [api/README.md](api/README.md)), on django_orm_bridge 0.5 (`SharedModel`, secret
+fields, the data API). Step 4 is done too: the service serves the models through the bridge's
+`serve`, and the fronts (`front/`, step 5) read and write them through its `RemoteStore`.
 
 ## Try it
 
@@ -53,13 +55,16 @@ API=http://127.0.0.1:8088
 TOKEN=$(jq -n --arg p "$(jq -r .password .demo/credentials.json)" '{username: "demo_mom", password: $p}' |
   curl -s -X POST $API/auth/login -H 'Content-Type: application/json' -d @- | jq -r .token)
 curl -s $API/me -H "Authorization: Bearer $TOKEN" | jq
-curl -s $API/families/1/lists -H "Authorization: Bearer $TOKEN" | jq
 # invite somebody: the email with its link is printed in the terminal of `make demo` (DEMO ONLY:
 # Django's console mail; nothing is sent). With `make front-web` running, the link opens the app.
 curl -s -X POST $API/families/1/invitations -H "Authorization: Bearer $TOKEN" \
   -H 'Content-Type: application/json' -d '{"email": "guest@example.org"}' | jq
 curl -s $API/auth/config | jq            # no sign-in provider is configured in the demo
 ```
+
+The lists and todos are not endpoints: they are the models themselves, served on a WebSocket
+(`GET /ws`, [api/README.md](api/README.md#the-data-api)). `make front-web` shows them; so does
+`make demo-check`, line by line.
 
 The same by hand, one step per terminal where a server runs (on the database `family_todo`, not
 the demo's):
@@ -80,8 +85,10 @@ per check: Django's models, members, constraints and admin; the generated Rust m
 members computed in SQL) and `MemoryStore` (filled from Django's export, so its rows line is a
 round trip; it computes no `@expression` member, so it is given `SeaOrmStore`'s values and its
 filter and ordering on them are compared); no secret in JSON nor `Debug`; the generated tests;
-every API endpoint, read back in Django, with the refusals across families, token expiry, logout
-and a password change in the Django admin; the invitations (an organiser invites, Django renders
+the API, read back in Django: its endpoints, and the lists and todos through the data API (asked
+as a front's store asks them, by a WebSocket client of the check's own), with the refusals across
+families, and what token expiry, logout and a password change in the Django admin do to a request
+and to an open data connection; the invitations (an organiser invites, Django renders
 the mail into a file, the link is accepted once, a used, a revoked, an expired and an unknown link
 get one answer, a link is previewed before it is accepted, a member leaves and the last organiser
 cannot, `is_open` is the same in Rust and Django) and that no sign-in provider is configured or
@@ -109,19 +116,23 @@ One data scheme in Django, one data API in Rust, one data provider for the front
  front/provider   Rust crate `family_todo_front`: the session (login, resume, logout) and what
                   the app does with the data, written once against the generated models and a
                   Store: my families, a family's lists with open_count, a list's todos in
-                  Django's order, add / complete / rename / delete a todo
+                  Django's order, add / complete / rename / delete a todo, the members
                              |
-                             |  source.rs (temporary): the service's first API over HTTP into a
-                             |  MemoryStore; with django_orm_bridge 0.5, its RemoteStore
+                             |  django_orm_bridge's RemoteStore: one WebSocket per session to
+                             |  GET /ws, the session's token on its upgrade request
                              v
- api/             Rust (axum): authentication, the policy, the generated models on SeaOrmStore
+ api/             Rust (axum): authentication; serve(...) of the generated models on SeaOrmStore,
+                  under the Policy (who may read and write what)
                              |
  backend/         Django: the models (the only schema), users, migrations, the admin
 ```
 
 A value Django computes in a decorated member (`Todo.label`, `Todo.is_assigned`,
 `TodoList.open_count`) reaches both screens from the generated member, never from code of the
-fronts; error texts come from the provider too. The apps declare no model and make no request:
+fronts; error texts come from the provider too. The provider keeps no rows: every read is the
+service's answer, and what the user may see is the service's policy. The service and the provider
+are built from the same generated crate (`models_rs/`): the data API's handshake compares its
+schema hash, and a front built from other models is refused. The apps declare no model and make no request:
 their types are generated from the Rust types at build time (`front/web/src/wasm/*.d.ts`) or
 by `make front-mobile-bindings` (`front/mobile/lib/src/rust/`).
 
@@ -153,8 +164,10 @@ invitations' emails as files: the runs go through invite, mail, link, sign-in an
 without a real provider or a mail leaving the machine. The browser runs a test build of the web
 app (`front/web/dist-test`, never deployed).
 
-Where the service is: the web app asks `/api` on its own origin, which the dev and preview servers
-pass on to `API_TARGET` (default `http://127.0.0.1:8088`); build with `VITE_API_URL=https://...`
+Where the service is: the web app asks `/api` on its own origin (requests, and the data API's
+WebSocket `/api/ws`), which the dev and preview servers pass on to `API_TARGET` (default
+`http://127.0.0.1:8088`); a web server in front of a deployment must pass the WebSocket upgrade
+on as well; build with `VITE_API_URL=https://...`
 for a service elsewhere (and set its `ALLOWED_ORIGINS`). The mobile app takes
 `make front-mobile API_URL=https://...` (default: the service of `make run-api` on the machine
 the simulator runs on). The web app keeps the session's token in `sessionStorage` (this tab

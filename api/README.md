@@ -1,9 +1,10 @@
 # api: the Rust service
 
 Family Todo's API: it logs users in against the password hashes Django stored and serves the
-families' lists and todos. It is written with axum on the models generated from the Django models
-(`../models_rs`, by [django_orm_bridge](https://github.com/berecik/django_orm_bridge)), through
-their Django-style interface (`Todo::objects(&store).filter(..)`) on `SeaOrmStore`. It defines no
+families' data. It is written with axum on the models generated from the Django models
+(`../models_rs`, by [django_orm_bridge](https://github.com/berecik/django_orm_bridge)) on
+`SeaOrmStore`: the models are served through the bridge's data API ([The data API](#the-data-api)),
+and the endpoints use their Django-style interface (`Invitation::objects(&store).filter(..)`). It defines no
 table and never writes a password or creates a user: Django does that. The design is
 [../docs/design.md](../docs/design.md).
 
@@ -15,7 +16,9 @@ a Django upgrade that adds a migration to `auth` makes the service refuse to sta
 `make bridge` has regenerated `models_rs/` and the service is rebuilt and redeployed.
 
 `auth.User.password`, `AuthToken.token_hash` and `AuthToken.password_fingerprint` are secret fields
-of the models (django_orm_bridge 0.4): `Option<String>` on a row read from the store (`None` would
+of the models, and so is everything of `auth.User` but its id and names (`email`, `is_staff`,
+`is_superuser`, `is_active`, `date_joined`: a user's row is shown to the members of their
+families): `Option<String>` on a row read from the store (`None` would
 mean "not read", which the service treats as an error, never as a match), a plain `String` in
 `New`, never in the models' JSON form, `<secret>` in their `Debug` output.
 
@@ -44,7 +47,7 @@ provider's token, whatever the reason), `forbidden` (403: a member who is not an
 family's invitations), `not_found` (404: also for anything of a family
 you are not in, with the same queries as for a missing id), `method_not_allowed` (405),
 `payload_too_large` (413), `unsupported_media_type` (415), `validation_failed`,
-`not_a_family_member`, `invalid_body` (422: also for unknown fields), `provider_not_configured`
+`invalid_body` (422: also for unknown fields), `provider_not_configured`
 and `invitation_refused` (422: a link that is unknown, used, revoked or expired, always the same
 answer), `rate_limited` (429, with
 `Retry-After`), `invalid_json` (400), `busy` and `timeout` (503; every request is answered within
@@ -61,13 +64,7 @@ API=http://127.0.0.1:8088
 | `POST /auth/login` | `{username, password}` → `{token, expires}` |
 | `POST /auth/logout` | deletes the token → 204 |
 | `GET /me` | the user (`id`, `username`, `first_name`, `last_name`) and their families, with their role and the members |
-| `GET /families/{id}/lists` | the family's lists, with `open_count` (todos not done) |
-| `POST /families/{id}/lists` | `{title}` → 201, the list |
-| `GET /lists/{id}` | the list with its `todos` |
-| `DELETE /lists/{id}` | deletes the list and its todos → 204 |
-| `POST /lists/{id}/todos` | `{title, due?, assigned_to_id?}` → 201, the todo |
-| `PATCH /todos/{id}` | any of `{title, done, due, assigned_to_id}` (`null` clears `due` and `assigned_to_id`; it is 422 for `title` and `done`) → the todo |
-| `DELETE /todos/{id}` | → 204 |
+| `GET /ws` | a WebSocket: the data API, below |
 | `GET /auth/config` | no token: which of Google, Apple and Facebook are configured, and the public ids their SDKs need |
 | `POST /auth/provider` | `{provider, id_token, nonce}` or `{provider: "facebook", access_token}` → `{token, expires}`, as `/auth/login` answers |
 | `GET /families/{id}/invitations` | an organiser's: the family's invitations, newest first, with who joined and `is_open` |
@@ -82,18 +79,59 @@ API=http://127.0.0.1:8088
 TOKEN=$(curl -s -X POST $API/auth/login -H 'Content-Type: application/json' -d @login.json | jq -r .token)
 curl -s -X POST $API/auth/logout -H "Authorization: Bearer $TOKEN"
 curl -s $API/me -H "Authorization: Bearer $TOKEN"
-curl -s $API/families/1/lists -H "Authorization: Bearer $TOKEN"
-curl -s -X POST $API/families/1/lists -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d '{"title": "Weekend"}'
-curl -s $API/lists/1 -H "Authorization: Bearer $TOKEN"
-curl -s -X DELETE $API/lists/3 -H "Authorization: Bearer $TOKEN"
-curl -s -X POST $API/lists/1/todos -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d '{"title": "Eggs", "due": "2026-12-24", "assigned_to_id": 4}'
-curl -s -X PATCH $API/todos/6 -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d '{"done": true}'
-curl -s -X DELETE $API/todos/6 -H "Authorization: Bearer $TOKEN"
 ```
 
-Titles are trimmed and must have 1 to 200 characters; `due` is a date (`2026-12-24`); an
-`assigned_to_id` must be a member of the list's family. In this version a child has the same
-rights as a parent (the role is shown in `/me`).
+## The data API
+
+The lists, todos, families, members and (an organiser's) invitations are not endpoints: they are
+the generated models, served by django_orm_bridge's `serve` on the WebSocket `GET /ws`
+(`src/data.rs`). A front holds the bridge's `RemoteStore` on the other end and uses the models as
+this service does (`family.lists(&store)`, `Todo::objects(&store).create(..)`); the protocol and
+every message are in the bridge's documentation ("The data API").
+
+**The token** is on the upgrade request, checked exactly as on every other request, and never in
+the address:
+
+- `Authorization: Bearer <token>` (a native client: the Flutter app's provider, the tests);
+- or, as a browser's `WebSocket` sets no header, in `Sec-WebSocket-Protocol`: the client offers
+  `family-todo.data.v1` and `family-todo.token.<token>`; the service takes the first and never
+  echoes the second. The token is not a cookie, so another site's page has nothing to connect
+  with, and no `Origin` is checked.
+
+A refused token is the 401 of every route, before a WebSocket exists. Then the handshake compares
+the schema hash of the generated crate: a front built from other models is refused, with both
+hashes named.
+
+**What a caller may do** is `policy::data()` (`src/policy.rs`), the bridge's `Policy`; nothing is
+allowed that it does not name:
+
+| Model | Read | Insert | Update | Delete |
+| --- | --- | --- | --- | --- |
+| `families.Family` | the caller's families | no | no | no |
+| `families.Membership` | of the caller's families | no: joining is by invitation | no | no: leaving is `POST /families/{id}/leave` |
+| `auth.User` | the caller, the members of their families, who joined by an invitation of a family they organise; id, names and `last_login` only | no | no | no |
+| `families.Invitation` | of the families the caller organises (never the token's hash) | no: the endpoints mail, and accept once | no | no |
+| `todos.TodoList` | of the caller's families; `open_count` too | into them; `created_by` is the caller | no | yes, with its todos |
+| `todos.Todo` | of those lists | into them; `created_by` is the caller; assigned to a member of the list's family, or to nobody | the same, before and after (a todo may move between the caller's lists) | yes |
+| `accounts.AuthToken`, `accounts.OutgoingEmail` | not served | | | |
+
+A row outside these rules is answered as a missing one (`null`, an empty list, `does_not_exist`,
+nothing deleted); a write that would leave them is undone and refused (`todos.Todo: not allowed`).
+`created` and `updated` are the database's. A title is trimmed, not empty, without control
+characters and at most 200 characters; `due` is a date Django reads: these are constraints of the
+database (Django's), refused without words (`backend`), so a front checks them first to say why
+(the provider does). In this version a child has the same rights as a parent for lists and todos.
+
+**The session of a connection.** `serve` is given its caller once, so the connection checks
+again itself, before every request it carries out: the token (as every request: a logout, an
+expired token, a changed password, a deactivated user refuse the request and close the
+connection, close code 4401; the next upgrade is the 401) and the caller's families (an
+invitation accepted or a family left holds for that very request). A connection is also closed
+the moment its token expires. A front that finds its connection gone asks `GET /me`: a 401 is
+"the session is over", anything else "the service was not reached".
+
+Limits are the bridge's defaults (1 MiB a message, 32 requests in flight, 1 000 rows an answer,
+refused beyond, never cut).
 
 ## Configuration
 
