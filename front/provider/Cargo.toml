@@ -12,9 +12,11 @@ license = "MIT"
 crate-type = ["lib", "cdylib", "staticlib"]
 
 [dependencies]
-# The data: the crate generated from the Django models, plain (no SeaORM), and its stores.
-family-todo-models = { path = "../../models_rs" }
-django_orm_bridge = "0.4"
+# The data: the crate generated from the Django models, plain (no SeaORM), THE SAME crate the
+# service is built from (the data API's handshake compares its schema hash), and the bridge's
+# `RemoteStore` on it.
+family-todo-models = { path = "../../models_rs", features = ["remote"] }
+django_orm_bridge = { version = "0.5", features = ["remote"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 # Invitations: "now" for `Invitation.is_open(now)`, as the models' date-time type (chrono's).
@@ -35,6 +37,8 @@ serde-wasm-bindgen = "0.6.5"
 # The browser's clock (`Date.now()`); its `crypto.getRandomValues` is bound in platform.rs.
 js-sys = "0.3.107"
 reqwest = { version = "0.12", default-features = false }
+# The data API's connection: the browser's WebSocket (src/connect.rs).
+web-sys = { version = "0.3.77", features = ["WebSocket", "MessageEvent"] }
 
 # The Flutter face: flutter_rust_bridge (the version of the codegen that wrote
 # src/frb_generated.rs and front/mobile/lib/src/rust/), requests on its Tokio runtime.
@@ -43,6 +47,11 @@ flutter_rust_bridge = "=2.11.1"
 # The operating system's randomness, for the nonce of a sign-in.
 getrandom = "0.4.4"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+# The data API's connection: the bridge's WebSocket transport on Tokio (flutter_rust_bridge's
+# runtime), with TLS for wss:// (the roots compiled in, as reqwest's).
+family-todo-models = { path = "../../models_rs", features = ["remote-tokio"] }
+tokio = { version = "1.54.2", features = ["rt"] }
+tokio-tungstenite = { version = "0.30", features = ["rustls-tls-webpki-roots"] }
 
 [dev-dependencies]
 tokio = { version = "1.54.2", features = ["macros", "rt-multi-thread", "sync"] }

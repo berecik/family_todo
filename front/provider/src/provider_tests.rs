@@ -8,24 +8,30 @@ use crate::error::ErrorKind;
 use crate::inner::Inner;
 use crate::testing::{FakeService, PASSWORD};
 
-fn provider() -> (Inner<FakeService>, FakeService) {
+/// The provider on the stand-in service: its endpoints and its data API.
+type Fake = Inner<FakeService, FakeService>;
+
+fn provider() -> (Fake, FakeService) {
     let service = FakeService::seeded();
-    (Inner::new("http://service/", service.clone()), service)
+    (
+        Inner::new("http://service/", service.clone(), service.clone()),
+        service,
+    )
 }
 
-async fn logged_in() -> (Inner<FakeService>, FakeService) {
+async fn logged_in() -> (Fake, FakeService) {
     let (provider, service) = provider();
     provider.login("demo_mom", PASSWORD).await.unwrap();
     service.state().requests.clear();
     (provider, service)
 }
 
-async fn open_counts(provider: &Inner<FakeService>) -> Vec<(String, i64)> {
+async fn open_counts(provider: &Fake) -> Vec<(String, i64)> {
     let lists = provider.data(app::lists(&provider.store, 1)).await.unwrap();
     lists.into_iter().map(|l| (l.title, l.open_count)).collect()
 }
 
-async fn labels(provider: &Inner<FakeService>, list_id: i64) -> Vec<String> {
+async fn labels(provider: &Fake, list_id: i64) -> Vec<String> {
     let todos = provider
         .data(app::todos(&provider.store, list_id))
         .await
@@ -40,23 +46,26 @@ fn counts(pairs: &[(&str, i64)]) -> Vec<(String, i64)> {
         .collect()
 }
 
+/// Whether a request went to an endpoint (`"GET /me"`) and not to the data API (`"list ..."`).
+fn endpoint(request: &str) -> bool {
+    ["GET ", "POST ", "PATCH ", "DELETE "]
+        .iter()
+        .any(|method| request.starts_with(method))
+}
+
 #[tokio::test]
-async fn a_login_gives_the_token_and_reads_the_users_data() {
+async fn a_login_gives_the_token_and_opens_the_sessions_connection() {
     let (provider, service) = provider();
     let session = provider.login("demo_mom", PASSWORD).await.unwrap();
     assert_eq!(session.token, "token-1");
     assert_eq!(session.user.username, "demo_mom");
     assert!(!format!("{session:?}").contains("token-1"));
+    // who am I, and the connection of the data API: nothing is loaded
     assert_eq!(
         service.requests(),
-        [
-            "POST /auth/login",
-            "GET /me",
-            "GET /families/1/lists",
-            "GET /lists/10",
-            "GET /lists/11"
-        ]
+        ["POST /auth/login", "GET /me", "CONNECT /ws"]
     );
+    assert!(provider.store.is_connected());
     let families = provider.data(app::families(&provider.store)).await.unwrap();
     assert_eq!(families[0].name, "Demo family");
     assert_eq!(
@@ -67,8 +76,19 @@ async fn a_login_gives_the_token_and_reads_the_users_data() {
         labels(&provider, 11).await,
         ["Take out the trash", "✓ Tidy the living room"]
     );
-    // reading asked the service nothing more
-    assert_eq!(service.requests().len(), 5);
+    // every read was asked of the data API, on the one connection: no endpoint, no row kept
+    let asked = service.requests().split_off(3);
+    assert_eq!(
+        asked,
+        [
+            "list families.Family",
+            "get families.Family",
+            "list todos.TodoList",
+            "expression_values todos.TodoList",
+            "get todos.TodoList",
+            "list todos.Todo"
+        ]
+    );
 }
 
 #[tokio::test]
@@ -91,15 +111,13 @@ async fn adding_a_todo_goes_to_the_service_and_the_count_is_the_services() {
         .data(app::add_todo(&provider.store, 10, "  Eggs "))
         .await
         .unwrap();
-    // the service trimmed the title and set the defaults
+    // the title is trimmed, the service set the defaults and who made it
     assert_eq!(
         (made.title.as_str(), made.done, made.label.as_str()),
         ("Eggs", false, "Eggs")
     );
-    assert_eq!(
-        service.requests(),
-        ["POST /lists/10/todos", "GET /lists/10"]
-    );
+    assert_eq!(made.created_by_id, Some(1));
+    assert_eq!(service.requests(), ["insert todos.Todo"]);
     assert_eq!(
         open_counts(&provider).await,
         counts(&[("Chores", 1), ("Groceries", 4)])
@@ -123,8 +141,8 @@ async fn completing_a_todo_changes_its_label_its_place_and_the_count() {
 }
 
 #[tokio::test]
-async fn a_title_the_service_refuses_is_refused_with_its_words_and_nothing_changes() {
-    let (provider, _service) = logged_in().await;
+async fn a_title_that_would_be_refused_is_refused_in_words_and_nothing_changes() {
+    let (provider, service) = logged_in().await;
     let error = provider
         .data(app::rename_todo(&provider.store, 20, "   "))
         .await
@@ -135,6 +153,17 @@ async fn a_title_the_service_refuses_is_refused_with_its_words_and_nothing_chang
         "{}",
         error.message
     );
+    assert!(service.requests().is_empty(), "nothing was sent");
+    // a client that sends it all the same meets the database's rule, which has no words
+    let blank = todo::Changes {
+        title: Some("   ".into()),
+        ..Default::default()
+    };
+    let error = provider
+        .data(provider.store.update::<todo::Model>(20, blank))
+        .await
+        .unwrap_err();
+    assert_eq!(error.kind, ErrorKind::Internal);
     assert_eq!(labels(&provider, 10).await, ["Milk", "Bread", "Apples"]);
     let renamed = provider
         .data(app::rename_todo(&provider.store, 20, "Oat milk"))
@@ -150,7 +179,7 @@ async fn deleting_a_todo_removes_it_and_a_second_delete_is_not_found() {
         .data(app::delete_todo(&provider.store, 21))
         .await
         .unwrap();
-    assert_eq!(service.requests(), ["DELETE /todos/21", "GET /lists/10"]);
+    assert_eq!(service.requests(), ["get todos.Todo", "delete todos.Todo"]);
     assert_eq!(labels(&provider, 10).await, ["Milk", "Apples"]);
     assert_eq!(
         open_counts(&provider).await,
@@ -163,29 +192,84 @@ async fn deleting_a_todo_removes_it_and_a_second_delete_is_not_found() {
     assert_eq!(error.kind, ErrorKind::NotFound);
 }
 
+/// Offline nothing is read and nothing written, and the error says what is known: a write on a
+/// connection that was lost may have reached the service; one that could not connect did not.
 #[tokio::test]
-async fn offline_a_write_is_unavailable_and_what_was_read_stays_readable() {
+async fn offline_is_unavailable_and_says_whether_a_write_may_have_been_saved() {
     let (provider, service) = logged_in().await;
     service.state().offline = true;
+    // the connection was open: the request went out, and no answer came
     let error = provider
         .data(app::set_todo_done(&provider.store, 20, true))
         .await
         .unwrap_err();
     assert_eq!(error.kind, ErrorKind::Unavailable);
-    assert!(error.message.contains("Nothing was changed"));
-    // not marked done locally, and the lists are still there
+    assert!(
+        error.message.contains("may or may not have been saved"),
+        "{}",
+        error.message
+    );
+    assert!(!provider.store.is_connected());
+    // no connection any more: this one was never sent
+    let error = provider
+        .data(app::set_todo_done(&provider.store, 20, true))
+        .await
+        .unwrap_err();
+    assert_eq!(error.kind, ErrorKind::Unavailable);
+    assert!(
+        error.message.contains("Nothing was changed"),
+        "{}",
+        error.message
+    );
+    // a store on the service keeps no rows: reading waits for the service too
+    for error in [
+        provider.data(app::lists(&provider.store, 1)).await.err(),
+        provider.refresh().await.err(),
+    ] {
+        assert_eq!(error.unwrap().kind, ErrorKind::Unavailable);
+    }
+    // back: the session stands (it was the network, not the token), on a new connection
+    service.state().offline = false;
     assert_eq!(labels(&provider, 10).await, ["Milk", "Bread", "Apples"]);
+    assert!(provider.store.is_connected());
     assert_eq!(
         open_counts(&provider).await,
         counts(&[("Chores", 1), ("Groceries", 3)])
     );
-    let error = provider.refresh().await.unwrap_err();
-    assert_eq!(error.kind, ErrorKind::Unavailable);
-    assert_eq!(
-        labels(&provider, 10).await.len(),
-        3,
-        "a failed refresh keeps the old rows"
-    );
+}
+
+/// A connection that was lost while nothing was asked: the next read is asked again on a new
+/// one, the next write is sent on a new one, and neither is an error.
+#[tokio::test]
+async fn a_lost_connection_is_opened_again_for_the_next_call() {
+    let (provider, service) = logged_in().await;
+    // the service drops the connection at the next message; then it is back
+    service.state().offline = true;
+    let _ = provider.data(app::lists(&provider.store, 1)).await;
+    service.state().offline = false;
+    service.state().requests.clear();
+    provider
+        .data(app::set_todo_done(&provider.store, 20, true))
+        .await
+        .unwrap();
+    assert_eq!(service.requests(), ["CONNECT /ws", "update todos.Todo"]);
+
+    // a read whose connection ends under it: asked once more, after asking who I am
+    let (provider, service) = logged_in().await;
+    let hold = service.hold("list families.Family", true);
+    let (families, ()) = tokio::join!(provider.data(app::families(&provider.store)), async {
+        hold.arrived.notified().await;
+        service.state().offline = true;
+        hold.release.notify_one();
+        // the request is dropped with its connection; the service comes back at once
+        tokio::task::yield_now().await;
+        service.state().offline = false;
+    });
+    match families {
+        Ok(families) => assert_eq!(families[0].name, "Demo family"),
+        // the question "who am I" may still have met the service offline
+        Err(error) => assert_eq!(error.kind, ErrorKind::Unavailable),
+    }
 }
 
 #[tokio::test]
@@ -197,27 +281,32 @@ async fn a_token_the_service_no_longer_takes_ends_the_session() {
         .await
         .unwrap_err();
     assert_eq!(error.kind, ErrorKind::Unauthorized);
-    // the rows are forgotten with the session
+    // the service closed the connection without carrying the write out, and said why when asked
+    assert_eq!(service.requests(), ["insert todos.Todo", "GET /me"]);
+    assert_eq!(service.state().todos.len(), 6);
+    // the session is over here too
+    assert!(!provider.store.is_connected());
     let error = provider
         .data(app::families(&provider.store))
         .await
         .unwrap_err();
     assert_eq!(error.kind, ErrorKind::Unauthorized);
-    assert_eq!(service.requests(), ["POST /lists/10/todos"]);
+    assert_eq!(service.requests().len(), 2, "nothing more was asked");
 }
 
 #[tokio::test]
 async fn a_kept_token_resumes_the_session_and_a_dead_one_is_unauthorized() {
     let (first, service) = logged_in().await;
     drop(first);
-    let again = Inner::new("http://service", service.clone());
+    let again = Inner::new("http://service", service.clone(), service.clone());
     let user = again.resume("token-1".to_owned()).await.unwrap();
     assert_eq!(user.first_name, "Demo");
     assert_eq!(open_counts(&again).await.len(), 2);
 
-    let stranger = Inner::new("http://service", service.clone());
+    let stranger = Inner::new("http://service", service.clone(), service.clone());
     let error = stranger.resume("made-up".to_owned()).await.unwrap_err();
     assert_eq!(error.kind, ErrorKind::Unauthorized);
+    assert!(!stranger.store.is_connected());
 }
 
 #[tokio::test]
@@ -225,6 +314,10 @@ async fn logout_tells_the_service_and_forgets_here_even_offline() {
     let (provider, service) = logged_in().await;
     provider.logout().await.unwrap();
     assert!(service.state().tokens.is_empty());
+    assert!(
+        !provider.store.is_connected(),
+        "the connection goes with the session"
+    );
     let error = provider
         .data(app::families(&provider.store))
         .await
@@ -236,6 +329,7 @@ async fn logout_tells_the_service_and_forgets_here_even_offline() {
     let error = provider.logout().await.unwrap_err();
     assert_eq!(error.kind, ErrorKind::Unavailable);
     service.state().offline = false;
+    assert!(!provider.store.is_connected());
     let error = provider
         .data(app::families(&provider.store))
         .await
@@ -248,7 +342,7 @@ async fn logout_tells_the_service_and_forgets_here_even_offline() {
 }
 
 #[tokio::test]
-async fn what_another_device_changed_shows_after_a_write_or_a_refresh() {
+async fn what_another_device_changed_shows_at_the_next_read() {
     let (provider, service) = logged_in().await;
     // another device deletes Bread (21) and completes Apples (22)
     service.state().todos.retain(|t| t["id"] != 21);
@@ -259,84 +353,94 @@ async fn what_another_device_changed_shows_after_a_write_or_a_refresh() {
         .find(|t| t["id"] == 22)
         .unwrap()["done"] = true.into();
 
-    // a write to a todo that is gone: not found, and no longer shown
+    // a write to a todo that is gone: not found
     let error = provider
         .data(app::set_todo_done(&provider.store, 21, true))
         .await
         .unwrap_err();
     assert_eq!(error.kind, ErrorKind::NotFound);
-    assert_eq!(labels(&provider, 10).await, ["Milk", "Apples"]);
-
-    // a write to the list brings the rest; a refresh would too
-    provider
-        .data(app::set_todo_done(&provider.store, 20, true))
-        .await
-        .unwrap();
-    assert_eq!(labels(&provider, 10).await, ["✓ Milk", "✓ Apples"]);
+    // and every read is the service's rows as they are now
+    assert_eq!(labels(&provider, 10).await, ["Milk", "✓ Apples"]);
     assert_eq!(
         open_counts(&provider).await,
-        counts(&[("Chores", 1), ("Groceries", 0)])
+        counts(&[("Chores", 1), ("Groceries", 1)])
     );
-
     service.state().todos.retain(|t| t["id"] != 23);
-    provider.refresh().await.unwrap();
     assert_eq!(
         open_counts(&provider).await,
-        counts(&[("Chores", 0), ("Groceries", 0)])
+        counts(&[("Chores", 0), ("Groceries", 1)])
     );
 }
 
-/// The temporary store says what it cannot do instead of guessing.
+/// The store is the service's data API: what the policy lets a member do, the store does (the
+/// temporary store of the first API refused all of these for want of an endpoint).
 #[tokio::test]
-async fn the_services_store_refuses_what_the_service_has_no_endpoint_for() {
+async fn the_store_does_what_the_services_policy_allows_and_no_more() {
     let (provider, service) = logged_in().await;
     let store = &provider.store;
-    // a field the endpoint does not take: refused before any request
+    let row = store.get::<todo::Model>(20).await.unwrap().unwrap();
+    // who made it is a row now: a member of the family, by name
+    let by = row.created_by(store).await.unwrap().unwrap();
+    assert_eq!(by.username, "demo_mom");
+    assert!(by.password.is_none() && by.email.is_none(), "names only");
+    // a todo moves between the family's lists
     let moved = todo::Changes {
         list_id: Some(11),
         ..Default::default()
     };
-    let error = store.update::<todo::Model>(20, moved).await.unwrap_err();
+    let moved = store.update::<todo::Model>(20, moved).await.unwrap();
+    assert_eq!(moved.list_id, 11);
+    // but not into another family's, nor is another family's todo there to change or delete
+    let out = todo::Changes {
+        list_id: Some(30),
+        ..Default::default()
+    };
+    let error = store.update::<todo::Model>(20, out).await.unwrap_err();
     assert!(
-        matches!(&error, StoreError::Refused(text) if text.contains("list_id")),
+        matches!(&error, StoreError::Refused(text) if text == "todos.Todo: not allowed"),
         "{error:?}"
     );
-    let row = store.get::<todo::Model>(20).await.unwrap().unwrap();
-    assert!(matches!(
-        store.save(row.clone()).await,
-        Err(StoreError::Refused(_))
-    ));
-    assert!(service.requests().is_empty());
-    // users are not rows the service gives: not cached, never "no such user"
-    let error = row.created_by(store).await.unwrap_err();
-    assert!(matches!(error, StoreError::NotCached { .. }), "{error:?}");
-    // no changes: nothing written, the row as held
-    let same = store
-        .update::<todo::Model>(20, todo::Changes::default())
+    assert!(store.get::<todo::Model>(40).await.unwrap().is_none());
+    let error = store
+        .update::<todo::Model>(40, todo::Changes::default())
         .await
-        .unwrap();
-    assert_eq!(same, row);
-    assert!(service.requests().is_empty());
+        .unwrap_err();
+    assert!(
+        matches!(error, StoreError::DoesNotExist { .. }),
+        "{error:?}"
+    );
+    assert_eq!(store.delete::<todo::Model>(40).await.unwrap().total, 0);
+    assert_eq!(service.state().todos.len(), 6);
+    // what the policy does not name is refused, in the service's words
+    let error = family_todo_models::accounts::auth_token::Model::objects(store)
+        .count()
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(&error, StoreError::Refused(text) if text == "accounts.AuthToken: not allowed"),
+        "{error:?}"
+    );
+    assert!(service.requests().iter().all(|r| !endpoint(r)));
 }
 
 // A request of one session that is answered after that session ended (a logout, or another
-// user's login) must leave nothing in the store, return no row and not touch the new session.
+// user's login) must return no row and not touch the new session.
 
-/// The titles of every list and todo the store holds, and its families' names.
-fn held(provider: &Inner<FakeService>) -> Vec<String> {
+/// What the session there is now shows: its families' names and the titles of their lists and
+/// todos, read through the provider. Nothing when nobody is signed in.
+async fn shown(provider: &Fake) -> Vec<String> {
+    let Ok(families) = provider.data(app::families(&provider.store)).await else {
+        return Vec::new();
+    };
     let mut found = Vec::new();
-    for (label, key) in [
-        ("families.Family", "name"),
-        ("todos.TodoList", "title"),
-        ("todos.Todo", "title"),
-    ] {
-        found.extend(
-            provider
-                .store
-                .held_json(label)
-                .iter()
-                .map(|row| row[key].as_str().unwrap().to_owned()),
-        );
+    for family in families {
+        let lists = provider.data(app::lists(&provider.store, family.id));
+        for list in lists.await.unwrap() {
+            let todos = provider.data(app::todos(&provider.store, list.id));
+            found.extend(todos.await.unwrap().into_iter().map(|t| t.title));
+            found.push(list.title);
+        }
+        found.push(family.name);
     }
     found.sort();
     found
@@ -345,42 +449,67 @@ fn held(provider: &Inner<FakeService>) -> Vec<String> {
 const OTHERS: [&str; 3] = ["Other family", "Secret plans", "Surprise party"];
 
 #[tokio::test]
-async fn a_sync_answered_after_logout_puts_nothing_in_the_store() {
+async fn an_answer_that_comes_after_logout_is_dropped_with_its_connection() {
+    // who am I
     let (provider, service) = logged_in().await;
-    let hold = service.hold("GET /lists/11", false);
+    let hold = service.hold("GET /me", false);
     let (synced, ()) = tokio::join!(provider.refresh(), async {
         hold.arrived.notified().await;
         provider.logout().await.unwrap();
-        // logout clears the store at once, not when the sync ends
-        assert!(held(&provider).is_empty());
+        // logout drops the connection at once, not when the answer comes
+        assert!(!provider.store.is_connected());
         hold.release.notify_one();
     });
     assert_eq!(synced.unwrap_err().kind, ErrorKind::Superseded);
-    assert!(held(&provider).is_empty(), "{:?}", held(&provider));
+    assert!(shown(&provider).await.is_empty());
+
+    // rows
+    let (provider, service) = logged_in().await;
+    let hold = service.hold("list todos.Todo", false);
+    let (todos, ()) = tokio::join!(provider.data(app::todos(&provider.store, 10)), async {
+        hold.arrived.notified().await;
+        provider.logout().await.unwrap();
+        assert!(!provider.store.is_connected());
+        hold.release.notify_one();
+    });
+    assert_eq!(todos.unwrap_err().kind, ErrorKind::Superseded);
+    assert!(shown(&provider).await.is_empty());
 }
 
 #[tokio::test]
-async fn a_sync_of_the_previous_user_answered_after_the_next_login_is_dropped() {
+async fn an_answer_for_the_previous_user_that_comes_after_the_next_login_is_dropped() {
     let (provider, service) = logged_in().await;
-    let hold = service.hold("GET /lists/11", false);
+    let hold = service.hold("GET /me", false);
     let (synced, ()) = tokio::join!(provider.refresh(), async {
         hold.arrived.notified().await;
         provider.login("other_mom", PASSWORD).await.unwrap();
         hold.release.notify_one();
     });
-    // no row and no user of the first session comes back
+    // no user of the first session comes back
     assert_eq!(synced.unwrap_err().kind, ErrorKind::Superseded);
-    assert_eq!(held(&provider), OTHERS);
-    // and the new session goes on
-    let families = provider.data(app::families(&provider.store)).await.unwrap();
-    assert_eq!(families[0].name, "Other family");
+    assert_eq!(shown(&provider).await, OTHERS);
+
+    // nor a row: the first user's todos, answered on the first user's connection
+    let (provider, service) = logged_in().await;
+    for held in ["get todos.TodoList", "list todos.Todo"] {
+        provider.login("demo_mom", PASSWORD).await.unwrap();
+        let hold = service.hold(held, false);
+        let (todos, ()) = tokio::join!(provider.data(app::todos(&provider.store, 10)), async {
+            hold.arrived.notified().await;
+            provider.login("other_mom", PASSWORD).await.unwrap();
+            hold.release.notify_one();
+        });
+        assert_eq!(todos.unwrap_err().kind, ErrorKind::Superseded, "{held}");
+        // and the new session goes on, on a connection of its own
+        assert_eq!(shown(&provider).await, OTHERS, "{held}");
+    }
 }
 
 #[tokio::test]
-async fn a_write_answered_after_the_next_login_returns_nothing_and_stores_nothing() {
-    // the answer to the write itself is late
+async fn a_write_answered_after_the_next_login_returns_nothing() {
+    // an insert, a change and a delete, each answered late
     let (provider, service) = logged_in().await;
-    let hold = service.hold("POST /lists/10/todos", false);
+    let hold = service.hold("insert todos.Todo", false);
     let (made, ()) = tokio::join!(
         provider.data(app::add_todo(&provider.store, 10, "Eggs")),
         async {
@@ -390,11 +519,10 @@ async fn a_write_answered_after_the_next_login_returns_nothing_and_stores_nothin
         }
     );
     assert_eq!(made.unwrap_err().kind, ErrorKind::Superseded);
-    assert_eq!(held(&provider), OTHERS);
+    assert_eq!(shown(&provider).await, OTHERS);
 
-    // the re-read after the write is late
     let (provider, service) = logged_in().await;
-    let hold = service.hold("GET /lists/10", false);
+    let hold = service.hold("update todos.Todo", false);
     let (done, ()) = tokio::join!(
         provider.data(app::set_todo_done(&provider.store, 20, true)),
         async {
@@ -404,11 +532,10 @@ async fn a_write_answered_after_the_next_login_returns_nothing_and_stores_nothin
         }
     );
     assert_eq!(done.unwrap_err().kind, ErrorKind::Superseded);
-    assert_eq!(held(&provider), OTHERS);
+    assert_eq!(shown(&provider).await, OTHERS);
 
-    // a delete, whose memory follows only after the answer
     let (provider, service) = logged_in().await;
-    let hold = service.hold("DELETE /todos/20", false);
+    let hold = service.hold("delete todos.Todo", false);
     let (deleted, ()) = tokio::join!(
         provider.data(app::delete_todo(&provider.store, 20)),
         async {
@@ -418,14 +545,33 @@ async fn a_write_answered_after_the_next_login_returns_nothing_and_stores_nothin
         }
     );
     assert_eq!(deleted.unwrap_err().kind, ErrorKind::Superseded);
-    assert_eq!(held(&provider), OTHERS);
+    assert_eq!(shown(&provider).await, OTHERS);
 }
 
 #[tokio::test]
 async fn a_refusal_of_the_previous_sessions_token_does_not_end_the_next_session() {
     let (provider, service) = logged_in().await;
-    // the service reads its tokens only when it answers: by then token-1 is deleted
-    let hold = service.hold("GET /lists/11", true);
+    // the service looks at the token only when it carries the request out: by then token-1 is
+    // deleted, and it closes the connection of the first session
+    let hold = service.hold("list families.Family", true);
+    let (families, ()) = tokio::join!(provider.data(app::families(&provider.store)), async {
+        hold.arrived.notified().await;
+        provider.logout().await.unwrap();
+        provider.login("other_mom", PASSWORD).await.unwrap();
+        hold.release.notify_one();
+    });
+    assert_eq!(families.unwrap_err().kind, ErrorKind::Superseded);
+    // the refusal was the old session's: the new one still reads and writes
+    assert_eq!(shown(&provider).await, OTHERS);
+    provider
+        .data(app::add_todo(&provider.store, 30, "Balloons"))
+        .await
+        .unwrap();
+    provider.refresh().await.unwrap();
+
+    // the same for the endpoint that says who I am
+    let (provider, service) = logged_in().await;
+    let hold = service.hold("GET /me", true);
     let (synced, ()) = tokio::join!(provider.refresh(), async {
         hold.arrived.notified().await;
         provider.logout().await.unwrap();
@@ -433,13 +579,7 @@ async fn a_refusal_of_the_previous_sessions_token_does_not_end_the_next_session(
         hold.release.notify_one();
     });
     assert_eq!(synced.unwrap_err().kind, ErrorKind::Superseded);
-    // the 401 was the old session's: the new one still reads and writes
-    assert_eq!(held(&provider), OTHERS);
-    provider
-        .data(app::add_todo(&provider.store, 30, "Balloons"))
-        .await
-        .unwrap();
-    provider.refresh().await.unwrap();
+    assert_eq!(shown(&provider).await, OTHERS);
 }
 
 #[tokio::test]
@@ -452,9 +592,7 @@ async fn a_login_answered_after_another_login_does_not_take_the_session_over() {
         hold.release.notify_one();
     });
     assert_eq!(first.unwrap_err().kind, ErrorKind::Superseded);
-    assert_eq!(held(&provider), OTHERS);
-    let families = provider.data(app::families(&provider.store)).await.unwrap();
-    assert_eq!(families[0].name, "Other family");
+    assert_eq!(shown(&provider).await, OTHERS);
     // the token the late login was given is given back, not left valid
     let left: Vec<i64> = service
         .state()
@@ -463,6 +601,13 @@ async fn a_login_answered_after_another_login_does_not_take_the_session_over() {
         .map(|(_, user)| *user)
         .collect();
     assert_eq!(left, [2]);
+    // and no connection was opened with it
+    let opened = service
+        .requests()
+        .iter()
+        .filter(|r| *r == "CONNECT /ws")
+        .count();
+    assert_eq!(opened, 1);
 }
 
 #[tokio::test]
@@ -481,7 +626,7 @@ async fn only_a_refusal_of_the_current_sessions_token_is_unauthorized() {
 use crate::testing::{NONCE, id_token};
 use crate::views::FamilyPeople;
 
-async fn signed_in(username: &str) -> (Inner<FakeService>, FakeService) {
+async fn signed_in(username: &str) -> (Fake, FakeService) {
     let (provider, service) = provider();
     let token = id_token(username);
     let nonce = Some(NONCE.to_owned());
@@ -493,14 +638,14 @@ async fn signed_in(username: &str) -> (Inner<FakeService>, FakeService) {
     (provider, service)
 }
 
-async fn family_names(provider: &Inner<FakeService>) -> Vec<String> {
+async fn family_names(provider: &Fake) -> Vec<String> {
     let families = provider.data(app::families(&provider.store)).await.unwrap();
     families.into_iter().map(|f| f.name).collect()
 }
 
 /// An invitation into the Demo family, made by its organiser; the token of its link.
 async fn invited(service: &FakeService, email: &str) -> String {
-    let organiser = Inner::new("http://service/", service.clone());
+    let organiser = Inner::new("http://service/", service.clone(), service.clone());
     organiser.login("demo_mom", PASSWORD).await.unwrap();
     organiser.invite(1, email, None).await.unwrap();
     let link = service.state().invitations.last().unwrap().1.clone();
@@ -550,13 +695,7 @@ async fn a_sign_in_with_a_provider_is_a_session_as_a_login_is() {
     );
     assert_eq!(
         service.requests(),
-        [
-            "POST /auth/provider",
-            "GET /me",
-            "GET /families/1/lists",
-            "GET /lists/10",
-            "GET /lists/11"
-        ]
+        ["POST /auth/provider", "GET /me", "CONNECT /ws"]
     );
     // the ID token goes with the nonce it was asked with, and nothing else
     assert_eq!(
@@ -630,7 +769,8 @@ async fn a_link_opened_before_the_sign_in_waits_and_the_person_is_asked_after_it
         [
             "POST /auth/provider",
             "POST /invitations/preview",
-            "GET /me"
+            "GET /me",
+            "CONNECT /ws"
         ]
     );
     let offer = session.offer.unwrap();
@@ -737,7 +877,10 @@ async fn declining_forgets_the_link_and_leaves_the_invitation_as_it_was() {
         ErrorKind::Refused
     );
     // the invitation is untouched: the link still works for whoever opens and accepts it
-    let (guest, _) = (Inner::new("http://service/", service.clone()), ());
+    let (guest, _) = (
+        Inner::new("http://service/", service.clone(), service.clone()),
+        (),
+    );
     guest.login("newcomer", PASSWORD).await.unwrap();
     let offered = guest.open_invitation(link).await.unwrap().unwrap();
     guest.accept_invitation(&offered.offer_id).await.unwrap();
@@ -765,7 +908,10 @@ async fn a_link_that_cannot_be_used_says_so_and_the_sign_in_still_stands() {
     assert_eq!(family_names(&provider).await, ["Other family"]);
 
     // through a sign-in: the session is given, with what became of the link
-    let (provider, _) = (Inner::new("http://service/", service.clone()), ());
+    let (provider, _) = (
+        Inner::new("http://service/", service.clone(), service.clone()),
+        (),
+    );
     assert_eq!(
         provider
             .open_invitation("no-such-link".to_owned())
@@ -817,7 +963,7 @@ async fn a_preview_that_fails_leaves_nothing_waiting() {
 
 /// An invitation into the Other family, made by its organiser; the token of its link.
 async fn invited_into_the_other_family(service: &FakeService) -> String {
-    let organiser = Inner::new("http://service/", service.clone());
+    let organiser = Inner::new("http://service/", service.clone(), service.clone());
     organiser.login("other_mom", PASSWORD).await.unwrap();
     organiser.invite(2, "x@example.org", None).await.unwrap();
     let link = service.state().invitations.last().unwrap().1.clone();
@@ -970,18 +1116,23 @@ async fn a_member_leaves_a_family_and_the_last_organiser_is_told_why_not() {
     // demo_kid, a child of the Demo family, leaves it
     let (provider, service) = signed_in("demo_kid").await;
     assert_eq!(family_names(&provider).await, ["Demo family"]);
+    service.state().requests.clear();
     provider.leave_family(1).await.unwrap();
     assert_eq!(service.requests()[0], "POST /families/1/leave");
     assert!(family_names(&provider).await.is_empty());
-    // nothing of the family is held any more
-    assert!(provider.store.held_json("todos.TodoList").is_empty());
+    // nothing of the family is theirs to read any more
+    let lists = provider.data(app::lists(&provider.store, 1)).await;
+    assert_eq!(lists.unwrap_err().kind, ErrorKind::NotFound);
     assert_eq!(
         provider.leave_family(1).await.unwrap_err().kind,
         ErrorKind::NotFound
     );
 
     // demo_mom is its only organiser: the service's words, and she stays
-    let (provider, _) = (Inner::new("http://service/", service.clone()), ());
+    let (provider, _) = (
+        Inner::new("http://service/", service.clone(), service.clone()),
+        (),
+    );
     provider.login("demo_mom", PASSWORD).await.unwrap();
     let error = provider.leave_family(1).await.unwrap_err();
     assert_eq!(error.kind, ErrorKind::Refused);
@@ -1013,9 +1164,15 @@ async fn an_organiser_sees_members_and_invitations_invites_and_revokes() {
         .collect();
     assert_eq!(members, [("demo_kid", "child"), ("demo_mom", "parent")]);
     assert!(people.invitations.is_empty());
+    // rows of the store, all of them: the family, its memberships, its invitations, the users
     assert_eq!(
         service.requests(),
-        ["GET /me", "GET /families/1/invitations"]
+        [
+            "get families.Family",
+            "list families.Membership",
+            "list families.Invitation",
+            "list auth.User"
+        ]
     );
 
     let people = provider
@@ -1053,7 +1210,10 @@ async fn an_organiser_sees_members_and_invitations_invites_and_revokes() {
 
     // somebody joins with the other link: the organiser sees who
     let link = service.state().invitations[1].1.clone();
-    let (guest, _) = (Inner::new("http://service/", service.clone()), ());
+    let (guest, _) = (
+        Inner::new("http://service/", service.clone(), service.clone()),
+        (),
+    );
     guest.login("newcomer", PASSWORD).await.unwrap();
     let offered = guest.open_invitation(link).await.unwrap().unwrap();
     guest.accept_invitation(&offered.offer_id).await.unwrap();
@@ -1075,9 +1235,16 @@ async fn a_member_who_is_no_organiser_sees_the_members_and_is_not_asked_to_invit
     assert!(people.invitations.is_empty());
     assert_eq!(
         service.requests(),
-        ["GET /me"],
+        [
+            "get families.Family",
+            "list families.Membership",
+            "list auth.User"
+        ],
         "the invitations are not even asked for"
     );
+    // and were they asked for, the service would show none
+    let asked = family_todo_models::families::invitation::Model::objects(&provider.store);
+    assert!(asked.to_vec().await.unwrap().is_empty());
     // and the service refuses the attempt, in its own words
     let error = provider.invite(1, "x@example.org", None).await.unwrap_err();
     assert_eq!(error.kind, ErrorKind::Refused);
@@ -1093,9 +1260,9 @@ async fn a_member_who_is_no_organiser_sees_the_members_and_is_not_asked_to_invit
 async fn invitations_of_one_session_do_not_reach_the_next() {
     let (provider, service) = logged_in().await;
     provider.invite(1, "gran@example.org", None).await.unwrap();
-    assert_eq!(provider.store.held_json("families.Invitation").len(), 1);
+    assert_eq!(provider.people(1).await.unwrap().invitations.len(), 1);
     // the organiser's screen is being read when the user logs out and a child signs in
-    let hold = service.hold("GET /families/1/invitations", false);
+    let hold = service.hold("list families.Invitation", false);
     let (reading, _) = tokio::join!(provider.people(1), async {
         hold.arrived.notified().await;
         provider.logout().await.unwrap();
@@ -1107,7 +1274,8 @@ async fn invitations_of_one_session_do_not_reach_the_next() {
         hold.release.notify_one();
     });
     assert_eq!(reading.unwrap_err().kind, ErrorKind::Superseded);
-    assert!(provider.store.held_json("families.Invitation").is_empty());
+    let people = provider.people(1).await.unwrap();
+    assert!(!people.can_invite && people.invitations.is_empty());
 }
 
 #[test]

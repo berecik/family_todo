@@ -359,8 +359,17 @@ function useRead<T>(read: (provider: DataProvider) => Promise<T>, key: string): 
     let current = true;
     run((provider) => latest.current(provider)).then(
       (data) => current && setState({ data, error: null, key }),
-      // a dropped answer of an earlier session changes nothing of what is shown
-      (error: ProviderError) => current && error.kind !== "Superseded" && setState({ data: undefined, error, key }),
+      // a dropped answer of an earlier session changes nothing of what is shown; and when the
+      // service was not reached, what was read before stays on the screen beside the error (the
+      // provider keeps no rows: they are the service's)
+      (error: ProviderError) =>
+        current &&
+        error.kind !== "Superseded" &&
+        setState((before) => ({
+          data: error.kind === "Unavailable" && before.key === key ? before.data : undefined,
+          error,
+          key,
+        })),
     );
     return () => {
       current = false;

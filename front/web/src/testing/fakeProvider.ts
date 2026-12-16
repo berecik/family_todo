@@ -92,6 +92,8 @@ export class FakeProvider implements DataProvider {
   invitations_: InvitationState[] = [];
   /** Set to make the next call fail with it. */
   failNext: ProviderError | null = null;
+  /** While set, the service is not reached: every call fails as the provider's does. */
+  offline = false;
   calls: string[] = [];
   families_: Family[] = [{ id: 1n, name: "Demo family" }];
   lists_: Omit<TodoList, "open_count">[] = [
@@ -127,6 +129,9 @@ export class FakeProvider implements DataProvider {
       this.held = null;
       const error = await gate;
       if (error) throw error;
+    }
+    if (this.offline) {
+      throw failure("Unavailable", "Can't reach the server. Nothing was changed; check your connection and try again.");
     }
     if (this.failNext) {
       const error = this.failNext;

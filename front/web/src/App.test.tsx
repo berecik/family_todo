@@ -140,6 +140,24 @@ describe("todos of a list", () => {
     expect(screen.getByLabelText("New todo")).toHaveValue("x");
   });
 
+  it("keeps the rows on the screen while the service cannot be reached", async () => {
+    const { user, provider } = await openGroceries();
+    await screen.findByRole("checkbox", { name: "Milk" });
+    // nothing is read and nothing written: the write fails, and so does the read after it
+    provider.offline = true;
+    await user.click(screen.getByRole("checkbox", { name: "Milk" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Can't reach the server");
+    await settled();
+    expect(screen.getByRole("checkbox", { name: "Milk" })).not.toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Bread" })).toBeInTheDocument();
+    // back: the next change goes through, and the rows are the service's again
+    provider.offline = false;
+    await settled();
+    await user.click(screen.getByRole("checkbox", { name: "Milk" }));
+    expect(await screen.findByText("✓ Milk")).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toBeEmptyDOMElement();
+  });
+
   it("ignores a second tap that lands on another todo after the first moved its row", async () => {
     const { provider } = await openGroceries();
     await waitFor(() => expect(todos()).toHaveLength(3));

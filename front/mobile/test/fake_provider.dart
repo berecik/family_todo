@@ -104,6 +104,9 @@ class FakeProvider implements Provider {
 
   /// Set to make the next call fail with it.
   ProviderError? failNext;
+
+  /// While set, the service is not reached: every call fails as the provider's does.
+  bool offline = false;
   final calls = <String>[];
   final lists_ = <(int id, String title)>[(11, 'Chores'), (10, 'Groceries')];
   var todos_ = <Todo>[
@@ -137,6 +140,12 @@ class FakeProvider implements Provider {
       _held = null;
       final error = await _gate!.future;
       if (error != null) throw error;
+    }
+    if (offline) {
+      throw failure(
+        ErrorKind.unavailable,
+        "Can't reach the server. Nothing was changed; check your connection and try again.",
+      );
     }
     final fail = failNext;
     if (fail != null) {

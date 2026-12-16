@@ -443,3 +443,44 @@ async fn invitations_and_sign_in_with_a_provider_on_the_real_stack() {
 async fn session_username(provider: &Provider) -> String {
     provider.refresh().await.unwrap().username
 }
+
+/// The data API's session on the real stack: a session ended at the service (a logout on
+/// another device, with the same token) ends the open connection here, and the provider says
+/// "sign in again", not "offline".
+#[tokio::test]
+#[ignore = "needs the running stack: front/scripts/with-stack.sh"]
+async fn a_session_ended_at_the_service_ends_it_here_on_the_real_stack() {
+    let (url, user, password) = (env("FRONT_API_URL"), env("DEMO_USER"), env("DEMO_PASSWORD"));
+    let here = Provider::open(url.clone()).unwrap();
+    let session = here.login(user, password).await.unwrap();
+    let family = here.families().await.unwrap()[0].id;
+    let list = here.lists(family).await.unwrap()[0].id;
+    let before = here.todos(list).await.unwrap().len();
+
+    // the same session on another device, which logs out: the service deletes the token
+    let elsewhere = Provider::open(url).unwrap();
+    elsewhere.resume(session.token.clone()).await.unwrap();
+    elsewhere.logout().await.unwrap();
+
+    // here the connection is still open: the next write is refused by the service, not made
+    let refused = here
+        .add_todo(list, "Written after the logout".into())
+        .await
+        .unwrap_err();
+    assert_eq!(refused.kind, ErrorKind::Unauthorized, "{}", refused.message);
+    assert_eq!(
+        here.families().await.unwrap_err().kind,
+        ErrorKind::Unauthorized
+    );
+    assert_eq!(
+        here.resume(session.token).await.unwrap_err().kind,
+        ErrorKind::Unauthorized
+    );
+    // and nothing was written
+    let again = Provider::open(env("FRONT_API_URL")).unwrap();
+    again
+        .login(env("DEMO_USER"), env("DEMO_PASSWORD"))
+        .await
+        .unwrap();
+    assert_eq!(again.todos(list).await.unwrap().len(), before);
+}

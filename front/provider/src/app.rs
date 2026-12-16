@@ -1,14 +1,16 @@
 //! What the app does with the data, written once, against the generated models and whatever
-//! store is given: `MemoryStore` in the tests here, the service behind [`crate::source`] in the
-//! fronts, the bridge's remote store later. Nothing here knows a URL, and no value of a decorated
-//! member is computed here: each is read from the generated member.
+//! store is given: `MemoryStore` in the tests here, the service's data API behind
+//! [`crate::remote`] in the fronts. Nothing here knows a URL, and no value of a decorated member
+//! is computed here: each is read from the generated member.
 
-use django_orm_bridge::{Store, StoreError};
+use django_orm_bridge::{BridgeModel, Store, StoreError};
+use family_todo_models::auth::user;
 use family_todo_models::families::family::{self, FamilyLike};
+use family_todo_models::families::membership::MembershipShared;
 use family_todo_models::todos::todo;
 use family_todo_models::todos::todo_list::{self, TodoListLike};
 
-use crate::views::{Family, InvitationState, Todo, TodoList};
+use crate::views::{Family, FamilyPeople, InvitationState, Member, Todo, TodoList};
 
 /// The families the store shows, in `Family.Meta.ordering`. They are "mine" because the service
 /// gives a user only their own: a store that replaces today's must keep that scoping.
@@ -55,12 +57,37 @@ pub async fn todos<S: Store>(store: &S, list_id: i64) -> Result<Vec<Todo>, Store
         .collect()
 }
 
-/// `Todo.objects.create(list=..., title=...)`: everything else is Django's default.
+/// A title as the database takes one (Django's constraints: trimmed, not empty, no control
+/// character, `max_length` characters, which the generated metadata carries), from what somebody
+/// typed: the spaces at its ends are left out; anything else that would be refused is refused
+/// here, in words to show. The database refuses the same, in no words.
+fn title(typed: &str) -> Result<String, StoreError> {
+    let max = todo::Model::META
+        .field("title")
+        .and_then(|f| f.max_length)
+        .map_or(200, |n| n as usize);
+    let title = typed.trim();
+    let chars = title.chars().count();
+    if chars == 0 || chars > max {
+        return Err(StoreError::Refused(format!(
+            "title: 1 to {max} characters, not counting spaces at the ends"
+        )));
+    }
+    if title.chars().any(char::is_control) {
+        return Err(StoreError::Refused(
+            "title: control characters are not allowed".to_owned(),
+        ));
+    }
+    Ok(title.to_owned())
+}
+
+/// `Todo.objects.create(list=..., title=...)`: everything else is Django's default, and who
+/// created it is the service's to say.
 pub async fn add_todo<S: Store>(store: &S, list_id: i64, title: &str) -> Result<Todo, StoreError> {
     let new = todo::New {
         id: None,
         list_id,
-        title: title.to_owned(),
+        title: self::title(title)?,
         done: None,
         due: None,
         assigned_to_id: None,
@@ -91,7 +118,7 @@ pub async fn rename_todo<S: Store>(
     title: &str,
 ) -> Result<Todo, StoreError> {
     let changes = todo::Changes {
-        title: Some(title.to_owned()),
+        title: Some(self::title(title)?),
         ..Default::default()
     };
     Todo::of(&store.update::<todo::Model>(todo_id, changes).await?)
@@ -106,26 +133,63 @@ pub async fn delete_todo<S: Store>(store: &S, todo_id: i64) -> Result<(), StoreE
     Ok(())
 }
 
-/// The invitations of a family the store holds, in `Invitation.Meta.ordering` (newest first),
-/// each with `Invitation.is_open(now)` and the user name of who joined with it (`joined`: by
-/// the invitation's key, as the service names them; a user is no row of the store).
-pub async fn invitations<S: Store>(
+/// The screen "Members and invitations" of a family: who is in it (`family.memberships`, each
+/// with the user's names), whether the user `me` is an organiser (`Membership.is_organiser`, the
+/// generated member), and, an organiser's alone, the family's invitations in
+/// `Invitation.Meta.ordering` (newest first), each with `Invitation.is_open(now)` and the user
+/// name of who joined with it. A family the store does not show is `DoesNotExist`.
+pub async fn people<S: Store>(
     store: &S,
     family_id: i64,
+    me: i32,
     now: django_orm_bridge::types::DateTime,
-    joined: &[(i64, String)],
-) -> Result<Vec<InvitationState>, StoreError> {
+) -> Result<FamilyPeople, StoreError> {
     let family = get::<family::Model, S>(store, family_id).await?;
-    family
-        .invitations(store)
+    let memberships = family.memberships(store).to_vec().await?;
+    let can_invite = memberships
+        .iter()
+        .any(|m| m.user_id == me && m.is_organiser());
+    let invitations = if can_invite {
+        family.invitations(store).to_vec().await?
+    } else {
+        Vec::new()
+    };
+    // one query for every user named: the members, and who joined by an invitation
+    let named = memberships
+        .iter()
+        .map(|m| m.user_id)
+        .chain(invitations.iter().filter_map(|i| i.accepted_by_id));
+    let users = user::Model::objects(store)
+        .filter(user::fields::ID.is_in(named))
         .to_vec()
-        .await?
+        .await?;
+    let user = |id: i32| users.iter().find(|u| u.id == id);
+    let mut members: Vec<Member> = memberships
+        .iter()
+        .filter_map(|m| {
+            user(m.user_id).map(|u| Member {
+                id: u.id,
+                username: u.username.clone(),
+                first_name: u.first_name.clone(),
+                last_name: u.last_name.clone(),
+                role: m.role.clone(),
+            })
+        })
+        .collect();
+    // by user name: a store orders by the model's own fields, not by a related model's
+    members.sort_by(|a, b| a.username.cmp(&b.username));
+    let invitations = invitations
         .iter()
         .map(|row| {
-            let by = joined.iter().find(|(id, _)| *id == row.id);
-            InvitationState::of(row, now, by.map(|(_, name)| name.clone()))
+            let by = row.accepted_by_id.and_then(user);
+            InvitationState::of(row, now, by.map(|u| u.username.clone()))
         })
-        .collect()
+        .collect::<Result<_, _>>()?;
+    Ok(FamilyPeople {
+        members,
+        can_invite,
+        invitations,
+    })
 }
 
 /// `Model.objects.get(pk=...)`.
@@ -261,36 +325,134 @@ mod tests {
         store
     }
 
+    /// The people of a family, from rows alone: the members by user name with their role,
+    /// whether `me` is an organiser, and an organiser's invitations.
     #[tokio::test]
-    async fn invitations_of_a_family_come_newest_first_with_is_open_at_the_time_given() {
-        let at = |text: &str| chrono::DateTime::parse_from_rfc3339(text).unwrap();
-        let joined = [(50, "gran".to_owned())];
-        let found = invitations(&store(), 1, at("2026-12-15T10:00:00+00:00"), &joined)
-            .await
+    async fn the_people_of_a_family_are_its_memberships_users_and_an_organisers_invitations() {
+        let store = store();
+        let user = |id: i32, name: &str| {
+            json!({"id": id, "username": name, "first_name": name.to_uppercase(), "last_name": "",
+                   "last_login": null})
+        };
+        let users = [
+            user(1, "mom"),
+            user(2, "kid"),
+            user(3, "gran"),
+            user(4, "zoo"),
+        ];
+        store.load_json("auth.User", users).unwrap();
+        let memberships = [
+            json!({"id": 1, "family_id": 1, "user_id": 1, "role": "parent"}),
+            json!({"id": 2, "family_id": 1, "user_id": 2, "role": "child"}),
+            json!({"id": 3, "family_id": 2, "user_id": 4, "role": "parent"}),
+        ];
+        store.load_json("families.Membership", memberships).unwrap();
+        // gran (3) joined by invitation 50 and has left since
+        store
+            .load_json(
+                "families.Invitation",
+                [json!({
+                    "id": 50, "family_id": 1, "email": "guest50@example.org", "role": "child",
+                    "invited_by_id": null, "created": "2026-12-13T10:00:00+00:00",
+                    "expires": "2026-12-20T10:00:00+00:00", "accepted_by_id": 3,
+                    "accepted_at": "2026-12-13T12:00:00+00:00", "revoked_at": null,
+                })],
+            )
             .unwrap();
-        let shown: Vec<(i64, bool, bool, Option<&str>)> = found
+        for label in ["auth.User", "families.Membership"] {
+            store.mark_complete_label(label).unwrap();
+        }
+        let at = |text: &str| chrono::DateTime::parse_from_rfc3339(text).unwrap();
+        let now = at("2026-12-15T10:00:00+00:00");
+
+        let seen = people(&store, 1, 1, now).await.unwrap();
+        let members: Vec<(&str, &str)> = seen
+            .members
+            .iter()
+            .map(|m| (m.username.as_str(), m.role.as_str()))
+            .collect();
+        assert_eq!(
+            members,
+            [("kid", "child"), ("mom", "parent")],
+            "by user name"
+        );
+        assert!(seen.can_invite);
+        let shown: Vec<(i64, bool, bool, &str)> = seen
+            .invitations
             .iter()
             .map(|i| {
                 (
                     i.invitation.id,
                     i.invitation.is_pending,
                     i.is_open,
-                    i.accepted_by.as_deref(),
+                    i.status.as_str(),
                 )
             })
             .collect();
-        // 51 was revoked; 50 is pending and, at that time, open
+        // newest first: 51 was revoked; 50 was accepted, by gran
         assert_eq!(
             shown,
-            [(51, false, false, None), (50, true, true, Some("gran"))]
+            [
+                (51, false, false, "Revoked"),
+                (50, false, false, "Joined: gran")
+            ]
         );
-        // a week later the pending one has expired: pending still, open no more
-        let later = invitations(&store(), 1, at("2026-12-22T10:00:00+00:00"), &[])
+        // a child sees the members, and no invitation
+        let seen = people(&store, 1, 2, now).await.unwrap();
+        assert_eq!((seen.members.len(), seen.can_invite), (2, false));
+        assert!(seen.invitations.is_empty());
+        // a family the store does not show
+        let error = people(&store, 99, 1, now).await.unwrap_err();
+        assert!(
+            matches!(error, StoreError::DoesNotExist { .. }),
+            "{error:?}"
+        );
+    }
+
+    /// `is_open` is asked at the time given: a pending invitation is open until it expires.
+    #[tokio::test]
+    async fn an_invitation_is_open_until_it_expires() {
+        let store = store();
+        store
+            .load_json(
+                "auth.User",
+                [json!({"id": 4, "username": "zoo", "first_name": "", "last_name": "", "last_login": null})],
+            )
+            .unwrap();
+        store
+            .load_json(
+                "families.Membership",
+                [json!({"id": 3, "family_id": 2, "user_id": 4, "role": "parent"})],
+            )
+            .unwrap();
+        for label in ["auth.User", "families.Membership"] {
+            store.mark_complete_label(label).unwrap();
+        }
+        let at = |text: &str| chrono::DateTime::parse_from_rfc3339(text).unwrap();
+        let open = people(&store, 2, 4, at("2026-12-15T10:00:00+00:00"))
             .await
             .unwrap();
+        let state = &open.invitations[0];
         assert_eq!(
-            (later[1].invitation.is_pending, later[1].is_open),
-            (true, false)
+            (
+                state.invitation.is_pending,
+                state.is_open,
+                state.status.as_str()
+            ),
+            (true, true, "Open")
+        );
+        // a week later it has expired: pending still, open no more
+        let later = people(&store, 2, 4, at("2026-12-22T10:00:00+00:00"))
+            .await
+            .unwrap();
+        let state = &later.invitations[0];
+        assert_eq!(
+            (
+                state.invitation.is_pending,
+                state.is_open,
+                state.status.as_str()
+            ),
+            (true, false, "Expired")
         );
     }
 
@@ -388,10 +550,48 @@ mod tests {
     }
 
     /// `add_todo` leaves the defaults to the store: the in-memory one has none and refuses, the
-    /// service applies Django's (proved through the service's store in `source`).
+    /// service applies Django's (proved through the service's data API in `provider_tests`).
     #[tokio::test]
     async fn adding_leaves_the_defaults_to_the_store() {
         let error = add_todo(&store(), 10, "Milk").await.unwrap_err();
-        assert!(matches!(error, StoreError::Refused(_)), "{error:?}");
+        assert!(
+            matches!(&error, StoreError::Refused(text) if text.contains("default")),
+            "{error:?}"
+        );
+    }
+
+    /// A title is trimmed here and what the database would refuse is refused here, in words;
+    /// nothing is asked of the store.
+    #[tokio::test]
+    async fn a_title_is_trimmed_and_a_bad_one_refused_in_words_before_the_store_is_asked() {
+        let store = store();
+        let renamed = rename_todo(&store, 103, "  Eggs ").await.unwrap();
+        assert_eq!(renamed.title, "Eggs");
+        for (bad, words) in [
+            ("", "title: 1 to 200 characters"),
+            ("   ", "title: 1 to 200 characters"),
+            (&*"x".repeat(201), "title: 1 to 200 characters"),
+            ("a\u{0}b", "title: control characters"),
+            ("a\nb", "title: control characters"),
+        ] {
+            for error in [
+                rename_todo(&store, 103, bad).await.unwrap_err(),
+                add_todo(&store, 10, bad).await.unwrap_err(),
+            ] {
+                assert!(
+                    matches!(&error, StoreError::Refused(text) if text.starts_with(words)),
+                    "{bad:?}: {error:?}"
+                );
+            }
+        }
+        assert_eq!(
+            rename_todo(&store, 103, &"é".repeat(200))
+                .await
+                .unwrap()
+                .title
+                .chars()
+                .count(),
+            200
+        );
     }
 }

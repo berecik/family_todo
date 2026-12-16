@@ -17,6 +17,45 @@ async function signIn(page: import("@playwright/test").Page) {
   await expect(page.getByRole("heading", { name: "Lists" })).toBeVisible();
 }
 
+// The data (lists, todos) travels on the WebSocket of the service's data API, /api/ws, which a
+// route of HTTP requests does not see. This puts the test between the page and the service on
+// that connection too: `cut()` ends every open connection and lets none be opened (with the
+// requests refused as well, the service cannot be reached); `hold()` keeps the service's
+// answers back until `release()`.
+async function dataApi(page: import("@playwright/test").Page) {
+  const open: import("@playwright/test").WebSocketRoute[] = [];
+  let offline = false;
+  let held: Promise<void> | undefined;
+  let release = () => {};
+  await page.routeWebSocket(/\/api\/ws$/, (ws) => {
+    if (offline) {
+      void ws.close();
+      return;
+    }
+    const server = ws.connectToServer();
+    open.push(ws);
+    ws.onMessage((message) => server.send(message));
+    server.onMessage(async (message) => {
+      if (held) await held;
+      ws.send(message);
+    });
+  });
+  return {
+    async cut() {
+      offline = true;
+      await page.route("**/api/**", (route) => route.abort("connectionrefused"));
+      await Promise.all(open.map((ws) => ws.close()));
+    },
+    hold() {
+      held = new Promise<void>((resolve) => (release = resolve));
+    },
+    release() {
+      held = undefined;
+      release();
+    },
+  };
+}
+
 test("logs in, completes a todo, and the service keeps it", async ({ page }) => {
   await page.goto("/");
   // a wrong password first: the service's refusal, in the provider's words
@@ -85,11 +124,12 @@ test("adds, renames and deletes a todo, then signs out", async ({ page }) => {
 });
 
 test("says so when the service cannot be reached, and changes nothing", async ({ page }) => {
+  const data = await dataApi(page);
   await signIn(page);
   await page.getByRole("link", { name: /^Groceries/ }).click();
   // Apples is open in the seed, and no test before this one changes it
   await expect(page.getByRole("checkbox", { name: "Apples" })).not.toBeChecked();
-  await page.route("**/api/**", (route) => route.abort("connectionrefused"));
+  await data.cut();
   await page.getByRole("checkbox", { name: "Apples" }).click();
   await expect(page.getByRole("alert")).toContainText("Can't reach the server");
   await expect(page.getByRole("checkbox", { name: "Apples" })).not.toBeChecked();
@@ -144,18 +184,16 @@ test("a refresh answered after another user signed in leaves that user in", asyn
 });
 
 test("a write answered after a deliberate sign-out shows no notice", async ({ page }) => {
+  const data = await dataApi(page);
   await signIn(page);
   await page.getByRole("link", { name: /^Groceries/ }).click();
-  let release = () => {};
-  const held = new Promise<void>((resolve) => (release = resolve));
-  await page.route("**/api/todos/*", async (route) => {
-    await held;
-    await route.continue();
-  });
+  await expect(page.getByRole("checkbox", { name: "Apples" })).toBeVisible();
+  // the service's answer to the write (on the data API's connection) is kept back
+  data.hold();
   await page.getByRole("checkbox", { name: "Apples" }).click();
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page.getByRole("form", { name: "Sign in" })).toBeVisible();
-  release();
+  data.release();
   await page.waitForTimeout(500);
   await expect(page.getByRole("alert")).toHaveCount(0);
   expect(page.url()).toMatch(/#\/$/);
