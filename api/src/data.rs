@@ -26,7 +26,9 @@
 //! **What one user and one connection may take** ([`crate::config::DataLimits`]): a user has at
 //! most so many connections open (the next upgrade is refused, 429); a connection that asks
 //! nothing for a while is closed (a front opens another at its next call); a connection that
-//! asks faster than a person does has its requests refused, to retry, and stays.
+//! asks faster than a person does has its requests refused, to retry, and stays. Every frame
+//! counts; one over the rate is never handed to `serve`, and when it has no id to be answered
+//! under, the connection is closed (1008).
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
@@ -40,6 +42,7 @@ use axum::http::header::{AUTHORIZATION, SEC_WEBSOCKET_PROTOCOL};
 use axum::response::{IntoResponse, Response};
 use chrono::Utc;
 use django_orm_bridge::BridgeModel;
+use django_orm_bridge::remote::protocol::{self, Request, WireError};
 use django_orm_bridge::remote::transport::{Transport, TransportError};
 use django_orm_bridge::remote::{Limits, serve};
 use django_orm_bridge::types::DateTime;
@@ -64,6 +67,9 @@ pub const PROTOCOL: &str = "family-todo.data.v1";
 pub const TOKEN_PROTOCOL_PREFIX: &str = "family-todo.token.";
 /// The close code of a connection whose session ended (4000 to 4999 are an application's).
 pub const SESSION_ENDED: u16 = 4401;
+/// The close code of a connection that sent, over its rate, a frame that cannot be answered
+/// (RFC 6455: policy violation).
+pub const POLICY_VIOLATION: u16 = 1008;
 /// What a request over the connection's rate is answered: `unavailable`, the kind a front
 /// retries, with these words (the fronts' provider knows them: `front/provider/src/remote.rs`).
 pub const TOO_MANY_REQUESTS: &str = "too many requests on this connection: try again in a moment";
@@ -367,14 +373,31 @@ impl Guarded {
     }
 }
 
-/// The answer to a request the connection does not hand on: `unavailable`, with the request's
-/// id. `None` for what has no id (the hello, or no request at all): `serve` answers that.
-fn refusal(request: &str) -> Option<String> {
-    let request: Value = serde_json::from_str(request).ok()?;
-    let id = request.get("id")?.as_u64()?;
-    request.get("op")?;
-    let error = serde_json::json!({"kind": "unavailable", "message": TOO_MANY_REQUESTS});
-    Some(serde_json::json!({"id": id, "error": error}).to_string())
+/// The id of a frame, read exactly as the bridge's `serve` reads it (the same two steps on the
+/// same public types: the frame as a `Request`, else the `id` of whatever JSON object it is, a
+/// whole number), so that what this connection answers itself and what `serve` would have
+/// answered cannot disagree about a frame having one.
+fn request_id(frame: &str) -> Option<u64> {
+    if let Ok(request) = serde_json::from_str::<Request>(frame) {
+        return Some(request.id);
+    }
+    serde_json::from_str::<Value>(frame)
+        .ok()?
+        .get("id")?
+        .as_u64()
+}
+
+/// The answer to the request `id` that came over the connection's rate: `unavailable`, in the
+/// bridge's own form of a response.
+fn refusal(id: u64) -> Option<String> {
+    let error = WireError::Unavailable {
+        message: TOO_MANY_REQUESTS.to_owned(),
+    };
+    serde_json::to_string(&protocol::Response {
+        id,
+        result: Err(error),
+    })
+    .ok()
 }
 
 impl Transport for Guarded {
@@ -407,13 +430,25 @@ impl Transport for Guarded {
                     return self.ended().await;
                 }
             };
+            // The allowance is taken for EVERY frame, whatever it holds. A frame over it is
+            // never handed to `serve`: not checked, not carried out.
             if self.allowance.take() {
                 self.waiting = Some(text);
-            } else if let Some(answer) = refusal(&text) {
-                // over the rate: not checked, not carried out, answered; the connection stays
+            } else if let Some(answer) = request_id(&text).and_then(refusal) {
+                // it has an id: answered "try again", and the connection stays
                 self.refusals.push_back(answer);
             } else {
-                self.waiting = Some(text);
+                // No id to answer under, so nothing can be said about it on this connection;
+                // dropping it silently would leave an honest client waiting for its timeout.
+                tracing::info!(
+                    "a data connection closed: over its rate with a frame without an id"
+                );
+                let frame = CloseFrame {
+                    code: POLICY_VIOLATION,
+                    reason: "too many frames, and one without a request id".into(),
+                };
+                let _ = self.socket.send(Message::Close(Some(frame))).await;
+                return Ok(None);
             }
         }
         match check(&self.state, &self.token_hash).await {

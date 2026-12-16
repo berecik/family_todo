@@ -339,7 +339,8 @@ async fn requests_over_the_rate_are_refused_and_the_connection_stays() {
     let carl = app.token("carl").await;
     let mut raw = app.raw(&carl).await;
     let secret = app.world.list("Secret");
-    // 60 inserts at once: about the first 20 are carried out, the rest refused
+    // 60 inserts at once: the first 19 are carried out (the hello was the 20th frame of the
+    // allowance, and a few come back while they run), the rest refused
     for id in 1..=60 {
         let insert = json!({"id": id, "op": "insert", "model": "todos.Todo",
                             "new": {"list_id": secret, "title": format!("Flood {id}")}});
@@ -368,7 +369,7 @@ async fn requests_over_the_rate_are_refused_and_the_connection_stays() {
             refused += 1;
         }
     }
-    assert!((20..=24).contains(&made), "{made} carried out");
+    assert!((19..=23).contains(&made), "{made} carried out");
     assert_eq!(made + refused, 60);
     // a refused request wrote nothing
     let flood = todo::Model::objects(app.store())
@@ -415,4 +416,168 @@ async fn the_check_before_a_request_is_one_statement() {
         // five requests: five checks and five counts
         assert_eq!(app.statements() - before, 10, "{user}");
     }
+}
+
+/// A raw WebSocket of `token`, welcomed: for what the bridge's transport does not show (a
+/// close frame's code).
+async fn welcomed(
+    app: &TestApp,
+    token: &str,
+) -> tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>> {
+    use futures_util::{SinkExt, StreamExt};
+    use tokio_tungstenite::tungstenite::Message;
+    use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+    let mut request = app.ws_url().await.into_client_request().unwrap();
+    request
+        .headers_mut()
+        .insert("Authorization", format!("Bearer {token}").parse().unwrap());
+    let (mut stream, _) = tokio_tungstenite::connect_async(request).await.unwrap();
+    let hello = json!({"hello": {"protocol": 1, "schema": family_todo_models::remote::SCHEMA}});
+    stream.send(Message::text(hello.to_string())).await.unwrap();
+    assert!(stream.next().await.unwrap().unwrap().is_text());
+    stream
+}
+
+/// Security finding of fix round 1. The allowance is taken for EVERY frame. A frame over it
+/// whose id cannot be read cannot be answered, and is never handed on: the connection is closed
+/// as a policy violation (1008), and the store is not asked anything for it, however many come.
+#[tokio::test]
+async fn frames_over_the_rate_that_cannot_be_answered_close_the_connection_and_reach_no_store() {
+    use futures_util::{SinkExt, StreamExt};
+    use tokio_tungstenite::tungstenite::Message;
+    for unanswerable in [
+        // a request without an id, which the limiter of the first cut handed on
+        json!({"op": "insert", "model": "todos.Todo", "new": {"list_id": 3, "title": "Unlimited"}})
+            .to_string(),
+        // an id that is none (the library reads a whole number)
+        json!({"id": "7", "op": "count", "model": "todos.Todo", "query": {}}).to_string(),
+        json!({"id": -1, "op": "count", "model": "todos.Todo", "query": {}}).to_string(),
+        json!({"id": 1.5, "op": "count", "model": "todos.Todo", "query": {}}).to_string(),
+        "not json at all".to_owned(),
+        "[1, 2, 3]".to_owned(),
+        json!({"hello": {"protocol": 1, "schema": "x"}}).to_string(),
+    ] {
+        let app = TestApp::start_tuned(|config| {
+            config.data.requests_burst = 4;
+            config.data.requests_per_second = 1;
+        })
+        .await;
+        let carl = app.token("carl").await;
+        let mut stream = welcomed(&app, &carl).await;
+        // the allowance: the hello was one frame, three requests are left
+        for id in 1..=3 {
+            let count = json!({"id": id, "op": "count", "model": "todos.Todo", "query": {}});
+            stream.send(Message::text(count.to_string())).await.unwrap();
+            let answer = stream.next().await.unwrap().unwrap();
+            assert!(answer.to_text().unwrap().contains("\"ok\""), "{answer:?}");
+        }
+        let todos = todo::Model::objects(app.store()).count().await.unwrap();
+        let before = app.statements();
+        // a flood of them, sent at once: the first closes the connection
+        for _ in 0..200 {
+            if stream
+                .send(Message::text(unanswerable.clone()))
+                .await
+                .is_err()
+            {
+                break;
+            }
+        }
+        let closed = match tokio::time::timeout(Duration::from_secs(5), stream.next()).await {
+            Ok(Some(Ok(Message::Close(frame)))) => frame,
+            Ok(Some(Ok(other))) => panic!("{unanswerable}: answered {other:?}"),
+            Ok(Some(Err(_)) | None) => panic!("{unanswerable}: ended without a close frame"),
+            Err(_) => panic!("{unanswerable}: the connection stayed"),
+        };
+        let frame = closed.expect("a close frame with its code");
+        assert_eq!(u16::from(frame.code), 1008, "{unanswerable}");
+        // nothing was asked of the database for any of them: not the session, not the request
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert_eq!(app.statements() - before, 0, "{unanswerable}");
+        assert_eq!(
+            todo::Model::objects(app.store()).count().await.unwrap(),
+            todos,
+            "{unanswerable}"
+        );
+    }
+}
+
+/// The other half: over the rate, whatever has an id the library would read is answered with
+/// the refusal to retry, also when it is no request the library would carry out, and the
+/// connection stays.
+#[tokio::test]
+async fn frames_over_the_rate_with_an_id_are_refused_and_the_connection_stays() {
+    let app = TestApp::start_tuned(|config| {
+        config.data.requests_burst = 3;
+        config.data.requests_per_second = 2;
+    })
+    .await;
+    let carl = app.token("carl").await;
+    let mut raw = app.raw(&carl).await;
+    let count = json!({"model": "todos.Todo", "query": {}});
+    // the hello was one frame of the three
+    for _ in 0..2 {
+        raw.ask("count", count.clone()).await.unwrap();
+    }
+    let before = app.statements();
+    let over = [
+        json!({"id": 10, "op": "count", "model": "todos.Todo", "query": {}}),
+        json!({"id": 11, "op": "insert", "model": "todos.Todo", "new": {"list_id": 3, "title": "Over"}}),
+        // with an id, and nothing the library would carry out: an unknown operation, no
+        // operation, an unknown key (each was handed on by the limiter of the first cut)
+        json!({"id": 12, "op": "drop_table", "model": "todos.Todo"}),
+        json!({"id": 13}),
+        json!({"id": 14, "op": "count", "model": "todos.Todo", "query": {}, "extra": 1}),
+        json!({"id": 15, "hello": {"protocol": 1, "schema": "x"}}),
+    ];
+    for frame in &over {
+        raw.socket.send(frame.to_string()).await.unwrap();
+    }
+    for frame in &over {
+        let text = raw.socket.recv().await.unwrap().expect("an answer to each");
+        let answer: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(
+            answer,
+            json!({"id": frame["id"], "error": {"kind": "unavailable",
+                   "message": "too many requests on this connection: try again in a moment"}}),
+            "{frame}"
+        );
+    }
+    assert_eq!(
+        app.statements() - before,
+        0,
+        "none of them reached the database"
+    );
+    // the connection stays: after a moment it answers again
+    tokio::time::sleep(Duration::from_millis(1200)).await;
+    assert_eq!(raw.ask("count", count).await.unwrap(), json!({"count": 1}));
+}
+
+/// And under the rate nothing changed: a frame without a readable id is the library's to
+/// answer, with its own protocol error, as before.
+#[tokio::test]
+async fn under_the_rate_a_frame_without_an_id_gets_the_library_s_protocol_error() {
+    let app = TestApp::start().await;
+    let carl = app.token("carl").await;
+    let mut raw = app.raw(&carl).await;
+    let no_id = json!({"op": "count", "model": "todos.Todo", "query": {}});
+    raw.socket.send(no_id.to_string()).await.unwrap();
+    let text = raw
+        .socket
+        .recv()
+        .await
+        .unwrap()
+        .expect("the library's last word");
+    assert_eq!(
+        serde_json::from_str::<Value>(&text).unwrap(),
+        json!({"closing": "a message that is not a request of protocol 1 (no id)"})
+    );
+    // with an id and no sense, it is answered in turn and the connection stays
+    let mut raw = app.raw(&carl).await;
+    let refused = raw.ask("drop_table", json!({"model": "todos.Todo"})).await;
+    assert_eq!(refused.unwrap_err()["kind"], "refused");
+    let count = raw
+        .ask("count", json!({"model": "todos.Todo", "query": {}}))
+        .await;
+    assert_eq!(count.unwrap(), json!({"count": 1}));
 }
