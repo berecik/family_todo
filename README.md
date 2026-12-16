@@ -24,7 +24,7 @@ The design is in [docs/design.md](docs/design.md). Status: steps 1 to 3 of "Orde
 delivery" are done: `backend/` (models, admin, tests; [backend/README.md](backend/README.md)),
 `models_rs/` (the Rust models generated from the Django models, with `contract/models.json`, their
 description; `make bridge` regenerates both) and `api/` (authentication, the data API and its
-policy, tests; [api/README.md](api/README.md)), on django_orm_bridge 0.5 (`SharedModel`, secret
+policy, tests; [api/README.md](api/README.md)), on django_orm_bridge 0.5.1 (`SharedModel`, secret
 fields, the data API). Step 4 is done too: the service serves the models through the bridge's
 `serve`, and the fronts (`front/`, step 5) read and write them through its `RemoteStore`.
 
