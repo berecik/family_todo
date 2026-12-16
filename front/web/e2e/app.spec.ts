@@ -209,3 +209,25 @@ test("a write answered after a deliberate sign-out shows no notice", async ({ pa
   await expect(page.getByRole("alert")).toHaveCount(0);
   expect(page.url()).toMatch(/#\/$/);
 });
+
+test("a session ended at the service ends here, told by the close code of the data connection", async ({ page }) => {
+  await signIn(page);
+  await page.getByRole("link", { name: /^Groceries/ }).click();
+  await expect(page.getByRole("checkbox", { name: "Apples" })).toBeVisible();
+  // the page's token is logged out at the service (another device, say): the open data
+  // connection stays open until its next request, which the service closes with 4401
+  const token = await page.evaluate(() => window.sessionStorage.getItem("family-todo.token"));
+  expect(token).not.toBeNull();
+  const loggedOut = await page.request.post("/api/auth/logout", {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  expect(loggedOut.status()).toBe(204);
+  const asked: string[] = [];
+  page.on("request", (request) => asked.push(new URL(request.url()).pathname));
+  await page.getByRole("checkbox", { name: "Apples" }).click();
+  await expect(page.getByRole("form", { name: "Sign in" })).toBeVisible();
+  await expect(page.getByRole("alert")).toContainText("Your session has ended");
+  // the close code said it (RemoteStore::closed_with, through the bridge's browser transport):
+  // nobody asked the service who the user is
+  expect(asked).not.toContain("/api/me");
+});
