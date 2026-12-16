@@ -52,9 +52,6 @@ pub enum ApiError {
     /// A value that is well formed JSON of the right type but not acceptable.
     #[error("{0}")]
     Validation(String),
-    /// A user id that is not a member of the family concerned.
-    #[error("{0}")]
-    NotAMember(&'static str),
     /// The body does not fit the request type (an unknown field, a wrong type, a missing field).
     #[error("{0}")]
     InvalidBody(String),
@@ -86,7 +83,6 @@ impl ApiError {
             ApiError::NotFound => (StatusCode::NOT_FOUND, "not_found"),
             ApiError::MethodNotAllowed => (StatusCode::METHOD_NOT_ALLOWED, "method_not_allowed"),
             ApiError::Validation(_) => (StatusCode::UNPROCESSABLE_ENTITY, "validation_failed"),
-            ApiError::NotAMember(_) => (StatusCode::UNPROCESSABLE_ENTITY, "not_a_family_member"),
             ApiError::InvalidBody(_) => (StatusCode::UNPROCESSABLE_ENTITY, "invalid_body"),
             ApiError::InvalidJson => (StatusCode::BAD_REQUEST, "invalid_json"),
             ApiError::UnsupportedMediaType => {

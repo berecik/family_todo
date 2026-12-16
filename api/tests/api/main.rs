@@ -4,6 +4,7 @@
 mod idp;
 mod support;
 
+mod data;
 mod endpoints;
 mod hardening;
 mod identity;

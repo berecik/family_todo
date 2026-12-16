@@ -1,12 +1,14 @@
 //! Family Todo's Rust service: authenticates against the password hashes Django stored and
-//! serves the todo API over the models generated from the Django models (`models_rs/`), on
-//! `SeaOrmStore`. The design is `docs/design.md`.
+//! serves the models generated from the Django models (`models_rs/`), on `SeaOrmStore`, through
+//! django_orm_bridge's data API (`GET /ws`, [`data`]) under the policy ([`policy::data`]). The
+//! design is `docs/design.md`.
 //!
 //! [`app`] builds the router from an [`AppState`], so tests drive it without a socket; `main.rs`
 //! reads the [`Config`], [`connect`]s (refusing a database whose migrations differ) and serves.
 
 pub mod auth;
 pub mod config;
+pub mod data;
 pub mod error;
 pub mod policy;
 pub mod routes;
@@ -20,7 +22,7 @@ use axum::extract::{DefaultBodyLimit, Request};
 use axum::http::{HeaderValue, Method, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{delete, get, patch, post};
+use axum::routing::{delete, get, post};
 use django_orm_bridge::SeaOrmStore;
 use tokio::sync::Semaphore;
 use tower_http::cors::CorsLayer;
@@ -57,6 +59,8 @@ pub struct AppState {
     pub hashing: Arc<Semaphore>,
     /// `MAX_QUEUED_LOGINS_PER_PERMIT` places per hashing permit for logins waiting or hashing.
     pub login_queue: Arc<Semaphore>,
+    /// What a caller of the data API may do (`policy::data`), built once.
+    pub data: Arc<django_orm_bridge::remote::Policy<policy::Session>>,
 }
 
 impl AppState {
@@ -92,6 +96,7 @@ impl AppState {
             counters: Arc::default(),
             hashing: Arc::new(Semaphore::new(cpus)),
             login_queue: Arc::new(Semaphore::new(cpus * MAX_QUEUED_LOGINS_PER_PERMIT)),
+            data: Arc::new(policy::data()),
         }
     }
 }
@@ -135,19 +140,8 @@ pub fn app(state: AppState) -> Router {
         .route("/invitations/preview", post(routes::invitations::preview))
         .route("/families/{id}/leave", post(routes::families::leave))
         .route("/me", get(routes::me::me))
-        .route(
-            "/families/{id}/lists",
-            get(routes::lists::index).post(routes::lists::create),
-        )
-        .route(
-            "/lists/{id}",
-            get(routes::lists::show).delete(routes::lists::destroy),
-        )
-        .route("/lists/{id}/todos", post(routes::todos::create))
-        .route(
-            "/todos/{id}",
-            patch(routes::todos::update).delete(routes::todos::destroy),
-        )
+        // the data: every model the policy names, through the bridge's data API
+        .route("/ws", get(data::ws))
         .fallback(|| async { ApiError::NotFound })
         .method_not_allowed_fallback(|| async { ApiError::MethodNotAllowed })
         .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))

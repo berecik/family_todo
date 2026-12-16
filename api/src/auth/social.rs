@@ -73,7 +73,7 @@ pub async fn user_for(state: &AppState, identity: &Identity) -> Result<user::Mod
         .first()
         .await?
         .ok_or(ApiError::Internal)?;
-    if !user.is_active {
+    if !super::active(&user)? {
         tracing::info!(user_id, "sign-in refused: inactive user");
         return Err(ApiError::ProviderRefused);
     }

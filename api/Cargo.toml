@@ -15,7 +15,7 @@ test-idp = []
 
 [dependencies]
 # The web layer.
-axum = { version = "0.8.9", features = ["macros"] }
+axum = { version = "0.8.9", features = ["macros", "ws"] }
 tokio = { version = "1.54.2", features = ["macros", "rt-multi-thread", "signal", "time"] }
 tower-http = { version = "0.7.1", features = ["cors", "trace"] }
 tracing = "0.1.45"
@@ -25,9 +25,10 @@ serde_json = "1.0.157"
 chrono = "0.4.46"
 thiserror = "2.0.21"
 
-# The data: the crate generated from the Django models, as SeaORM entities, on SeaOrmStore.
-family-todo-models = { path = "../models_rs", features = ["seaorm"] }
-django_orm_bridge = { version = "0.4", features = ["seaorm"] }
+# The data: the crate generated from the Django models, as SeaORM entities, on SeaOrmStore, and
+# served to the fronts by the bridge's data API (`remote`: `serve` under the `Policy`).
+family-todo-models = { path = "../models_rs", features = ["seaorm", "remote"] }
+django_orm_bridge = { version = "0.5", features = ["seaorm", "remote"] }
 sea-orm = { version = "1.1.20", default-features = false, features = ["sqlx-postgres", "runtime-tokio-rustls"] }
 
 # Passwords (Django's PBKDF2-SHA256) and tokens.
@@ -45,8 +46,13 @@ reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
 [dev-dependencies]
 http-body-util = "0.1.5"
 rsa = "0.9"
-tokio = { version = "1.54.2", features = ["process", "time", "test-util"] }
+tokio = { version = "1.54.2", features = ["net", "process", "time", "test-util"] }
 tower = { version = "0.5.3", features = ["util"] }
+# The tests' client of the data API: `RemoteStore` over a real WebSocket (tokio-tungstenite: the
+# type of the bridge's transport, and upgrade requests made by hand).
+tokio-tungstenite = "0.30"
+futures-util = { version = "0.3.31", default-features = false, features = ["sink"] }
+django_orm_bridge = { version = "0.5", features = ["seaorm", "remote", "remote-tokio"] }
 
 # PBKDF2 with Django's 1 500 000 iterations takes seconds without optimisation: build the
 # hashing crates optimised in the dev and test profiles too.

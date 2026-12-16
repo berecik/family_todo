@@ -12,14 +12,14 @@ use crate::support::{TestDb, manage};
 async fn refuses_a_database_with_a_missing_migration() {
     let db = TestDb::migrated().await;
     // Django unapplies the last migration of todos
-    manage(&db.name, &["migrate", "todos", "0001", "--no-input"], &[]).await;
+    manage(&db.name, &["migrate", "todos", "0002", "--no-input"], &[]).await;
 
     match connect(&db.url()).await {
         Err(StartupError::Schema(BridgeError::Schema {
             missing,
             unexpected,
         })) => {
-            assert_eq!(missing, ["todos.0002_db_defaults_and_plain_ordering"]);
+            assert_eq!(missing, ["todos.0003_title_and_due_rules"]);
             assert!(unexpected.is_empty());
         }
         Err(other) => panic!("unexpected error: {other}"),
@@ -45,7 +45,7 @@ async fn refuses_a_database_with_a_missing_migration() {
         .await
         .unwrap();
     assert!(
-        out.contains("refusing to start") && out.contains("todos.0002"),
+        out.contains("refusing to start") && out.contains("todos.0003"),
         "{out}"
     );
 }

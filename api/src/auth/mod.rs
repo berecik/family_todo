@@ -131,9 +131,13 @@ pub async fn authenticate(
     // password, the same answer.
     let staff_only = state.config.password_login == crate::config::PasswordLogin::Staff;
     let stored = match &found {
-        Some(u) if !u.is_active => Err(Refusal::Inactive),
-        Some(u) if staff_only && !u.is_staff => Err(Refusal::NotStaff),
-        Some(u) => stored_password(u),
+        Some(u) => match (u.is_active, u.is_staff) {
+            (Some(false), _) => Err(Refusal::Inactive),
+            (Some(true), Some(false)) if staff_only => Err(Refusal::NotStaff),
+            (Some(true), Some(_)) => stored_password(u),
+            // a secret column the store did not read: refused rather than guessed
+            _ => Err(Refusal::PasswordNotRead),
+        },
         None => Err(Refusal::UnknownUser),
     };
 
@@ -225,53 +229,81 @@ impl FromRequestParts<AppState> for AuthUser {
 
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<AuthUser, ApiError> {
         let presented = bearer_token(parts).ok_or(ApiError::Unauthorized)?;
-        let store = &*state.store;
-        let token = auth_token::Model::objects(store)
-            .filter(auth_token::fields::TOKEN_HASH.exact(token::token_hash(presented)))
-            .first()
-            .await?
-            .ok_or(ApiError::Unauthorized)?;
-
-        let now = Utc::now().fixed_offset();
-        if token.expires <= now {
-            return Err(refused(&token, "expired"));
-        }
-        let user = match token.user(store).await {
-            Ok(user) => user,
-            Err(django_orm_bridge::StoreError::DoesNotExist { .. }) => {
-                return Err(ApiError::Unauthorized);
-            }
-            Err(other) => return Err(other.into()),
-        };
-        if !user.is_active {
-            return Err(refused(&token, "inactive user"));
-        }
-        // Bound to the password it was issued under: any change of the stored value (a new
-        // password, a hash upgrade, a bulk update that skipped Django's signals) locks it out.
-        if !issued_under(&token, &user)? {
-            return Err(refused(&token, "password changed"));
-        }
-
-        let stale = token
-            .last_used
-            .is_none_or(|t| now - t >= LAST_USED_RESOLUTION);
-        let token = if stale {
-            auth_token::Model::objects(store)
-                .filter(auth_token::fields::ID.exact(token.id))
-                .update(auth_token::Changes {
-                    last_used: Some(Some(now)),
-                    ..Default::default()
-                })
-                .await?;
-            auth_token::Model {
-                last_used: Some(now),
-                ..token
-            }
-        } else {
-            token
-        };
-        Ok(AuthUser { user, token })
+        session(state, &token::token_hash(presented)).await
     }
+}
+
+/// The session of the token whose SHA-256 is `token_hash`, checked as on every request: the
+/// token's row, its expiry, that the user is still active, and that the token was issued under
+/// the user's current password; `last_used` is written at most once a minute. Any refusal is
+/// the same [`ApiError::Unauthorized`].
+///
+/// By the hash, so that a connection of the data API ([`crate::data`]), which checks its session
+/// again before every request it carries out, keeps the hash and not the token.
+pub async fn session(state: &AppState, token_hash: &str) -> Result<AuthUser, ApiError> {
+    let store = &*state.store;
+    let token = auth_token::Model::objects(store)
+        .filter(auth_token::fields::TOKEN_HASH.exact(token_hash))
+        .first()
+        .await?
+        .ok_or(ApiError::Unauthorized)?;
+
+    let now = Utc::now().fixed_offset();
+    if token.expires <= now {
+        return Err(refused(&token, "expired"));
+    }
+    let user = match token.user(store).await {
+        Ok(user) => user,
+        Err(django_orm_bridge::StoreError::DoesNotExist { .. }) => {
+            return Err(ApiError::Unauthorized);
+        }
+        Err(other) => return Err(other.into()),
+    };
+    if !active(&user)? {
+        return Err(refused(&token, "inactive user"));
+    }
+    // Bound to the password it was issued under: any change of the stored value (a new
+    // password, a hash upgrade, a bulk update that skipped Django's signals) locks it out.
+    if !issued_under(&token, &user)? {
+        return Err(refused(&token, "password changed"));
+    }
+
+    let stale = token
+        .last_used
+        .is_none_or(|t| now - t >= LAST_USED_RESOLUTION);
+    let token = if stale {
+        auth_token::Model::objects(store)
+            .filter(auth_token::fields::ID.exact(token.id))
+            .update(auth_token::Changes {
+                last_used: Some(Some(now)),
+                ..Default::default()
+            })
+            .await?;
+        auth_token::Model {
+            last_used: Some(now),
+            ..token
+        }
+    } else {
+        token
+    };
+    Ok(AuthUser { user, token })
+}
+
+/// `auth_user.is_active`. Of a user, everything but the id and the names is a secret field (the
+/// data API shows a user to the members of their families): `None` is "not read", which the
+/// service's own store never gives, and is a fault, never a yes or a no.
+pub fn active(user: &user::Model) -> Result<bool, ApiError> {
+    user.is_active.ok_or_else(|| not_read(user, "is_active"))
+}
+
+/// `auth_user.is_staff`, as [`active`].
+pub fn staff(user: &user::Model) -> Result<bool, ApiError> {
+    user.is_staff.ok_or_else(|| not_read(user, "is_staff"))
+}
+
+fn not_read(user: &user::Model, column: &'static str) -> ApiError {
+    tracing::error!(user_id = user.id, column, "a secret column was not read");
+    ApiError::Internal
 }
 
 fn refused(token: &auth_token::Model, reason: &'static str) -> ApiError {
@@ -301,14 +333,14 @@ mod tests {
             id: 7,
             password: password.map(str::to_owned),
             last_login: None,
-            is_superuser: false,
+            is_superuser: Some(false),
             username: "anna".into(),
             first_name: String::new(),
             last_name: String::new(),
-            email: String::new(),
-            is_staff: false,
-            is_active: true,
-            date_joined: Utc::now().fixed_offset(),
+            email: Some(String::new()),
+            is_staff: Some(false),
+            is_active: Some(true),
+            date_joined: Some(Utc::now().fixed_offset()),
         }
     }
 

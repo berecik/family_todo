@@ -16,6 +16,8 @@ use axum::Router;
 use axum::body::Body;
 use axum::extract::ConnectInfo;
 use axum::http::{HeaderMap, Method, Request, StatusCode, header};
+use django_orm_bridge::remote::RemoteStore;
+use django_orm_bridge::remote::transport::Transport;
 use family_todo_api::config::RateLimit;
 use family_todo_api::{AppState, Config, app};
 use http_body_util::BodyExt;
@@ -305,9 +307,43 @@ impl World {
     }
 }
 
+/// The client's end of a WebSocket of the data API.
+pub type DataSocket = django_orm_bridge::remote::tokio::WebSocket<
+    tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
+>;
+
+/// A welcomed connection of the data API, spoken by hand (protocol 1, docs of the bridge).
+pub struct Raw {
+    pub socket: DataSocket,
+    next: u64,
+}
+
+impl Raw {
+    /// Sends `{"id": n, "op": op, ...keys}` and returns the response's `ok` or `error`.
+    pub async fn ask(&mut self, op: &str, keys: Value) -> Result<Value, Value> {
+        self.next += 1;
+        let mut request = serde_json::Map::new();
+        request.insert("id".into(), self.next.into());
+        request.insert("op".into(), op.into());
+        request.extend(keys.as_object().unwrap().clone());
+        self.socket
+            .send(Value::Object(request).to_string())
+            .await
+            .unwrap();
+        let text = self.socket.recv().await.unwrap().expect("an answer");
+        let mut answer: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(answer["id"], self.next, "{answer}");
+        match answer.get_mut("ok") {
+            Some(ok) => Ok(ok.take()),
+            None => Err(answer["error"].take()),
+        }
+    }
+}
+
 pub struct TestApp {
     pub state: AppState,
     router: Router,
+    served: OnceCell<SocketAddr>,
     net: Arc<crate::idp::FakeNet>,
     pub world: World,
     // last: dropped after the pool of `state` is no longer used
@@ -425,6 +461,7 @@ impl TestApp {
         }
         TestApp {
             router: app(state.clone()),
+            served: OnceCell::new(),
             net,
             state,
             world: World { passwords, made },
@@ -533,6 +570,63 @@ impl TestApp {
             .await;
         assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
         r.body["token"].as_str().unwrap().to_owned()
+    }
+
+    /// The service on a socket of its own (127.0.0.1, a free port), for the data API: the address
+    /// of `GET /ws`. The server lives as long as the test's runtime.
+    pub async fn ws_url(&self) -> String {
+        let address = self
+            .served
+            .get_or_init(|| async {
+                let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+                let address = listener.local_addr().unwrap();
+                let service = self
+                    .router
+                    .clone()
+                    .into_make_service_with_connect_info::<SocketAddr>();
+                tokio::spawn(async move { axum::serve(listener, service).await.unwrap() });
+                address
+            })
+            .await;
+        format!("ws://{address}/ws")
+    }
+
+    /// The upgrade request of the data API with these headers: the transport, or why not.
+    pub async fn upgrade(&self, headers: &[(&str, &str)]) -> Result<DataSocket, String> {
+        let url = self.ws_url().await;
+        django_orm_bridge::remote::tokio::connect(&url, headers.iter().copied())
+            .await
+            .map_err(|e| e.to_string())
+    }
+
+    /// A front's store for `token`: `RemoteStore` over a real WebSocket, the token in the
+    /// `Authorization` header of the upgrade, the schema hash of the generated crate.
+    pub async fn data_as(&self, token: &str) -> RemoteStore {
+        let bearer = format!("Bearer {token}");
+        let transport = self.upgrade(&[("Authorization", &bearer)]).await.unwrap();
+        let (store, driver) = RemoteStore::connect(transport, family_todo_models::remote::SCHEMA)
+            .await
+            .unwrap();
+        tokio::spawn(driver);
+        // a test never waits half a minute for an answer that does not come
+        store.with_timeout(Duration::from_secs(10))
+    }
+
+    /// The same for a user of the world, logged in for it.
+    pub async fn data(&self, username: &str) -> RemoteStore {
+        self.data_as(&self.token(username).await).await
+    }
+
+    /// The protocol by hand, for what a typed client cannot send: a connection of `token` that
+    /// was welcomed.
+    pub async fn raw(&self, token: &str) -> Raw {
+        let bearer = format!("Bearer {token}");
+        let mut socket = self.upgrade(&[("Authorization", &bearer)]).await.unwrap();
+        let hello = json!({"hello": {"protocol": 1, "schema": family_todo_models::remote::SCHEMA}});
+        socket.send(hello.to_string()).await.unwrap();
+        let welcome: Value = serde_json::from_str(&socket.recv().await.unwrap().unwrap()).unwrap();
+        assert!(welcome.get("welcome").is_some(), "{welcome}");
+        Raw { socket, next: 0 }
     }
 
     /// The router, for requests sent from tasks of their own.
