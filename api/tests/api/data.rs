@@ -1526,7 +1526,8 @@ async fn an_idle_connection_is_closed_when_its_token_expires() {
     auth_token::Model::objects(app.store())
         .filter(auth_token::fields::TOKEN_HASH.exact(token::token_hash(&anna)))
         .update(auth_token::Changes {
-            expires: Some(Utc::now().fixed_offset() + TimeDelta::milliseconds(1500)),
+            // late enough to open the connection before it, on a machine of any speed
+            expires: Some(Utc::now().fixed_offset() + TimeDelta::seconds(8)),
             ..Default::default()
         })
         .await
@@ -1536,7 +1537,7 @@ async fn an_idle_connection_is_closed_when_its_token_expires() {
         .headers_mut()
         .insert("Authorization", format!("Bearer {anna}").parse().unwrap());
     let (mut stream, _) = tokio_tungstenite::connect_async(request).await.unwrap();
-    let closed = tokio::time::timeout(Duration::from_secs(10), stream.next())
+    let closed = tokio::time::timeout(Duration::from_secs(90), stream.next())
         .await
         .expect("the server did not close the connection");
     match closed {

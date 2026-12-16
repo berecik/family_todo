@@ -282,7 +282,13 @@ async fn a_connection_the_service_closed_as_idle_is_opened_again_without_a_word(
         provider.login("demo_mom", PASSWORD).await.unwrap();
         assert!(provider.store.is_connected());
         service.state().requests.clear();
-        tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+        // as long as the machine takes (the idle timeout is the service's, 60 ms here)
+        for _ in 0..2000 {
+            if !provider.store.is_connected() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
         assert!(!provider.store.is_connected(), "the service closed it");
         if write {
             let done = provider.data(app::set_todo_done(&provider.store, 20, true));

@@ -486,7 +486,8 @@ async fn a_session_ended_at_the_service_ends_it_here_on_the_real_stack() {
 }
 
 /// The service closes a data connection that asks nothing for `DATA_IDLE_TIMEOUT_SECS`
-/// (`make front-test-stack` runs this stack with 1 second; a deployment's default is 300). The
+/// (`make front-test-stack` runs this test, alone, on a stack with 1 second; a deployment's
+/// default is 300, and the other tests run on that, so that none of them races a close). The
 /// provider's next call opens another and is answered: a write is made once, nobody sees an
 /// error. On the real transport (the bridge's on Tokio).
 #[tokio::test]
@@ -496,7 +497,9 @@ async fn a_connection_the_service_closed_as_idle_is_opened_again_on_the_real_sta
         .ok()
         .and_then(|secs| secs.parse().ok())
         .filter(|secs| *secs <= 2)
-        .expect("run the stack with DATA_IDLE_TIMEOUT_SECS=1 (make front-test-stack does)");
+        .expect(
+            "run this test on a stack with DATA_IDLE_TIMEOUT_SECS=1 (make front-test-stack does)",
+        );
     let provider = Provider::open(env("FRONT_API_URL")).unwrap();
     provider
         .login(env("DEMO_USER"), env("DEMO_PASSWORD"))
@@ -506,7 +509,8 @@ async fn a_connection_the_service_closed_as_idle_is_opened_again_on_the_real_sta
     let list = provider.lists(family).await.unwrap()[0].id;
     let before = provider.todos(list).await.unwrap().len();
     for round in 0..2 {
-        tokio::time::sleep(std::time::Duration::from_millis(idle * 1000 + 700)).await;
+        // well past the timeout: by now the service has closed, and the provider knows
+        tokio::time::sleep(std::time::Duration::from_millis(idle * 1000 + 4000)).await;
         // a write first after the pause, then a read after the next
         if round == 0 {
             let made = provider.add_todo(list, "After a pause".into()).await;

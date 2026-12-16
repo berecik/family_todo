@@ -95,7 +95,8 @@ pub struct DataLimits {
     /// `DATA_REQUESTS_BURST`: requests one connection may send at once, and
     pub requests_burst: u32,
     /// `DATA_REQUESTS_PER_SECOND`: how fast that allowance comes back. A request over it is
-    /// refused, retryable; the connection stays.
+    /// refused, retryable; the connection stays. (The variable takes 1 or more; 0, which only
+    /// code can set, means "never": the tests count frames exactly with it.)
     pub requests_per_second: u32,
 }
 

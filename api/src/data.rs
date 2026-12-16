@@ -329,9 +329,13 @@ impl Allowance {
         }
     }
 
-    /// Takes one request of the allowance, if one is left.
+    /// Takes one frame of the allowance, if one is left.
     fn take(&mut self) -> bool {
-        let now = Instant::now();
+        self.take_at(Instant::now())
+    }
+
+    /// [`Allowance::take`] at the moment `now` (the tests give their own moments).
+    fn take_at(&mut self, now: Instant) -> bool {
         let back = now.duration_since(self.at).as_secs_f64() * self.per_second;
         self.left = (self.left + back).min(self.most);
         self.at = now;
@@ -465,5 +469,50 @@ impl Transport for Guarded {
 
     async fn close(&mut self) {
         let _ = self.socket.send(Message::Close(None)).await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::*;
+
+    fn allowance(burst: u32, per_second: u32) -> (Allowance, Instant) {
+        let limits = DataLimits {
+            requests_burst: burst,
+            requests_per_second: per_second,
+            ..DataLimits::default()
+        };
+        let allowance = Allowance::new(limits);
+        let start = allowance.at;
+        (allowance, start)
+    }
+
+    /// The arithmetic of the rate, at moments the test names: no clock of the machine is read.
+    #[test]
+    fn the_allowance_is_the_burst_at_once_and_comes_back_at_the_rate_up_to_the_burst() {
+        let (mut allowance, start) = allowance(5, 10);
+        let at = |millis: u64| start + Duration::from_millis(millis);
+        // the burst, at one moment, and not one more
+        assert_eq!((0..8).filter(|_| allowance.take_at(at(0))).count(), 5);
+        // 10 a second: nothing after 99 ms, one after 100 ms, and only that one
+        assert!(!allowance.take_at(at(99)));
+        assert!(allowance.take_at(at(100)));
+        assert!(!allowance.take_at(at(100)));
+        // 250 ms later two and a half came back: two are taken, the half stays for later
+        assert_eq!((0..5).filter(|_| allowance.take_at(at(350))).count(), 2);
+        assert!(allowance.take_at(at(400)));
+        // a long pause gives the burst back, never more
+        assert_eq!((0..50).filter(|_| allowance.take_at(at(60_000))).count(), 5);
+    }
+
+    /// A rate of nothing (the tests' way to count frames exactly): what is used never comes back.
+    #[test]
+    fn an_allowance_that_does_not_come_back() {
+        let (mut allowance, start) = allowance(3, 0);
+        let later = start + Duration::from_secs(86_400);
+        assert_eq!((0..10).filter(|_| allowance.take_at(later)).count(), 3);
+        assert!(!allowance.take_at(later + Duration::from_secs(86_400)));
     }
 }

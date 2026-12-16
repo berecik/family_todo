@@ -226,7 +226,9 @@ front_web_e2e:
     policy: $CACHE_POLICY
   script:
     - *front_web_tools
-    - DATA_IDLE_TIMEOUT_SECS=1 front/scripts/with-stack.sh sh -c 'cd front/provider && cargo test --locked --test stack -- --include-ignored'
+    - front/scripts/with-stack.sh sh -c 'cd front/provider && cargo test --locked --test stack -- --include-ignored --skip closed_as_idle'
+    # the idle data connection, alone on a stack that closes one after a second
+    - DATA_IDLE_TIMEOUT_SECS=1 front/scripts/with-stack.sh sh -c 'cd front/provider && cargo test --locked --test stack closed_as_idle -- --include-ignored'
     - cd front/web
     - npm ci
     - npm run e2e:install -- --with-deps

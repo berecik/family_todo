@@ -275,13 +275,13 @@ async fn a_user_holds_at_most_the_configured_data_connections() {
     // one closed: one more may be opened (the service notices the close in a moment)
     drop(open.pop());
     let mut again = None;
-    for _ in 0..50 {
+    for _ in 0..600 {
         match app.upgrade(&[("Authorization", &bearer)]).await {
             Ok(socket) => {
                 again = Some(socket);
                 break;
             }
-            Err(_) => tokio::time::sleep(Duration::from_millis(20)).await,
+            Err(_) => tokio::time::sleep(Duration::from_millis(50)).await,
         }
     }
     assert!(again.is_some(), "a closed connection made no room");
@@ -297,25 +297,62 @@ async fn a_user_holds_at_most_the_configured_data_connections() {
 
 /// Review, Important 3. A data connection that asks nothing for `DATA_IDLE_TIMEOUT_SECS` is
 /// closed by the service, with the reason; one that keeps asking is not.
+///
+/// Made so that the machine's speed does not decide it. The test waits for the close as long as
+/// it takes (up to two minutes) and asserts only that it did not come early. The other
+/// connection asks without a pause for all that time: the timeout runs only while a connection
+/// has no request in hand, so it is closed only if this test itself stalls for two whole
+/// seconds between an answer and the next request.
 #[tokio::test]
 async fn an_idle_data_connection_is_closed() {
-    let app =
-        TestApp::start_tuned(|config| config.data.idle_timeout = Duration::from_millis(600)).await;
+    const IDLE: Duration = Duration::from_secs(2);
+    let app = TestApp::start_tuned(|config| {
+        config.data.idle_timeout = IDLE;
+        // the busy connection asks as fast as it can, for as long as the other takes to close
+        config.data.requests_burst = 100_000;
+    })
+    .await;
     let carl = app.token("carl").await;
     let mut busy = app.raw(&carl).await;
     let mut idle = app.raw(&carl).await;
-    for _ in 0..6 {
-        tokio::time::sleep(Duration::from_millis(200)).await;
-        let answered = busy
-            .ask("count", json!({"model": "todos.Todo", "query": {}}))
-            .await;
-        assert_eq!(answered.unwrap(), json!({"count": 1}));
-    }
-    let last = tokio::time::timeout(Duration::from_secs(5), idle.socket.recv())
-        .await
-        .expect("the idle connection was not closed");
+    let opened = std::time::Instant::now();
+    let count = json!({"model": "todos.Todo", "query": {}});
+    let mut asked = 0;
+    let last = {
+        let closing = idle.socket.recv();
+        tokio::pin!(closing);
+        loop {
+            let waited = tokio::time::timeout(Duration::from_millis(1), closing.as_mut());
+            if let Ok(last) = waited.await {
+                break last;
+            }
+            assert!(
+                opened.elapsed() < Duration::from_secs(120),
+                "the idle connection was not closed"
+            );
+            let answered = busy.ask("count", count.clone()).await;
+            assert_eq!(
+                answered.unwrap(),
+                json!({"count": 1}),
+                "the busy connection, request {asked}"
+            );
+            asked += 1;
+        }
+    };
+    assert!(
+        opened.elapsed() >= IDLE,
+        "closed early, after {:?}",
+        opened.elapsed()
+    );
     let text = last.unwrap().expect("the reason, before the close");
-    assert!(text.contains("closing"), "{text}");
+    let closing: Value = serde_json::from_str(&text).unwrap();
+    assert!(
+        closing["closing"].is_string(),
+        "the bridge's closing message: {text}"
+    );
+    // the one that kept asking is still there
+    assert!(asked > 0);
+    assert_eq!(busy.ask("count", count).await.unwrap(), json!({"count": 1}));
     // the default is five minutes
     assert_eq!(
         family_todo_api::Config::from_lookup(|_| None)
@@ -326,27 +363,32 @@ async fn an_idle_data_connection_is_closed() {
     );
 }
 
-/// Review, Important 3 (Z3). A connection may send `DATA_REQUESTS_BURST` requests at once and
-/// `DATA_REQUESTS_PER_SECOND` after that; a request over it is refused with an error to retry
-/// after, is not carried out, and the connection stays.
+/// Review, Important 3 (Z3). A connection may send `DATA_REQUESTS_BURST` frames at once; a
+/// request over it is refused with an error to retry after, is not carried out, and the
+/// connection stays.
+///
+/// The allowance of this test never comes back (a rate of 0, which only code can set), so the
+/// numbers are exact on a machine of any speed: of a burst of 20 the hello took one, 19 requests
+/// are carried out, and every one after is refused. How the allowance comes back with time is
+/// arithmetic, tested at named moments in `api/src/data.rs`; that it does on a real connection
+/// is `the_allowance_of_a_connection_comes_back`.
 #[tokio::test]
 async fn requests_over_the_rate_are_refused_and_the_connection_stays() {
     let app = TestApp::start_tuned(|config| {
         config.data.requests_burst = 20;
-        config.data.requests_per_second = 10;
+        config.data.requests_per_second = 0;
     })
     .await;
     let carl = app.token("carl").await;
     let mut raw = app.raw(&carl).await;
     let secret = app.world.list("Secret");
-    // 60 inserts at once: the first 19 are carried out (the hello was the 20th frame of the
-    // allowance, and a few come back while they run), the rest refused
+    // 60 inserts at once
     for id in 1..=60 {
         let insert = json!({"id": id, "op": "insert", "model": "todos.Todo",
                             "new": {"list_id": secret, "title": format!("Flood {id}")}});
         raw.socket.send(insert.to_string()).await.unwrap();
     }
-    let (mut made, mut refused) = (0, 0);
+    let (mut made, mut refused) = (Vec::new(), Vec::new());
     for _ in 0..60 {
         let text = raw
             .socket
@@ -355,43 +397,72 @@ async fn requests_over_the_rate_are_refused_and_the_connection_stays() {
             .unwrap()
             .expect("an answer to every request");
         let answer: Value = serde_json::from_str(&text).unwrap();
+        let id = answer["id"].as_u64().unwrap();
         if answer.get("ok").is_some() {
-            made += 1;
+            made.push(id);
         } else {
-            assert_eq!(answer["error"]["kind"], "unavailable", "{answer}");
-            assert!(
-                answer["error"]["message"]
-                    .as_str()
-                    .unwrap()
-                    .contains("too many requests"),
+            assert_eq!(
+                answer["error"],
+                json!({"kind": "unavailable",
+                       "message": "too many requests on this connection: try again in a moment"}),
                 "{answer}"
             );
-            refused += 1;
+            refused.push(id);
         }
     }
-    assert!((19..=23).contains(&made), "{made} carried out");
-    assert_eq!(made + refused, 60);
-    // a refused request wrote nothing
-    let flood = todo::Model::objects(app.store())
+    made.sort_unstable();
+    refused.sort_unstable();
+    // exactly the first 19 (the frames are taken in the order they were sent), the rest refused
+    assert_eq!(made, (1..=19).collect::<Vec<u64>>());
+    assert_eq!(refused, (20..=60).collect::<Vec<u64>>());
+    // a refused request wrote nothing: the rows are the 19
+    let mut flood: Vec<String> = todo::Model::objects(app.store())
         .filter(todo::fields::TITLE.startswith("Flood"))
-        .count()
+        .values_list(todo::fields::TITLE)
         .await
         .unwrap();
-    assert_eq!(flood, made);
-    // the connection stays, and answers again after a moment
-    tokio::time::sleep(Duration::from_millis(1100)).await;
+    flood.sort();
+    let mut expected: Vec<String> = (1..=19).map(|id| format!("Flood {id}")).collect();
+    expected.sort();
+    assert_eq!(flood, expected);
+    // the connection stays: it still answers, each further request with the same refusal
     for id in 61..=65 {
         let count = json!({"id": id, "op": "count", "model": "todos.Todo", "query": {}});
         raw.socket.send(count.to_string()).await.unwrap();
-        let text = raw.socket.recv().await.unwrap().unwrap();
+        let text = raw.socket.recv().await.unwrap().expect("still connected");
         let answer: Value = serde_json::from_str(&text).unwrap();
-        assert_eq!(answer["ok"]["count"], 1 + made, "{answer}");
+        assert_eq!(
+            (answer["id"].as_u64(), &answer["error"]["kind"]),
+            (Some(id), &json!("unavailable"))
+        );
     }
     let defaults = family_todo_api::Config::from_lookup(|_| None).unwrap().data;
     assert_eq!(
         (defaults.requests_burst, defaults.requests_per_second),
         (100, 50)
     );
+}
+
+/// The allowance comes back with time, on a real connection. Only what more time cannot break
+/// is asserted: after a pause of at least a second, at one frame a second, a request is carried
+/// out again, however many were refused before (on a fast machine: all of them).
+#[tokio::test]
+async fn the_allowance_of_a_connection_comes_back() {
+    let app = TestApp::start_tuned(|config| {
+        config.data.requests_burst = 1;
+        config.data.requests_per_second = 1;
+    })
+    .await;
+    let carl = app.token("carl").await;
+    // the hello took the one frame of the burst
+    let mut raw = app.raw(&carl).await;
+    let count = json!({"model": "todos.Todo", "query": {}});
+    for _ in 0..5 {
+        // refused, unless the machine took a second over it: either way the connection stays
+        let _ = raw.ask("count", count.clone()).await;
+    }
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert_eq!(raw.ask("count", count).await.unwrap(), json!({"count": 1}));
 }
 
 /// Review, Important 3. Before every request a connection checks its session and reads the
@@ -457,9 +528,10 @@ async fn frames_over_the_rate_that_cannot_be_answered_close_the_connection_and_r
         "[1, 2, 3]".to_owned(),
         json!({"hello": {"protocol": 1, "schema": "x"}}).to_string(),
     ] {
+        // an allowance that never comes back: the fifth frame is over it on any machine
         let app = TestApp::start_tuned(|config| {
             config.data.requests_burst = 4;
-            config.data.requests_per_second = 1;
+            config.data.requests_per_second = 0;
         })
         .await;
         let carl = app.token("carl").await;
@@ -491,8 +563,8 @@ async fn frames_over_the_rate_that_cannot_be_answered_close_the_connection_and_r
         };
         let frame = closed.expect("a close frame with its code");
         assert_eq!(u16::from(frame.code), 1008, "{unanswerable}");
-        // nothing was asked of the database for any of them: not the session, not the request
-        tokio::time::sleep(Duration::from_millis(200)).await;
+        // The connection is closed: the service read its last frame. Nothing was asked of the
+        // database for any of them: not the session, not the request.
         assert_eq!(app.statements() - before, 0, "{unanswerable}");
         assert_eq!(
             todo::Model::objects(app.store()).count().await.unwrap(),
@@ -507,9 +579,10 @@ async fn frames_over_the_rate_that_cannot_be_answered_close_the_connection_and_r
 /// connection stays.
 #[tokio::test]
 async fn frames_over_the_rate_with_an_id_are_refused_and_the_connection_stays() {
+    // an allowance that never comes back: every frame after the third is over it
     let app = TestApp::start_tuned(|config| {
         config.data.requests_burst = 3;
-        config.data.requests_per_second = 2;
+        config.data.requests_per_second = 0;
     })
     .await;
     let carl = app.token("carl").await;
@@ -548,9 +621,9 @@ async fn frames_over_the_rate_with_an_id_are_refused_and_the_connection_stays() 
         0,
         "none of them reached the database"
     );
-    // the connection stays: after a moment it answers again
-    tokio::time::sleep(Duration::from_millis(1200)).await;
-    assert_eq!(raw.ask("count", count).await.unwrap(), json!({"count": 1}));
+    // the connection stays: it answers the next frame too (with the refusal: nothing comes back)
+    let again = raw.ask("count", count).await.unwrap_err();
+    assert_eq!(again["kind"], "unavailable");
 }
 
 /// And under the rate nothing changed: a frame without a readable id is the library's to
