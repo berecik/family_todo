@@ -147,12 +147,13 @@ connection with a code too: 1003 for a binary frame, 1009 for a message over the
 
 | Limit | Variable | Default | Over it |
 | --- | --- | --- | --- |
-| Data connections one user has open | `DATA_CONNECTIONS_PER_USER` | 8 | the upgrade is refused: 429 `too_many_connections`. No older connection is closed for it |
+| Data connections one user has open | `DATA_CONNECTIONS_PER_USER` | 8 | the upgrade is refused: 429 `too_many_connections`. No older connection is closed for it. A connection the service closes with a code (4401, 1003, 1008, 1009) keeps its place until the peer answers the close, at most 5 s |
 | A connection that asks nothing | `DATA_IDLE_TIMEOUT_SECS` | 300 | closed, with the reason. A front opens another at its next call, and nobody sees an error |
 | Frames of one connection at once | `DATA_REQUESTS_BURST` | 100 | a request over the rate is answered `unavailable` ("too many requests on this connection: try again in a moment"), is not carried out, and the connection stays. A frame over the rate that has no request id to be answered under closes the connection (close code 1008) |
 | ... and how fast that comes back | `DATA_REQUESTS_PER_SECOND` | 50 | the same |
 | A connection that never greets | (the bridge's) | 30 s | closed |
 | One message | (the bridge's) | 1 MiB | closed, with the reason (close code 1009) |
+| A binary frame | (the protocol is text) | none is taken | closed (close code 1003) |
 | Requests of one connection in flight | (the bridge's) | 32 | the next waits (nothing is refused) |
 | Rows of one answer | (the bridge's) | 1 000 | refused, never cut |
 | An answer the client does not take | (the bridge's) | 30 s | closed |
