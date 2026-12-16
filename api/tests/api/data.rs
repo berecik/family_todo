@@ -1657,3 +1657,48 @@ async fn no_answer_of_the_data_api_carries_a_secret() {
         );
     }
 }
+
+/// The write rule of a todo names each of the caller's families (an assignee is a member of the
+/// todo's own family): it holds for a user of many families too.
+#[tokio::test]
+async fn a_user_of_many_families_reads_and_writes_in_each() {
+    let app = TestApp::start().await;
+    let mut ops = Vec::new();
+    for n in 0..24 {
+        let name = format!("Family {n:02}");
+        ops.push(json!({"op": "family", "name": name, "members": [["dora", "child"]]}));
+        ops.push(
+            json!({"op": "list", "family": name, "title": format!("List {n:02}"), "by": "dora"}),
+        );
+    }
+    let made = app.django(Value::Array(ops)).await;
+    let store = app.data("dora").await;
+    assert_eq!(list_titles(&store).await.len(), 24);
+    for title in ["List 00", "List 23"] {
+        let todo = todo::Model::objects(&store)
+            .create(todo::New {
+                assigned_to_id: Some(app.world.user("dora")),
+                ..new_todo(made.lists[title], "Here too")
+            })
+            .await
+            .unwrap();
+        let done = todo::Changes {
+            done: Some(true),
+            ..Default::default()
+        };
+        assert!(
+            store
+                .update::<todo::Model>(todo.id, done)
+                .await
+                .unwrap()
+                .done
+        );
+        assert_eq!(store.delete::<todo::Model>(todo.id).await.unwrap().total, 1);
+    }
+    // and still nothing of a family she is not in
+    let refused = todo::Model::objects(&store)
+        .create(new_todo(app.world.list("Groceries"), "Planted"))
+        .await
+        .unwrap_err();
+    assert!(not_allowed(&refused, "todos.Todo"), "{refused:?}");
+}

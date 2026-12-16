@@ -88,6 +88,9 @@ bridge_generated:
       cargo test --locked --features seaorm
     - rustup target add wasm32-unknown-unknown
     - cargo check --locked --target wasm32-unknown-unknown
+    # the data API's dispatcher (src/remote.rs): for the service, and plain for a front
+    - cargo check --locked --features seaorm,remote
+    - cargo check --locked --target wasm32-unknown-unknown --features remote
 
 api:
   extends: .rust_and_django
