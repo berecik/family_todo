@@ -344,6 +344,7 @@ pub struct TestApp {
     pub state: AppState,
     router: Router,
     served: OnceCell<SocketAddr>,
+    statements: Arc<std::sync::atomic::AtomicU64>,
     net: Arc<crate::idp::FakeNet>,
     pub world: World,
     // last: dropped after the pool of `state` is no longer used
@@ -403,11 +404,26 @@ impl TestApp {
         (app, net)
     }
 
+    /// The usual service with its configuration changed by `tune` (the data API's limits).
+    pub async fn start_tuned(tune: impl FnOnce(&mut Config)) -> TestApp {
+        TestApp::start_built(RateLimit::default(), None, None, "all", tune).await
+    }
+
     async fn start_configured(
         limit: RateLimit,
         permits: Option<usize>,
         providers: Option<Arc<crate::idp::FakeNet>>,
         password_login: &str,
+    ) -> TestApp {
+        TestApp::start_built(limit, permits, providers, password_login, |_| {}).await
+    }
+
+    async fn start_built(
+        limit: RateLimit,
+        permits: Option<usize>,
+        providers: Option<Arc<crate::idp::FakeNet>>,
+        password_login: &str,
+        tune: impl FnOnce(&mut Config),
     ) -> TestApp {
         let db = TestDb::migrated().await;
         let names = ["anna", "ben", "carl", "dora"];
@@ -443,7 +459,8 @@ impl TestApp {
         })
         .unwrap();
         config.login_limit = limit;
-        let store = family_todo_api::connect(&config.database_url)
+        tune(&mut config);
+        let (store, statements) = family_todo_api::connect_counted(&config.database_url)
             .await
             .unwrap();
         // Without providers the network is still a fake: one that never answers, and that a
@@ -462,6 +479,7 @@ impl TestApp {
         TestApp {
             router: app(state.clone()),
             served: OnceCell::new(),
+            statements,
             net,
             state,
             world: World { passwords, made },
@@ -627,6 +645,11 @@ impl TestApp {
         let welcome: Value = serde_json::from_str(&socket.recv().await.unwrap().unwrap()).unwrap();
         assert!(welcome.get("welcome").is_some(), "{welcome}");
         Raw { socket, next: 0 }
+    }
+
+    /// How many statements the service has sent to the database so far.
+    pub fn statements(&self) -> u64 {
+        self.statements.load(std::sync::atomic::Ordering::Relaxed)
     }
 
     /// The router, for requests sent from tasks of their own.

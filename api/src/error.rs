@@ -38,6 +38,11 @@ pub enum ApiError {
     Forbidden,
     #[error("too many login attempts")]
     RateLimited { retry_after_secs: u64 },
+    /// A user who has as many data connections open as one user may (`DATA_CONNECTIONS_PER_USER`).
+    #[error(
+        "too many data connections are open for this user: close one, or wait for an idle one to be closed"
+    )]
+    TooManyConnections,
     /// Too many logins are waiting for the password hashing: try again shortly.
     #[error("the service is busy, try again shortly")]
     Busy { retry_after_secs: u64 },
@@ -78,6 +83,7 @@ impl ApiError {
             ApiError::InvitationRefused => (StatusCode::UNPROCESSABLE_ENTITY, "invitation_refused"),
             ApiError::Forbidden => (StatusCode::FORBIDDEN, "forbidden"),
             ApiError::RateLimited { .. } => (StatusCode::TOO_MANY_REQUESTS, "rate_limited"),
+            ApiError::TooManyConnections => (StatusCode::TOO_MANY_REQUESTS, "too_many_connections"),
             ApiError::Busy { .. } => (StatusCode::SERVICE_UNAVAILABLE, "busy"),
             ApiError::Timeout => (StatusCode::SERVICE_UNAVAILABLE, "timeout"),
             ApiError::NotFound => (StatusCode::NOT_FOUND, "not_found"),

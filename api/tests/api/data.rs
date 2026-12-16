@@ -11,7 +11,6 @@ use std::time::Duration;
 use axum::http::{Method, StatusCode};
 use chrono::{NaiveDate, TimeDelta, Utc};
 use django_orm_bridge::remote::RemoteStore;
-use django_orm_bridge::remote::transport::Transport;
 use django_orm_bridge::{Store, StoreError};
 use family_todo_api::auth::token;
 use family_todo_models::accounts::{auth_token, outgoing_email};
@@ -539,15 +538,23 @@ async fn create_a_todo() {
             })
             .await
             .unwrap_err();
+        // one answer for a user of another family, of none, and one that does not exist
         assert!(
-            not_allowed(&refused, "todos.Todo") || matches!(refused, StoreError::ForeignKey(_)),
+            not_allowed(&refused, "todos.Todo"),
             "{outsider}: {refused:?}"
         );
     }
+    // What a title and a due date may be is the database's rule (Django's constraints): each of
+    // these is refused there, as `backend`, with the request's number and none of its words.
+    // (The first API said `validation_failed` or `invalid_body` for them; one kind per case here
+    // too.) A no-break space at an end is a space, and a zero-width title shows nothing.
     for (title, due) in [
         ("", None),
         (" x", None),
+        ("x\u{a0}", None),
+        ("\u{200b}", None),
         (&*"x".repeat(201), None),
+        ("a\u{1}b", None),
         ("x", NaiveDate::from_ymd_opt(10000, 1, 1)),
         ("x", NaiveDate::from_ymd_opt(0, 12, 31)),
     ] {
@@ -558,12 +565,12 @@ async fn create_a_todo() {
             })
             .await
             .unwrap_err();
+        let StoreError::Backend(text) = &refused else {
+            panic!("{title:?} {due:?}: {refused:?}");
+        };
         assert!(
-            matches!(
-                refused,
-                StoreError::Backend(_) | StoreError::Query(_) | StoreError::Refused(_)
-            ),
-            "{title:?} {due:?}: {refused:?}"
+            text.starts_with("request ") && text.ends_with("failed on the server"),
+            "{title:?} {due:?}: {text}"
         );
     }
     let mut raw = app.raw(&anna).await;
@@ -1105,7 +1112,8 @@ async fn an_assignee_is_a_member_of_the_todos_own_family() {
         .await
         .unwrap_err();
     assert!(not_allowed(&moved, "todos.Todo"), "{moved:?}");
-    // with the assignee changed in the same write it may move
+    // nor with the assignee changed in the same write: a todo does not move between two
+    // families at all (`review.rs`, `a_todo_does_not_move_between_two_families`)
     let moved = store
         .update::<todo::Model>(
             ok.id,
@@ -1116,8 +1124,16 @@ async fn an_assignee_is_a_member_of_the_todos_own_family() {
             },
         )
         .await
+        .unwrap_err();
+    assert!(not_allowed(&moved, "todos.Todo"), "{moved:?}");
+    let stored = todo::Model::objects(app.store())
+        .get(todo::fields::ID.exact(ok.id))
+        .await
         .unwrap();
-    assert_eq!(moved.list_id, app.world.list("Groceries"));
+    assert_eq!(
+        (stored.list_id, stored.assigned_to_id),
+        (stripes.id, Some(dora))
+    );
 }
 
 #[tokio::test]
@@ -1497,9 +1513,13 @@ async fn the_connection_of_an_ended_session_is_closed_with_the_code_4401() {
     }
 }
 
-/// A connection does not outlive its token, also when it asks nothing.
+/// A connection does not outlive its token, also when it asks nothing: it is closed as every
+/// ended session is, with the code 4401.
 #[tokio::test]
 async fn an_idle_connection_is_closed_when_its_token_expires() {
+    use futures_util::StreamExt;
+    use tokio_tungstenite::tungstenite::Message;
+    use tokio_tungstenite::tungstenite::client::IntoClientRequest;
     let app = TestApp::start().await;
     let anna = app.token("anna").await;
     // the token expires in a moment: the connection opened now is told to end then
@@ -1511,13 +1531,18 @@ async fn an_idle_connection_is_closed_when_its_token_expires() {
         })
         .await
         .unwrap();
-    let bearer = format!("Bearer {anna}");
-    let mut socket = app.upgrade(&[("Authorization", &bearer)]).await.unwrap();
-    let closed = tokio::time::timeout(Duration::from_secs(10), socket.recv()).await;
-    assert!(
-        matches!(closed, Ok(Ok(None)) | Ok(Err(_))),
-        "the server did not close the connection"
-    );
+    let mut request = app.ws_url().await.into_client_request().unwrap();
+    request
+        .headers_mut()
+        .insert("Authorization", format!("Bearer {anna}").parse().unwrap());
+    let (mut stream, _) = tokio_tungstenite::connect_async(request).await.unwrap();
+    let closed = tokio::time::timeout(Duration::from_secs(10), stream.next())
+        .await
+        .expect("the server did not close the connection");
+    match closed {
+        Some(Ok(Message::Close(Some(frame)))) => assert_eq!(u16::from(frame.code), 4401),
+        other => panic!("not the close of an ended session: {other:?}"),
+    }
 }
 
 /// The caller's families are read again for every request: an invitation accepted and a family
@@ -1565,21 +1590,33 @@ async fn a_membership_that_changes_holds_for_the_next_request_of_an_open_connect
         .await
         .unwrap_err();
     assert!(not_allowed(&refused, "todos.Todo"), "{refused:?}");
-    // a membership taken away in Django (its admin) holds as well, and what was assigned to
-    // that member is nobody's (Django's signal), so the others can still change it
+    // A membership taken away by anybody else (here plain SQL: no code of Django's or of this
+    // service runs) holds as well, and what was assigned to that member is nobody's: the
+    // database's own rule (Django's migration `todos.0005`), so the others can change it.
     let ben = app.data("ben").await;
     assert_eq!(list_titles(&ben).await, ["Chores", "Groceries"]);
+    let milk = app.world.todo("Milk");
+    let stored = todo::Model::objects(app.store())
+        .get(todo::fields::ID.exact(milk))
+        .await
+        .unwrap();
+    assert_eq!(stored.assigned_to_id, Some(app.world.user("ben")));
     sea_orm::ConnectionTrait::execute_unprepared(
         app.store().connection(),
         &format!(
-            "UPDATE todos_todo SET assigned_to_id = NULL WHERE assigned_to_id = {0}; \
-             DELETE FROM families_membership WHERE user_id = {0}",
+            "DELETE FROM families_membership WHERE user_id = {}",
             app.world.user("ben")
         ),
     )
     .await
     .unwrap();
     assert!(list_titles(&ben).await.is_empty());
+    let after = todo::Model::objects(app.store())
+        .get(todo::fields::ID.exact(milk))
+        .await
+        .unwrap();
+    assert_eq!(after.assigned_to_id, None, "unassigned by the database");
+    assert!(after.updated > stored.updated);
 }
 
 /// No answer of the data API carries a secret, at any depth, whatever is asked of each model.

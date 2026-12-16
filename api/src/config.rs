@@ -77,6 +77,42 @@ pub struct Config {
     /// `PASSWORD_LOGIN=all` needs beside it.
     pub debug: bool,
     pub password_login: PasswordLogin,
+    /// What one user and one connection may take of the data API (`GET /ws`).
+    pub data: DataLimits,
+}
+
+/// The limits of the data API, beside the bridge's own (a message of 1 MiB, 32 requests in
+/// flight, 1 000 rows an answer). Each has a variable; the defaults are generous for a person
+/// with a few devices and tabs.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DataLimits {
+    /// `DATA_CONNECTIONS_PER_USER`: data connections one user may have open at once. An upgrade
+    /// over it is refused (429 `too_many_connections`); no older connection is closed for it.
+    pub connections_per_user: usize,
+    /// `DATA_IDLE_TIMEOUT_SECS`: a connection with no request for this long is closed. A front
+    /// opens a new one at its next call.
+    pub idle_timeout: Duration,
+    /// `DATA_REQUESTS_BURST`: requests one connection may send at once, and
+    pub requests_burst: u32,
+    /// `DATA_REQUESTS_PER_SECOND`: how fast that allowance comes back. A request over it is
+    /// refused, retryable; the connection stays.
+    pub requests_per_second: u32,
+}
+
+pub const DEFAULT_DATA_CONNECTIONS_PER_USER: usize = 8;
+pub const DEFAULT_DATA_IDLE_TIMEOUT: Duration = Duration::from_secs(300);
+pub const DEFAULT_DATA_REQUESTS_BURST: u32 = 100;
+pub const DEFAULT_DATA_REQUESTS_PER_SECOND: u32 = 50;
+
+impl Default for DataLimits {
+    fn default() -> Self {
+        DataLimits {
+            connections_per_user: DEFAULT_DATA_CONNECTIONS_PER_USER,
+            idle_timeout: DEFAULT_DATA_IDLE_TIMEOUT,
+            requests_burst: DEFAULT_DATA_REQUESTS_BURST,
+            requests_per_second: DEFAULT_DATA_REQUESTS_PER_SECOND,
+        }
+    }
 }
 
 /// Failed logins allowed per `window`, for each key of the limiter.
@@ -124,7 +160,8 @@ fn invalid(name: &'static str, problem: impl Into<String>) -> ConfigError {
 
 impl Config {
     /// `DATABASE_URL`, `BIND`, `TOKEN_TTL_DAYS`, `ALLOWED_ORIGINS` (comma separated),
-    /// `TRUSTED_PROXY_HEADER`, `DEBUG`, `PASSWORD_LOGIN`, and the providers' ids
+    /// `TRUSTED_PROXY_HEADER`, `DEBUG`, `PASSWORD_LOGIN`, the data API's limits
+    /// ([`DataLimits`]), and the providers' ids
     /// ([`Providers::from_lookup`]).
     pub fn from_env() -> Result<Config, ConfigError> {
         Config::from_lookup(|name| std::env::var(name).ok())
@@ -197,7 +234,45 @@ impl Config {
             }
             Some(_) => return Err(invalid("PASSWORD_LOGIN", "expected `staff` or `all`")),
         };
+        // a whole number of at least 1 (0 would switch the data API off, by a typo)
+        let whole = |name: &'static str, default: u64, max: u64| -> Result<u64, ConfigError> {
+            match get(name) {
+                None => Ok(default),
+                Some(text) => text
+                    .trim()
+                    .parse::<u64>()
+                    .ok()
+                    .filter(|n| (1..=max).contains(n))
+                    .ok_or_else(|| {
+                        invalid(name, format!("expected a whole number from 1 to {max}"))
+                    }),
+            }
+        };
+        let defaults = DataLimits::default();
+        let data = DataLimits {
+            connections_per_user: whole(
+                "DATA_CONNECTIONS_PER_USER",
+                defaults.connections_per_user as u64,
+                10_000,
+            )? as usize,
+            idle_timeout: Duration::from_secs(whole(
+                "DATA_IDLE_TIMEOUT_SECS",
+                defaults.idle_timeout.as_secs(),
+                86_400,
+            )?),
+            requests_burst: whole(
+                "DATA_REQUESTS_BURST",
+                defaults.requests_burst.into(),
+                100_000,
+            )? as u32,
+            requests_per_second: whole(
+                "DATA_REQUESTS_PER_SECOND",
+                defaults.requests_per_second.into(),
+                100_000,
+            )? as u32,
+        };
         Ok(Config {
+            data,
             database_url,
             bind,
             token_ttl: chrono::TimeDelta::days(days),

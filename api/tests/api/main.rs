@@ -12,6 +12,7 @@ mod invitations;
 mod limiter;
 mod login;
 mod passwords;
+mod review;
 mod schema;
 mod social;
 mod tokens;

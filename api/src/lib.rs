@@ -26,7 +26,7 @@ use axum::routing::{delete, get, post};
 use django_orm_bridge::SeaOrmStore;
 use tokio::sync::Semaphore;
 use tower_http::cors::CorsLayer;
-use tower_http::trace::{DefaultMakeSpan, DefaultOnResponse, TraceLayer};
+use tower_http::trace::{DefaultOnResponse, TraceLayer};
 use tracing::{Instrument, Level};
 
 pub use config::Config;
@@ -61,6 +61,8 @@ pub struct AppState {
     pub login_queue: Arc<Semaphore>,
     /// What a caller of the data API may do (`policy::data`), built once.
     pub data: Arc<django_orm_bridge::remote::Policy<policy::Session>>,
+    /// The data connections each user has open (`DATA_CONNECTIONS_PER_USER` caps them).
+    pub data_connections: Arc<data::Connections>,
 }
 
 impl AppState {
@@ -97,6 +99,7 @@ impl AppState {
             hashing: Arc::new(Semaphore::new(cpus)),
             login_queue: Arc::new(Semaphore::new(cpus * MAX_QUEUED_LOGINS_PER_PERMIT)),
             data: Arc::new(policy::data()),
+            data_connections: Arc::default(),
         }
     }
 }
@@ -145,10 +148,18 @@ pub fn app(state: AppState) -> Router {
         .fallback(|| async { ApiError::NotFound })
         .method_not_allowed_fallback(|| async { ApiError::MethodNotAllowed })
         .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
-        // One line per request: method, path (ids only), status, latency. No headers, no bodies.
+        // One line per request: method, path (ids only), status, latency. No headers, no bodies,
+        // and no query string: nothing of this service takes one, and what a client puts there
+        // by mistake (a token) is not for a log.
         .layer(
             TraceLayer::new_for_http()
-                .make_span_with(DefaultMakeSpan::new().level(Level::INFO))
+                .make_span_with(|request: &Request| {
+                    tracing::info_span!(
+                        "request",
+                        method = %request.method(),
+                        path = logged(request.uri()),
+                    )
+                })
                 .on_response(DefaultOnResponse::new().level(Level::INFO)),
         )
         .layer(middleware::from_fn(request_context))
@@ -157,6 +168,11 @@ pub fn app(state: AppState) -> Router {
         Some(cors) => router.layer(cors),
         None => router,
     }
+}
+
+/// What the request log keeps of an address: its path, never its query.
+fn logged(uri: &axum::http::Uri) -> &str {
+    uri.path()
 }
 
 /// Gives each request an id (its log span's, the `x-request-id` answer header's and the error
@@ -208,14 +224,44 @@ pub enum StartupError {
 /// Connects to `database_url` and refuses a database whose applied Django migrations are not
 /// those the models were generated from (`ensure_schema`).
 pub async fn connect(database_url: &str) -> Result<SeaOrmStore, StartupError> {
+    connect_counted(database_url).await.map(|(store, _)| store)
+}
+
+/// [`connect`], and a count of the statements the connection has run since: what the tests
+/// measure the cost of a request with.
+pub async fn connect_counted(
+    database_url: &str,
+) -> Result<(SeaOrmStore, Arc<std::sync::atomic::AtomicU64>), StartupError> {
     let mut options = sea_orm::ConnectOptions::new(database_url);
     // SQLx would log every statement; the token lookups carry token hashes as parameters.
     options.sqlx_logging(false);
-    let db = sea_orm::Database::connect(options)
+    let mut db = sea_orm::Database::connect(options)
         .await
         .map_err(StartupError::Connect)?;
     django_orm_bridge::ensure_schema(&db, &family_todo_models::SCHEMA_VERSION)
         .await
         .map_err(StartupError::Schema)?;
-    Ok(SeaOrmStore::new(db))
+    let statements = Arc::new(std::sync::atomic::AtomicU64::new(0));
+    let counted = statements.clone();
+    db.set_metric_callback(move |_| {
+        counted.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    });
+    Ok((SeaOrmStore::new(db), statements))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Review, Minor 10: an upgrade sent with `?token=...` is refused, and its token is not in
+    /// the request's log line either.
+    #[test]
+    fn the_request_log_keeps_the_path_and_never_the_query() {
+        let uri: axum::http::Uri = "/ws?token=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA&x=1"
+            .parse()
+            .unwrap();
+        assert_eq!(logged(&uri), "/ws");
+        let uri: axum::http::Uri = "/families/7/invitations".parse().unwrap();
+        assert_eq!(logged(&uri), "/families/7/invitations");
+    }
 }

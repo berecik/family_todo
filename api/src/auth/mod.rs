@@ -76,7 +76,17 @@ fn stored_password(user: &user::Model) -> Result<String, Refusal> {
 /// Whether `token` was issued under `user`'s current password: the fingerprint it stores equals
 /// the SHA-256 of the stored password value, compared in constant time. A secret the store did not
 /// read is an internal error, never a match.
+#[cfg(test)]
 fn issued_under(token: &auth_token::Model, user: &user::Model) -> Result<bool, ApiError> {
+    let (stored, issued) = secrets(token, user)?;
+    Ok(same_password(issued, stored))
+}
+
+/// The user's stored password value and the fingerprint the token was issued with.
+fn secrets<'a>(
+    token: &'a auth_token::Model,
+    user: &'a user::Model,
+) -> Result<(&'a str, &'a str), ApiError> {
     let (Some(stored), Some(issued)) = (
         user.password.as_deref(),
         token.password_fingerprint.as_deref(),
@@ -88,8 +98,47 @@ fn issued_under(token: &auth_token::Model, user: &user::Model) -> Result<bool, A
         );
         return Err(ApiError::Internal);
     };
-    let current = token::password_fingerprint(stored);
-    Ok(bool::from(current.as_bytes().ct_eq(issued.as_bytes())))
+    Ok((stored, issued))
+}
+
+/// Whether `fingerprint` is the SHA-256 of `stored_password`, compared in constant time.
+fn same_password(fingerprint: &str, stored_password: &str) -> bool {
+    let current = token::password_fingerprint(stored_password);
+    bool::from(current.as_bytes().ct_eq(fingerprint.as_bytes()))
+}
+
+/// What the validity of a token is decided on: its row's and its user's columns, however they
+/// were read (through the models by [`session`], in one statement by the data API's check).
+pub struct Held<'a> {
+    pub token_id: i64,
+    pub user_id: i32,
+    pub expires: DateTime,
+    pub active: bool,
+    pub password_fingerprint: &'a str,
+    pub stored_password: &'a str,
+}
+
+/// THE conditions of a token that is still good at `now`: not expired, its user active, and
+/// issued under the user's current password (any change of the stored value, a new password, a
+/// hash upgrade, a bulk update that skipped Django's signals, locks it out). Every refusal is
+/// the same [`ApiError::Unauthorized`]; why is logged, never told.
+pub fn valid(held: &Held<'_>, now: DateTime) -> Result<(), ApiError> {
+    let reason = if held.expires <= now {
+        "expired"
+    } else if !held.active {
+        "inactive user"
+    } else if !same_password(held.password_fingerprint, held.stored_password) {
+        "password changed"
+    } else {
+        return Ok(());
+    };
+    tracing::info!(
+        token_id = held.token_id,
+        user_id = held.user_id,
+        reason,
+        "token refused"
+    );
+    Err(ApiError::Unauthorized)
 }
 
 /// A place in the login queue: at most [`crate::MAX_QUEUED_LOGINS_PER_PERMIT`] logins per hashing
@@ -249,9 +298,6 @@ pub async fn session(state: &AppState, token_hash: &str) -> Result<AuthUser, Api
         .ok_or(ApiError::Unauthorized)?;
 
     let now = Utc::now().fixed_offset();
-    if token.expires <= now {
-        return Err(refused(&token, "expired"));
-    }
     let user = match token.user(store).await {
         Ok(user) => user,
         Err(django_orm_bridge::StoreError::DoesNotExist { .. }) => {
@@ -259,14 +305,16 @@ pub async fn session(state: &AppState, token_hash: &str) -> Result<AuthUser, Api
         }
         Err(other) => return Err(other.into()),
     };
-    if !active(&user)? {
-        return Err(refused(&token, "inactive user"));
-    }
-    // Bound to the password it was issued under: any change of the stored value (a new
-    // password, a hash upgrade, a bulk update that skipped Django's signals) locks it out.
-    if !issued_under(&token, &user)? {
-        return Err(refused(&token, "password changed"));
-    }
+    let (stored_password, password_fingerprint) = secrets(&token, &user)?;
+    let held = Held {
+        token_id: token.id,
+        user_id: user.id,
+        expires: token.expires,
+        active: active(&user)?,
+        password_fingerprint,
+        stored_password,
+    };
+    valid(&held, now)?;
 
     let stale = token
         .last_used
@@ -304,16 +352,6 @@ pub fn staff(user: &user::Model) -> Result<bool, ApiError> {
 fn not_read(user: &user::Model, column: &'static str) -> ApiError {
     tracing::error!(user_id = user.id, column, "a secret column was not read");
     ApiError::Internal
-}
-
-fn refused(token: &auth_token::Model, reason: &'static str) -> ApiError {
-    tracing::info!(
-        token_id = token.id(),
-        user_id = token.user_id(),
-        reason,
-        "token refused"
-    );
-    ApiError::Unauthorized
 }
 
 /// The token of `Authorization: Bearer <token>`, if the header holds something that can be one.

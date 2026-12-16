@@ -17,11 +17,19 @@
 //!
 //! **A session that ends, ends the connection.** The caller of `serve` is fixed for a
 //! connection, so the connection checks again itself, before every request it hands to `serve`
-//! ([`Guarded`]): the token as above (deleted by a logout, expired, its user deactivated, the
-//! password changed: refused, and the connection is closed with the close code
-//! [`SESSION_ENDED`]) and the caller's families (the policy's [`Caller`] is read again, so an
-//! accepted invitation or a family left holds for that very request). A connection is also
-//! closed when its token expires, whether it asks anything or not.
+//! ([`Guarded`], [`check`]): the token (deleted by a logout, expired, its user deactivated, the
+//! password changed: refused) and the caller's families (the policy's [`Caller`] is read again,
+//! so an accepted invitation or a family left holds for that very request). One statement, and
+//! never kept from one request to the next. A connection is also closed when its token expires,
+//! whether it asks anything or not. Each of these closes with the close code [`SESSION_ENDED`].
+//!
+//! **What one user and one connection may take** ([`crate::config::DataLimits`]): a user has at
+//! most so many connections open (the next upgrade is refused, 429); a connection that asks
+//! nothing for a while is closed (a front opens another at its next call); a connection that
+//! asks faster than a person does has its requests refused, to retry, and stays.
+
+use std::collections::{HashMap, VecDeque};
+use std::sync::{Arc, Mutex};
 
 use axum::extract::State;
 use axum::extract::ws::{
@@ -30,14 +38,25 @@ use axum::extract::ws::{
 use axum::http::HeaderMap;
 use axum::http::header::{AUTHORIZATION, SEC_WEBSOCKET_PROTOCOL};
 use axum::response::{IntoResponse, Response};
+use chrono::Utc;
+use django_orm_bridge::BridgeModel;
 use django_orm_bridge::remote::transport::{Transport, TransportError};
 use django_orm_bridge::remote::{Limits, serve};
+use django_orm_bridge::types::DateTime;
+use family_todo_models::accounts::auth_token;
+use family_todo_models::auth::user;
+use family_todo_models::families::invitation;
+use family_todo_models::families::membership::{self, MembershipShared};
 use family_todo_models::remote::Models;
+use sea_orm::{ConnectionTrait, DatabaseBackend, Statement};
+use serde_json::Value;
+use tokio::time::Instant;
 
 use crate::AppState;
 use crate::auth::{self, token};
+use crate::config::DataLimits;
 use crate::error::ApiError;
-use crate::policy::{Caller, Session};
+use crate::policy::{Caller, CallerFamily, Ruled, Session};
 
 /// The WebSocket subprotocol of the data API.
 pub const PROTOCOL: &str = "family-todo.data.v1";
@@ -45,6 +64,53 @@ pub const PROTOCOL: &str = "family-todo.data.v1";
 pub const TOKEN_PROTOCOL_PREFIX: &str = "family-todo.token.";
 /// The close code of a connection whose session ended (4000 to 4999 are an application's).
 pub const SESSION_ENDED: u16 = 4401;
+/// What a request over the connection's rate is answered: `unavailable`, the kind a front
+/// retries, with these words (the fronts' provider knows them: `front/provider/src/remote.rs`).
+pub const TOO_MANY_REQUESTS: &str = "too many requests on this connection: try again in a moment";
+
+/// How many data connections each user has open now.
+#[derive(Default)]
+pub struct Connections(Mutex<HashMap<i32, usize>>);
+
+impl Connections {
+    /// A place for one more connection of `user`, unless they have `most` open.
+    fn open(self: &Arc<Self>, user: i32, most: usize) -> Option<Open> {
+        let mut open = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let count = open.entry(user).or_insert(0);
+        if *count >= most {
+            return None;
+        }
+        *count += 1;
+        Some(Open {
+            connections: self.clone(),
+            user,
+        })
+    }
+
+    /// How many connections `user` has open.
+    pub fn of(&self, user: i32) -> usize {
+        let open = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        open.get(&user).copied().unwrap_or(0)
+    }
+}
+
+/// One open connection of a user: counted until it is dropped, however the connection ends.
+struct Open {
+    connections: Arc<Connections>,
+    user: i32,
+}
+
+impl Drop for Open {
+    fn drop(&mut self) {
+        let mut open = self.connections.0.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(count) = open.get_mut(&self.user) {
+            *count -= 1;
+            if *count == 0 {
+                open.remove(&self.user);
+            }
+        }
+    }
+}
 
 /// The token of the upgrade request, if it holds something that can be one.
 fn presented(headers: &HeaderMap) -> Option<&str> {
@@ -75,68 +141,240 @@ pub async fn ws(
     // the token first: without one, the answer is the 401 of every route, whatever else is asked
     let token_hash = token::token_hash(presented(&headers).ok_or(ApiError::Unauthorized)?);
     let session = auth::session(&state, &token_hash).await?;
+    let user_id = session.user.id;
+    let limits = state.config.data;
+    // counted from here: an upgrade that never completes gives its place back when it is dropped
+    let open = state
+        .data_connections
+        .open(user_id, limits.connections_per_user)
+        .ok_or_else(|| {
+            tracing::info!(user_id, "a data connection refused: too many are open");
+            ApiError::TooManyConnections
+        })?;
     let upgrade = upgrade.map_err(|_| {
         ApiError::Validation("GET /ws is a WebSocket: ask for it with an upgrade request".into())
     })?;
-    let caller = Session::new(Caller::load(&*state.store, session.user.id).await?);
-    let expires = session.token.expires;
-    let user_id = session.user.id;
-    let limits = Limits::default();
+    let checked = check(&state, &token_hash).await?;
+    let caller = Session::new(checked.caller);
+    let served = Limits::default().idle_timeout(limits.idle_timeout);
     Ok(upgrade
         .protocols([PROTOCOL])
-        .max_message_size(2 * limits.message_bytes)
+        .max_message_size(2 * served.message_bytes)
         .on_upgrade(move |socket| async move {
+            let _open = open;
             let guarded = Guarded {
                 socket,
                 state: state.clone(),
                 token_hash,
                 caller: caller.clone(),
+                expires: deadline(checked.expires),
                 waiting: None,
+                refusals: VecDeque::new(),
+                allowance: Allowance::new(limits),
             };
-            let left = (expires - chrono::Utc::now().fixed_offset())
-                .to_std()
-                .unwrap_or_default();
-            let served = serve(
-                guarded,
-                &*state.store,
-                &Models,
-                &*state.data,
-                caller,
-                limits,
-            );
-            // dropping `serve` drops the socket: the connection is closed, its requests still
-            // running are rolled back
-            tokio::select! {
-                ended = served => match ended {
-                    Ok(()) => tracing::debug!(user_id, "a data connection ended"),
-                    // the reason is the protocol's (a limit, a handshake), never a row's value
-                    Err(error) => tracing::info!(user_id, %error, "a data connection ended"),
-                },
-                () = tokio::time::sleep(left) => {
-                    tracing::info!(user_id, "a data connection ended: its token expired");
-                }
+            let store = Ruled::new(&*state.store, caller.clone());
+            match serve(guarded, &store, &Models, &*state.data, caller, served).await {
+                Ok(()) => tracing::debug!(user_id, "a data connection ended"),
+                // the reason is the protocol's (a limit, a handshake), never a row's value
+                Err(error) => tracing::info!(user_id, %error, "a data connection ended"),
             }
         })
         .into_response())
 }
 
+/// When a token that expires at `expires` does, on the clock a connection sleeps by.
+fn deadline(expires: DateTime) -> Instant {
+    let left = (expires - Utc::now().fixed_offset())
+        .to_std()
+        .unwrap_or_default();
+    Instant::now() + left
+}
+
+/// What a connection learns each time it checks.
+struct Checked {
+    caller: Caller,
+    expires: DateTime,
+}
+
+/// The session of the token whose SHA-256 is `token_hash`, as it is NOW, and the caller the
+/// policy rules for: what [`auth::session`] checks (the token's row, its expiry, that the user
+/// is active, that the token was issued under the user's current password; any refusal is
+/// [`ApiError::Unauthorized`]) and what the policy's [`Caller`] is (the user's families, who is
+/// in them, who joined one they organise by an invitation), in ONE statement, because a connection
+/// asks before every request it carries out. Nothing of the answer is kept for the next request.
+///
+/// The tables are named by the generated models' metadata; the conditions are the same code as
+/// the extractor's ([`auth::valid`]), on the same columns. `last_used` is written as there, at
+/// most once a minute.
+async fn check(state: &AppState, token_hash: &str) -> Result<Checked, ApiError> {
+    let sql = format!(
+        "SELECT t.id AS token_id, t.expires, t.last_used, t.password_fingerprint, \
+                u.id AS user_id, u.is_active, u.password, \
+                COALESCE((SELECT json_agg(json_build_object( \
+                    'id', m.family_id, 'role', m.role, \
+                    'members', (SELECT json_agg(o.user_id) FROM {memberships} o \
+                                 WHERE o.family_id = m.family_id), \
+                    'joined', (SELECT json_agg(i.accepted_by_id) FROM {invitations} i \
+                                WHERE i.family_id = m.family_id AND i.accepted_by_id IS NOT NULL))) \
+                  FROM {memberships} m WHERE m.user_id = u.id), '[]'::json) AS families \
+           FROM {tokens} t JOIN {users} u ON u.id = t.user_id \
+          WHERE t.token_hash = $1",
+        tokens = auth_token::Model::META.table,
+        users = user::Model::META.table,
+        memberships = membership::Model::META.table,
+        invitations = invitation::Model::META.table,
+    );
+    let statement =
+        Statement::from_sql_and_values(DatabaseBackend::Postgres, sql, [token_hash.into()]);
+    let unread = || {
+        tracing::error!("the session's row does not read");
+        ApiError::Internal
+    };
+    let row = state
+        .store
+        .connection()
+        .query_one(statement)
+        .await
+        .map_err(|_| {
+            tracing::error!("the session could not be read");
+            ApiError::Internal
+        })?
+        .ok_or(ApiError::Unauthorized)?;
+    let token_id: i64 = row.try_get("", "token_id").map_err(|_| unread())?;
+    let user_id: i32 = row.try_get("", "user_id").map_err(|_| unread())?;
+    let expires: DateTime = row.try_get("", "expires").map_err(|_| unread())?;
+    let last_used: Option<DateTime> = row.try_get("", "last_used").map_err(|_| unread())?;
+    let fingerprint: String = row
+        .try_get("", "password_fingerprint")
+        .map_err(|_| unread())?;
+    let active: bool = row.try_get("", "is_active").map_err(|_| unread())?;
+    let password: String = row.try_get("", "password").map_err(|_| unread())?;
+    let families: Value = row.try_get("", "families").map_err(|_| unread())?;
+
+    let now = Utc::now().fixed_offset();
+    let held = auth::Held {
+        token_id,
+        user_id,
+        expires,
+        active,
+        password_fingerprint: &fingerprint,
+        stored_password: &password,
+    };
+    auth::valid(&held, now)?;
+    if last_used.is_none_or(|used| now - used >= auth::LAST_USED_RESOLUTION) {
+        auth_token::Model::objects(&*state.store)
+            .filter(auth_token::fields::ID.exact(token_id))
+            .update(auth_token::Changes {
+                last_used: Some(Some(now)),
+                ..Default::default()
+            })
+            .await?;
+    }
+
+    let ids = |value: &Value| -> Vec<i32> {
+        let ids = value.as_array().into_iter().flatten();
+        ids.filter_map(|id| id.as_i64().and_then(|id| i32::try_from(id).ok()))
+            .collect()
+    };
+    let mut caller = Caller {
+        user: user_id,
+        ..Caller::default()
+    };
+    for family in families.as_array().into_iter().flatten() {
+        let (Some(id), Some(role)) = (family["id"].as_i64(), family["role"].as_str()) else {
+            return Err(unread());
+        };
+        // the generated member says who organises, as everywhere
+        let mine = membership::Model {
+            id: 0,
+            family_id: id,
+            user_id,
+            role: role.to_owned(),
+        };
+        let organiser = mine.is_organiser();
+        if organiser {
+            caller.joined_by_invitation.extend(ids(&family["joined"]));
+        }
+        caller.families.push(CallerFamily {
+            id,
+            organiser,
+            members: ids(&family["members"]),
+        });
+    }
+    Ok(Checked { caller, expires })
+}
+
+/// The requests a connection may still send: [`DataLimits::requests_burst`] at once, coming
+/// back at [`DataLimits::requests_per_second`].
+struct Allowance {
+    left: f64,
+    most: f64,
+    per_second: f64,
+    at: Instant,
+}
+
+impl Allowance {
+    fn new(limits: DataLimits) -> Allowance {
+        Allowance {
+            left: f64::from(limits.requests_burst),
+            most: f64::from(limits.requests_burst),
+            per_second: f64::from(limits.requests_per_second),
+            at: Instant::now(),
+        }
+    }
+
+    /// Takes one request of the allowance, if one is left.
+    fn take(&mut self) -> bool {
+        let now = Instant::now();
+        let back = now.duration_since(self.at).as_secs_f64() * self.per_second;
+        self.left = (self.left + back).min(self.most);
+        self.at = now;
+        if self.left < 1.0 {
+            return false;
+        }
+        self.left -= 1.0;
+        true
+    }
+}
+
 /// axum's WebSocket as the bridge's `Transport`, which lets a request through only while the
-/// connection's session stands.
+/// connection's session stands and its allowance lasts.
 struct Guarded {
     socket: WebSocket,
     state: AppState,
     token_hash: String,
     caller: Session,
+    /// When the token expires, as the last check read it.
+    expires: Instant,
     /// A message read from the socket whose session is being checked. Kept here, so that a
     /// `recv` dropped during the check loses nothing (`serve` drops a pending `recv` to send).
     waiting: Option<String>,
+    /// The answers to requests over the allowance, not yet sent. Kept here for the same reason.
+    refusals: VecDeque<String>,
+    allowance: Allowance,
 }
 
-/// The session as it is now; the policy's caller follows it.
-async fn check(state: &AppState, token_hash: &str, caller: &Session) -> Result<(), ApiError> {
-    let session = auth::session(state, token_hash).await?;
-    caller.set(Caller::load(&*state.store, session.user.id).await?);
-    Ok(())
+impl Guarded {
+    /// Closes as a session that ended is closed, and reads as a connection the peer closed.
+    async fn ended(&mut self) -> Result<Option<String>, TransportError> {
+        self.waiting = None;
+        let frame = CloseFrame {
+            code: SESSION_ENDED,
+            reason: "the session has ended".into(),
+        };
+        let _ = self.socket.send(Message::Close(Some(frame))).await;
+        Ok(None)
+    }
+}
+
+/// The answer to a request the connection does not hand on: `unavailable`, with the request's
+/// id. `None` for what has no id (the hello, or no request at all): `serve` answers that.
+fn refusal(request: &str) -> Option<String> {
+    let request: Value = serde_json::from_str(request).ok()?;
+    let id = request.get("id")?.as_u64()?;
+    request.get("op")?;
+    let error = serde_json::json!({"kind": "unavailable", "message": TOO_MANY_REQUESTS});
+    Some(serde_json::json!({"id": id, "error": error}).to_string())
 }
 
 impl Transport for Guarded {
@@ -146,31 +384,45 @@ impl Transport for Guarded {
     }
 
     async fn recv(&mut self) -> Result<Option<String>, TransportError> {
-        if self.waiting.is_none() {
-            // cancel-safe: one `recv` of the socket per step
-            self.waiting = loop {
-                match self.socket.recv().await {
+        while self.waiting.is_none() {
+            // an answer of this connection's own first: it stays in the queue until it is sent
+            while let Some(answer) = self.refusals.front() {
+                let sent = self.socket.send(Message::Text(answer.clone().into())).await;
+                sent.map_err(|e| TransportError::new(e.to_string()))?;
+                self.refusals.pop_front();
+            }
+            // cancel-safe: one `recv` of the socket per step, or the token's last moment
+            let text = tokio::select! {
+                message = self.socket.recv() => match message {
                     None | Some(Ok(Message::Close(_))) => return Ok(None),
-                    Some(Ok(Message::Text(text))) => break Some(text.to_string()),
+                    Some(Ok(Message::Text(text))) => text.to_string(),
                     Some(Ok(Message::Binary(_))) => {
                         return Err(TransportError::new("a binary message"));
                     }
                     Some(Ok(_)) => continue, // ping, pong
                     Some(Err(e)) => return Err(TransportError::new(e.to_string())),
+                },
+                () = tokio::time::sleep_until(self.expires) => {
+                    tracing::info!("a data connection ended: its token expired");
+                    return self.ended().await;
                 }
             };
-        }
-        match check(&self.state, &self.token_hash, &self.caller).await {
-            Ok(()) => Ok(self.waiting.take()),
-            Err(ApiError::Unauthorized) => {
-                self.waiting = None;
-                let frame = CloseFrame {
-                    code: SESSION_ENDED,
-                    reason: "the session has ended".into(),
-                };
-                let _ = self.socket.send(Message::Close(Some(frame))).await;
-                Ok(None)
+            if self.allowance.take() {
+                self.waiting = Some(text);
+            } else if let Some(answer) = refusal(&text) {
+                // over the rate: not checked, not carried out, answered; the connection stays
+                self.refusals.push_back(answer);
+            } else {
+                self.waiting = Some(text);
             }
+        }
+        match check(&self.state, &self.token_hash).await {
+            Ok(checked) => {
+                self.caller.set(checked.caller);
+                self.expires = deadline(checked.expires);
+                Ok(self.waiting.take())
+            }
+            Err(ApiError::Unauthorized) => self.ended().await,
             // the database did not answer: the request is not carried out unchecked
             Err(_) => Err(TransportError::new("the session could not be checked")),
         }
