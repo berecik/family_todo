@@ -1513,6 +1513,74 @@ async fn the_connection_of_an_ended_session_is_closed_with_the_code_4401() {
     }
 }
 
+/// What a front holds learns why its connection ended (django_orm_bridge 0.5.1): the close code
+/// reaches `RemoteStore::closed_with`, so an ended session (4401) is told from a network loss.
+#[tokio::test]
+async fn a_front_learns_from_the_close_code_that_its_session_ended() {
+    let app = TestApp::start().await;
+    let anna = app.token("anna").await;
+    let store = app.data_as(&anna).await;
+    assert!(!list_titles(&store).await.is_empty());
+    assert_eq!(store.closed_with(), None, "open");
+    expire(&app, &anna).await;
+    let refused = todo_list::Model::objects(&store)
+        .values_list(todo_list::fields::TITLE)
+        .await
+        .unwrap_err();
+    assert!(matches!(refused, StoreError::Unavailable(_)), "{refused:?}");
+    let closed = store.closed_with().expect("the close frame");
+    assert_eq!(
+        closed.close_code(),
+        Some(family_todo_api::data::SESSION_ENDED)
+    );
+    assert_eq!(closed.close_reason(), Some("the session has ended"));
+}
+
+/// A frame the service will not read ends the connection with a close frame that says why, not
+/// with a reset: 1003 for a binary frame, 1009 for a message over the limit (one a little over:
+/// `serve`'s own refusal; one over twice the limit: the WebSocket's), 1008 as before.
+#[tokio::test]
+async fn a_frame_the_service_will_not_read_is_answered_with_a_close_code() {
+    use futures_util::{SinkExt, StreamExt};
+    use tokio_tungstenite::tungstenite::Message;
+    use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+    let app = TestApp::start().await;
+    let anna = app.token("anna").await;
+    let limit = django_orm_bridge::remote::Limits::default().message_bytes;
+    let padded = |bytes: usize| {
+        let ask = json!({"id": 1, "op": "count", "model": "todos.Todo", "query": {}});
+        let mut text = ask.to_string();
+        text.push_str(&" ".repeat(bytes - text.len()));
+        Message::text(text)
+    };
+    for (frame, code) in [
+        (Message::binary(vec![1u8, 2, 3]), 1003),
+        (padded(limit + 10), 1009),
+        (padded(2 * limit + 10), 1009),
+    ] {
+        let mut request = app.ws_url().await.into_client_request().unwrap();
+        request
+            .headers_mut()
+            .insert("Authorization", format!("Bearer {anna}").parse().unwrap());
+        let (mut stream, _) = tokio_tungstenite::connect_async(request).await.unwrap();
+        let hello = json!({"hello": {"protocol": 1, "schema": family_todo_models::remote::SCHEMA}});
+        stream.send(Message::text(hello.to_string())).await.unwrap();
+        assert!(stream.next().await.unwrap().unwrap().is_text());
+        stream.send(frame).await.unwrap();
+        let closed = loop {
+            match tokio::time::timeout(Duration::from_secs(30), stream.next())
+                .await
+                .expect("no close within 30 s")
+            {
+                Some(Ok(Message::Close(frame))) => break frame,
+                Some(Ok(Message::Text(_))) => continue, // serve's `closing` message
+                other => panic!("{code}: not a close frame: {other:?}"),
+            }
+        };
+        assert_eq!(closed.map(|f| u16::from(f.code)), Some(code));
+    }
+}
+
 /// A connection does not outlive its token, also when it asks nothing: it is closed as every
 /// ended session is, with the code 4401.
 #[tokio::test]

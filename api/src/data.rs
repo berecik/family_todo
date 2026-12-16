@@ -70,6 +70,12 @@ pub const SESSION_ENDED: u16 = 4401;
 /// The close code of a connection that sent, over its rate, a frame that cannot be answered
 /// (RFC 6455: policy violation).
 pub const POLICY_VIOLATION: u16 = 1008;
+/// The close code of a connection that sent a binary frame (RFC 6455: unsupported data).
+const UNSUPPORTED_DATA: u16 = 1003;
+/// The close code of a connection that sent a message over the WebSocket's limit (RFC 6455).
+const MESSAGE_TOO_BIG: u16 = 1009;
+/// How long a close waits for the peer's own close frame.
+const CLOSE_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
 /// What a request over the connection's rate is answered: `unavailable`, the kind a front
 /// retries, with these words (the fronts' provider knows them: `front/provider/src/remote.rs`).
 pub const TOO_MANY_REQUESTS: &str = "too many requests on this connection: try again in a moment";
@@ -368,11 +374,8 @@ impl Guarded {
     /// Closes as a session that ended is closed, and reads as a connection the peer closed.
     async fn ended(&mut self) -> Result<Option<String>, TransportError> {
         self.waiting = None;
-        let frame = CloseFrame {
-            code: SESSION_ENDED,
-            reason: "the session has ended".into(),
-        };
-        let _ = self.socket.send(Message::Close(Some(frame))).await;
+        self.close_with(SESSION_ENDED, "the session has ended")
+            .await;
         Ok(None)
     }
 }
@@ -410,10 +413,17 @@ impl Transport for Guarded {
                     None | Some(Ok(Message::Close(_))) => return Ok(None),
                     Some(Ok(Message::Text(text))) => text.to_string(),
                     Some(Ok(Message::Binary(_))) => {
+                        self.close_with(UNSUPPORTED_DATA, "a binary message").await;
                         return Err(TransportError::new("a binary message"));
                     }
                     Some(Ok(_)) => continue, // ping, pong
-                    Some(Err(e)) => return Err(TransportError::new(e.to_string())),
+                    Some(Err(e)) => {
+                        // over the WebSocket's own limit (twice `serve`'s): the peer is told why
+                        if e.to_string().contains("too long") {
+                            self.close_with(MESSAGE_TOO_BIG, "message too large").await;
+                        }
+                        return Err(TransportError::new(e.to_string()));
+                    }
                 },
                 () = tokio::time::sleep_until(self.expires) => {
                     tracing::info!("a data connection ended: its token expired");
@@ -434,11 +444,11 @@ impl Transport for Guarded {
                 tracing::info!(
                     "a data connection closed: over its rate with a frame without an id"
                 );
-                let frame = CloseFrame {
-                    code: POLICY_VIOLATION,
-                    reason: "too many frames, and one without a request id".into(),
-                };
-                let _ = self.socket.send(Message::Close(Some(frame))).await;
+                self.close_with(
+                    POLICY_VIOLATION,
+                    "too many frames, and one without a request id",
+                )
+                .await;
                 return Ok(None);
             }
         }
@@ -456,6 +466,23 @@ impl Transport for Guarded {
 
     async fn close(&mut self) {
         let _ = self.socket.send(Message::Close(None)).await;
+    }
+
+    /// A close frame with the code and the reason (what a client reads back with
+    /// `RemoteStore::closed_with`), then the peer's own close, at most [`CLOSE_WAIT`], so that
+    /// the connection ends by the closing handshake and not by a reset. `serve` calls it with
+    /// 1009 after a message over its limit; this connection with [`SESSION_ENDED`],
+    /// [`POLICY_VIOLATION`], 1003 and 1009.
+    async fn close_with(&mut self, code: u16, reason: &str) {
+        let reason: String = reason.chars().take(100).collect();
+        let frame = CloseFrame {
+            code,
+            reason: reason.into(),
+        };
+        if self.socket.send(Message::Close(Some(frame))).await.is_ok() {
+            let closed = async { while let Some(Ok(_)) = self.socket.recv().await {} };
+            let _ = tokio::time::timeout(CLOSE_WAIT, closed).await;
+        }
     }
 }
 
