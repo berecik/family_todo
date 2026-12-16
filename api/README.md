@@ -112,26 +112,54 @@ allowed that it does not name:
 | `auth.User` | the caller, the members of their families, who joined by an invitation of a family they organise; id, names and `last_login` only | no | no | no |
 | `families.Invitation` | of the families the caller organises (never the token's hash) | no: the endpoints mail, and accept once | no | no |
 | `todos.TodoList` | of the caller's families; `open_count` too | into them; `created_by` is the caller | no | yes, with its todos |
-| `todos.Todo` | of those lists | into them; `created_by` is the caller; assigned to a member of the list's family, or to nobody | the same, before and after (a todo may move between the caller's lists) | yes |
+| `todos.Todo` | of those lists | into them; `created_by` is the caller; assigned to a member of the list's family, or to nobody | any of them; a NEW assignee is a member of the todo's family, and a todo moves between lists of one family only | yes |
 | `accounts.AuthToken`, `accounts.OutgoingEmail` | not served | | | |
 
 A row outside these rules is answered as a missing one (`null`, an empty list, `does_not_exist`,
 nothing deleted); a write that would leave them is undone and refused (`todos.Todo: not allowed`).
-`created` and `updated` are the database's. A title is trimmed, not empty, without control
-characters and at most 200 characters; `due` is a date Django reads: these are constraints of the
-database (Django's), refused without words (`backend`), so a front checks them first to say why
-(the provider does). In this version a child has the same rights as a parent for lists and todos.
+`created` and `updated` are the database's. A title has no space at its ends (a no-break space
+is one), shows something (not only zero-width characters), has no control character and at most
+200 characters; `due` is a date Django reads: these are constraints of the database (Django's
+`todos/titles.py`), refused without words (`backend`), so a front checks them first to say why
+(the provider does, with the same rule). In this version a child has the same rights as a parent
+for lists and todos.
+
+**A change of a todo** has two rules that are about the change, not about the row, and so are
+not conditions of the policy but of the store the data API serves (`policy::Ruled`): the assignee
+a write GIVES is a member of the todo's family (the one it has may stay, and be sent back, also
+when that user is no member: such a todo is completed, renamed and unassigned like any other);
+and a todo does not move into a list of another family. When a membership ends, the database
+unassigns that member's todos in that family (Django's migration `todos.0005`), whoever ended it.
 
 **The session of a connection.** `serve` is given its caller once, so the connection checks
 again itself, before every request it carries out: the token (as every request: a logout, an
 expired token, a changed password, a deactivated user refuse the request and close the
 connection, close code 4401; the next upgrade is the 401) and the caller's families (an
-invitation accepted or a family left holds for that very request). A connection is also closed
-the moment its token expires. A front that finds its connection gone asks `GET /me`: a 401 is
-"the session is over", anything else "the service was not reached".
+invitation accepted or a family left holds for that very request). That check is one statement,
+on the conditions every request is checked on (`auth::valid`), and nothing of it is kept for the
+next request. A connection is also closed the moment its token expires (4401). A front that finds
+its connection gone asks `GET /me`: a 401 is "the session is over", anything else "the service
+was not reached".
 
-Limits are the bridge's defaults (1 MiB a message, 32 requests in flight, 1 000 rows an answer,
-refused beyond, never cut).
+### The limits of the data API
+
+| Limit | Variable | Default | Over it |
+| --- | --- | --- | --- |
+| Data connections one user has open | `DATA_CONNECTIONS_PER_USER` | 8 | the upgrade is refused: 429 `too_many_connections`. No older connection is closed for it |
+| A connection that asks nothing | `DATA_IDLE_TIMEOUT_SECS` | 300 | closed, with the reason. A front opens another at its next call, and nobody sees an error |
+| Frames of one connection at once | `DATA_REQUESTS_BURST` | 100 | a request over the rate is answered `unavailable` ("too many requests on this connection: try again in a moment"), is not carried out, and the connection stays. A frame over the rate that has no request id to be answered under closes the connection (close code 1008) |
+| ... and how fast that comes back | `DATA_REQUESTS_PER_SECOND` | 50 | the same |
+| A connection that never greets | (the bridge's) | 30 s | closed |
+| One message | (the bridge's) | 1 MiB | closed, with the reason |
+| Requests of one connection in flight | (the bridge's) | 32 | the next waits (nothing is refused) |
+| Rows of one answer | (the bridge's) | 1 000 | refused, never cut |
+| An answer the client does not take | (the bridge's) | 30 s | closed |
+| A token's life | `TOKEN_TTL_DAYS` | 30 | its connections are closed (close code 4401) |
+
+The connection counter and the rate are per process: several instances of the service each count
+on their own. The request log keeps a request's path, never its query string. A reverse proxy in
+front must pass the WebSocket upgrade of `/ws` on, and must not be set to log the
+`Sec-WebSocket-Protocol` header: a browser's token travels in it.
 
 ## Configuration
 
@@ -148,6 +176,10 @@ From the environment; **nothing reads a `.env` file** (see [../.env.example](../
 | `PASSWORD_LOGIN` | `staff` | who `POST /auth/login` lets in: `staff` (only `is_staff` users) or `all` (every active user with a usable password; only with `DEBUG=1`, else the service refuses to start) |
 | `DEBUG` | off | `1`: a development service. It changes nothing by itself; `PASSWORD_LOGIN=all` needs it |
 | `GOOGLE_*`, `APPLE_*`, `FACEBOOK_*` | empty: not configured | the sign-in providers, below |
+| `DATA_CONNECTIONS_PER_USER` | `8` | data connections one user may have open at once ([limits](#the-limits-of-the-data-api)) |
+| `DATA_IDLE_TIMEOUT_SECS` | `300` | a data connection that asks nothing for this long is closed |
+| `DATA_REQUESTS_BURST` | `100` | frames one data connection may send at once |
+| `DATA_REQUESTS_PER_SECOND` | `50` | how fast that allowance comes back |
 
 ## Who logs in with a password
 

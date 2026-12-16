@@ -954,6 +954,33 @@ def run_checks(check: Checks, env, work: Path, password: str, api: Http, admin_u
         and Todo.objects.get(pk=todo.get("id")).assigned_to_id == users["demo_kid"].id,
         str(no_member),
     )
+    # a todo whose assignee is no member (made by Django, where nothing looked): still the
+    # family's to change; only a NEW assignee must be a member
+    stray = Todo.objects.create(list_id=weekend, title="Stray", assigned_to=users["demo_neighbour"])
+    completed = data.ask("update", model="todos.Todo", pk=stray.id, changes={"done": True, "title": "Stray no more"})
+    regiven = data.ask("update", model="todos.Todo", pk=stray.id, changes={"assigned_to_id": users["demo_admin"].id})
+    cleared = data.ask("update", model="todos.Todo", pk=stray.id, changes={"assigned_to_id": None})
+    stray.refresh_from_db()
+    check(
+        "api",
+        "a todo assigned to a non-member is completed, renamed and unassigned; another non-member is refused",
+        completed[0] == "ok"
+        and regiven == NOT_ALLOWED("todos.Todo")
+        and cleared[0] == "ok"
+        and (stray.done, stray.title, stray.assigned_to_id) == (True, "Stray no more", None),
+        f"{completed[0]} {regiven} {cleared[0]}",
+    )
+    stray.delete()
+    moved_out = data.ask("update", model="todos.Todo", pk=todo.get("id"), changes={"list_id": 999999})
+    check("api", "a todo does not move to a list that is not the family's", moved_out == NOT_ALLOWED("todos.Todo"), str(moved_out))
+    for title, why in [("Bake\u00a0", "a no-break space at its end"), ("\u200b", "only a zero-width character")]:
+        refused = data.ask("update", model="todos.Todo", pk=todo.get("id"), changes={"title": title})
+        check(
+            "api",
+            f"a title with {why} is refused by Django's rule in the database",
+            refused[0] == "error" and refused[1].get("kind") == "backend" and Todo.objects.get(pk=todo.get("id")).title == "Bake",
+            str(refused),
+        )
     unknown_field = data.ask("update", model="todos.Todo", pk=todo.get("id"), changes={"done": True, "colour": "red"})
     check(
         "api",

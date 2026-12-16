@@ -55,9 +55,13 @@ secret field is how a field stays in the service (`last_login` is nullable, whic
 cannot be, and is shown).
 
 What a row may be is said in Django too, for every writer (a front writes rows directly): a title
-is trimmed, not empty and without control characters, a due date is one Django reads back (check
-constraints); an assignee is a member of the todo's family (the policy checks a write; a signal
-clears the assignments of a membership that ends).
+has no space at its ends, shows something and has no control character (`todos/titles.py`: THE
+rule, from which the check constraints and `clean()` are made, and which the generated crate's
+custom file repeats for the fronts' words; a test runs both on the same titles), a due date is one
+Django reads back; an assignee is a member of the todo's family: a write is refused that GIVES
+another one (the Rust policy for the data API, `Todo.clean()` for the admin), a todo that already
+has one stays changeable, and when a membership ends the database unassigns (a trigger, made by a
+Django migration: one rule for Django, the Rust service and a script).
 
 ## Authentication
 
@@ -104,7 +108,8 @@ of the other members. Any member may add, complete, change and delete todos, and
 lists, of their family. Nobody reaches tokens, the outbox, other families or their members. In
 this version a child has the same rights as a parent for lists and todos; invitations are an
 organiser's. A row the user may not reach is answered as a missing one; a user id sent by a
-client (`assigned_to_id`) that is not a member of the todo's family is refused. The rules live in
+client (`assigned_to_id`) that is not a member of the todo's family is refused, and a todo does
+not move from one family into another. The rules live in
 one place, `api/src/policy.rs`: `policy::data()` is the bridge's `Policy` (nothing is allowed
 that it does not name), evaluated for what the service knows about the caller, never for what a
 client sends.
@@ -134,6 +139,9 @@ The lists and todos endpoints of the first version are gone.
   a deactivated user refuse that request and close the connection (close code 4401). A connection
   is also closed when its token expires. The caller's families are read again for every request
   too: an invitation accepted, or a family left, holds from the next request on.
+- **What one user may take**: at most 8 open connections, an idle one closed after 5 minutes,
+  100 frames at once and 50 a second on one connection, each configurable
+  ([api/README.md](../api/README.md#the-limits-of-the-data-api)).
 - **The handshake** compares the schema hash of the generated crate: the service and the fronts
   are built from the same `models_rs/`.
 - **A front tells "session over" from "offline"** by asking `GET /me` when its connection ended:

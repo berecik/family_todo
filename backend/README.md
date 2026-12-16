@@ -91,9 +91,14 @@ user's row to the members of their families, and of a user that is the id and th
 `last_login`: it is nullable, which a secret field cannot be).
 
 **The rules of a row are the database's.** The fronts write rows through the Rust service's data
-API, so what a value may be is a constraint here, for every writer: a title (`TodoList`, `Todo`)
-has no space at either end, is not empty and holds no control character; `Todo.due` is a date
-Django reads back (years 1 to 9999).
+API, so what a value may be is a constraint here, for every writer. A title (`TodoList`, `Todo`):
+`todos/titles.py` is the one rule (no space at either end, a no-break space being one; something
+to show, not only zero-width characters; no control character), from which the constraints and
+the models' `clean()` are made. `Todo.due` is a date Django reads back (years 1 to 9999).
+
+The migrations that brought them: `todos.0003_clean_titles` trims the titles that only need
+trimming and stops, changing nothing, with the table and the ids of the rows it cannot make
+right; `0004` adds the constraints; `0005` makes the database unassign (below).
 
 ## Invitations and their email
 
@@ -131,10 +136,16 @@ the bridge export (`ORM_BRIDGE["EXCLUDE"]`): they hold the providers' tokens and
 Deleting a user deletes their memberships and tokens; their lists and todos stay, with
 `created_by` / `assigned_to` set to null. Deleting a family deletes its lists and todos.
 
-The data model does not restrict `assigned_to` to members of the todo's family; the Rust layer's
-policy enforces it on every write, and relies on it for the rows there are: when a membership
-ends in Django (the admin, a delete, the cascade of a user or a family), a signal
-(`families/signals.py`) makes what was assigned to that member in that family nobody's. Timestamps have database defaults (`now()`), so any writer may omit them.
+**An assignee is a member of the todo's family.** No constraint can say it (it is about two
+other tables), so it is said where a todo is assigned and where a membership ends:
+
+- `Todo.clean()` refuses an assignee who is no member of the list's family, and so does the
+  admin's form; the Rust layer's policy refuses the same of every write through the data API.
+  Both are about the assignee a todo is GIVEN: one it already has stays, so a todo made where
+  nothing looked (a fixture, a script) can still be changed.
+- When a membership ends, the database makes what was assigned to that member in that family
+  nobody's (a trigger on `families_membership`, migration `todos.0005`): for the admin, a delete,
+  the cascade of a user or a family, the Rust service's `POST /families/{id}/leave`, and plain SQL. Timestamps have database defaults (`now()`), so any writer may omit them.
 
 For the Rust layer: Django's user ids are 32-bit integers (`auth_user.id` is an `AutoField`),
 while this app's own tables use 64-bit keys.

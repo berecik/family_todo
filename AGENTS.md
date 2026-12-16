@@ -69,9 +69,22 @@ Instructions for coding agents working in this repository.
 - **A connection of the data API checks its session before every request** (`Guarded` in
   `api/src/data.rs`): keep it so. The caller of `serve` is fixed for a connection, so without it a
   logout, a changed password or a family left would hold only for the next connection.
-- **What a row may be is Django's to say** (check constraints, `backend/todos/models.py`), because
-  a front writes rows directly: a rule about a value is not put in a Rust handler or in a front
-  alone. The provider repeats the title's rule only to give it words (`app.rs`).
+- **What a row may be is Django's to say**, because a front writes rows directly: a rule about a
+  value is not put in a Rust handler or in a front alone. The title's rule is
+  `backend/todos/titles.py` (the constraints and `clean()` are made from it);
+  `models_rs/src/custom/todos/todo.rs` (`clean_title`) repeats it by hand for the fronts' words,
+  and `api/tests/api/schema.rs` fails when the two differ: change them together, and add a
+  migration for the constraints.
+- **A migration that adds a constraint cleans or names the rows first** (`todos.0003`): the Rust
+  service does not start without the migrations, so one that fails with a bare `IntegrityError`
+  blocks a deployment with nothing to act on.
+- **A rule about a CHANGE is not a condition of the policy.** The bridge checks an update rule on
+  the row before and after, so a condition such as "assigned to a member" would freeze every row
+  that does not meet it already. Such rules are `policy::Ruled` (the store the data API serves):
+  the new assignee is a member, a todo stays in its family. A row that breaks an invariant must
+  stay repairable through the data API.
+- **The data API's limits** (`DATA_*`, `api/src/config.rs`) are taken per frame, before anything
+  is asked of the database: a frame over the rate is never handed to `serve`.
 - **The service and both fronts are built from the same `models_rs/`**: the data API's handshake
   compares its schema hash. After `make bridge`, rebuild all three (`make front-wasm`, the mobile
   app); a deployment updates them together.

@@ -252,6 +252,36 @@ provider in a real browser, and the mobile app's handling up to the plugins. Wha
 cannot be until the accounts exist: the three real SDKs in the web app and the two plugins in the
 mobile app against the real providers, a real mail service, and links opening the mobile app.
 
+## Running it: what the data API lets one user take
+
+The lists and todos travel on a WebSocket per session (`GET /ws`). What one signed-in user, and
+one connection, may take of the service; each line with its variable is set in the service's
+environment ([api/README.md](api/README.md#configuration)):
+
+| Limit | Variable | Default | Over it |
+| --- | --- | --- | --- |
+| Data connections one user has open | `DATA_CONNECTIONS_PER_USER` | 8 | the upgrade is refused: 429 `too_many_connections`. No older connection is closed for it |
+| A connection that asks nothing | `DATA_IDLE_TIMEOUT_SECS` | 300 | closed, with the reason. A front opens another at its next call, and nobody sees an error |
+| Frames of one connection at once | `DATA_REQUESTS_BURST` | 100 | a request over the rate is answered `unavailable` ("too many requests on this connection: try again in a moment"), is not carried out, and the connection stays. A frame over the rate that has no request id to be answered under closes the connection (close code 1008) |
+| ... and how fast that comes back | `DATA_REQUESTS_PER_SECOND` | 50 | the same |
+| A connection that never greets | (the bridge's) | 30 s | closed |
+| One message | (the bridge's) | 1 MiB | closed, with the reason |
+| Requests of one connection in flight | (the bridge's) | 32 | the next waits (nothing is refused) |
+| Rows of one answer | (the bridge's) | 1 000 | refused, never cut |
+| An answer the client does not take | (the bridge's) | 30 s | closed |
+| A token's life | `TOKEN_TTL_DAYS` | 30 | its connections are closed (close code 4401) |
+
+The counters are per process (one instance of the service; several each count on their own). In
+front of the service: pass the WebSocket upgrade of `/api/ws` on, and do not log the
+`Sec-WebSocket-Protocol` header (a browser's token is in it).
+
+**Upgrading a database of the first version.** The migrations `todos.0003` to `0005` bring the
+rules of a title and a due date into the database. `0003` first trims the titles the first API
+would have trimmed. If a row is then still not allowed (a title with nothing to show, with a tab
+or a line break, longer than 200 characters; a due date outside the years 1 to 9999), `migrate`
+stops, changes nothing, and names the table and the ids: change or delete those rows and run it
+again. The Rust service does not start on a database without these migrations.
+
 **One database server for every checkout.** The docker compose project is named `family_todo`:
 every checkout of the repository (worktrees too) shares one database container. `make down` stops
 it (its data stays), also under the other checkouts; `make destroy-database-of-every-checkout`
