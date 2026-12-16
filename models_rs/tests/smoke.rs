@@ -19,8 +19,8 @@ async fn every_model_inserts_reads_updates_and_deletes() -> Result<(), Box<dyn s
     let db = connection.begin().await?;
     // Django's foreign keys are deferred to the commit, which never comes: check them at once
     db.execute_unprepared("SET CONSTRAINTS ALL IMMEDIATE").await?;
-    // todos.Todo has check constraints (todo_title_is_trimmed_and_not_empty, todo_title_has_no_control_character, todo_due_is_a_date_django_reads) and no sample in ORM_BRIDGE['SAMPLES']: the invented values may break them (set SAMPLES, or SMOKE_SKIP the model).
-    // todos.TodoList has check constraints (todolist_title_is_trimmed_and_not_empty, todolist_title_has_no_control_character) and no sample in ORM_BRIDGE['SAMPLES']: the invented values may break them (set SAMPLES, or SMOKE_SKIP the model).
+    // todos.Todo has check constraints (todo_title_has_no_space_at_its_ends, todo_title_shows_something, todo_title_has_no_control_character, todo_due_is_a_date_django_reads) and no sample in ORM_BRIDGE['SAMPLES']: the invented values may break them (set SAMPLES, or SMOKE_SKIP the model).
+    // todos.TodoList has check constraints (todolist_title_has_no_space_at_its_ends, todolist_title_shows_something, todolist_title_has_no_control_character) and no sample in ORM_BRIDGE['SAMPLES']: the invented values may break them (set SAMPLES, or SMOKE_SKIP the model).
 
     // auth.User
     let auth_user_values = models::auth::user::ActiveModel {

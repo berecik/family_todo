@@ -12,7 +12,7 @@ use django_orm_bridge::{ModelMeta, Store, StoreError};
 /// fields, relations, members with their trees and SQL, secret markings, ordering, migrations, the
 /// description's format) and of the support crate's minor version. It changes whenever the
 /// generated code's meaning does: a front and a service generated otherwise refuse each other.
-pub const SCHEMA: &str = "17864314d2024cbabcb9e6813a56994e2f8a09624b8bb2cedc420759b7832e8c";
+pub const SCHEMA: &str = "14050a81512a57804494ffd274d92ed531d97eb00f2f9cbe97307f800b136cf2";
 
 /// The hash of the migrations' names (`SCHEMA_VERSION.hash`): what `django_orm_bridge::ensure_schema`
 /// compares with the database, not the handshake.

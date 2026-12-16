@@ -1,26 +1,23 @@
 from datetime import date
 
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.db import models
 from django.db.models import Count, Q
 from django.db.models.functions import Now
 from django_orm_bridge import expression, shared
 from django_orm_bridge.models import SharedModel
 
+from . import titles
 
-def title_rules(name: str) -> list[models.CheckConstraint]:
-    """What a title is, for every writer (the admin, the Rust service's data API, whose clients
-    write rows directly): no space at either end, not empty, no control character. The database
-    keeps it, so no layer has to be trusted with it; `max_length` is the column's."""
-    return [
-        models.CheckConstraint(
-            condition=Q(title__regex=r"^\S(.*\S)?$"), name=f"{name}_title_is_trimmed_and_not_empty"
-        ),
-        models.CheckConstraint(
-            condition=~Q(title__regex=r"[\u0001-\u001f\u007f-\u009f]"),
-            name=f"{name}_title_has_no_control_character",
-        ),
-    ]
+
+def clean_title(instance) -> None:
+    """`clean()` of a model with a title: trimmed, and refused in words when it cannot be one
+    (`titles.py`: the rule the database keeps for every writer)."""
+    instance.title = titles.clean(instance.title or "")
+    why = titles.problem(instance.title)
+    if why:
+        raise ValidationError({"title": why})
 
 
 class TodoList(SharedModel):
@@ -33,10 +30,13 @@ class TodoList(SharedModel):
 
     class Meta:
         ordering = ["title", "id"]
-        constraints = title_rules("todolist")
+        constraints = titles.constraints("todolist")
 
     def __str__(self) -> str:
         return self.title
+
+    def clean(self) -> None:
+        clean_title(self)
 
     @expression(Count("todos", filter=Q(todos__done=False)))
     def open_count(self) -> int: ...
@@ -61,7 +61,7 @@ class Todo(SharedModel):
         # ascending, so todos without a due date come after the dated ones.
         ordering = ["done", "due", "created", "id"]
         constraints = [
-            *title_rules("todo"),
+            *titles.constraints("todo"),
             # a date Django reads back (`datetime.date`: years 1 to 9999; PostgreSQL holds more)
             models.CheckConstraint(
                 condition=Q(due__isnull=True) | Q(due__range=(date(1, 1, 1), date(9999, 12, 31))),
@@ -71,6 +71,27 @@ class Todo(SharedModel):
 
     def __str__(self) -> str:
         return self.title
+
+    def clean(self) -> None:
+        """A title that can be one, and an assignee who is a member of the list's family.
+
+        The second is about the assignee this todo is being GIVEN: a todo that already has one
+        who is no member (made where nothing looked) can still be renamed and completed as it
+        is. The Rust service's data API has the same rule for what a front writes
+        (`api/src/policy.rs`); when a membership ends the database unassigns (migration
+        `todos.0005`), so the rule holds for the rows there are, not only for the writes.
+        """
+        clean_title(self)
+        if self.assigned_to_id is None or self.list_id is None:
+            return
+        stored = Todo.objects.filter(pk=self.pk).values_list("assigned_to_id", "list__family_id").first()
+        family_id = self.list.family_id
+        if stored == (self.assigned_to_id, family_id):
+            return
+        from families.models import Membership
+
+        if not Membership.objects.filter(family_id=family_id, user_id=self.assigned_to_id).exists():
+            raise ValidationError({"assigned_to": "Only a member of the list's family can be assigned a todo of it."})
 
     @property
     @shared
