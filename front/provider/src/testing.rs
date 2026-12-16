@@ -36,6 +36,9 @@ pub struct State {
     /// The connection's allowance of requests is used up (the service's
     /// `DATA_REQUESTS_PER_SECOND`): a request is answered "try again", not carried out.
     pub too_fast: bool,
+    /// The service closes the connection at the next request with this close code (not 4401:
+    /// one about the connection, 1009 for a message over its limit, say), once.
+    pub close_next: Option<u16>,
     /// Every request: of an endpoint as `"GET /me"`, of the data API as its operation and
     /// model, `"insert todos.Todo"`, and a connection opened as `"CONNECT /ws"`.
     pub requests: Vec<String>,
@@ -546,8 +549,14 @@ impl Connect for FakeService {
             })?
         };
         let (client, server) = loopback();
+        let closed = Arc::new(Mutex::new(None));
+        let client = Client {
+            inner: client,
+            closed: closed.clone(),
+        };
         let guarded = Guarded {
             inner: server,
+            closed,
             service: self.clone(),
             token: token.to_owned(),
             waiting: None,
@@ -575,10 +584,39 @@ impl Connect for FakeService {
     }
 }
 
+/// The close frame a connection was closed with: the loopback has none, so the service's end
+/// puts it here and the front's end gives it as a WebSocket does.
+type Closed = Arc<Mutex<Option<TransportError>>>;
+
+/// The front's end of a data connection: the loopback, with the close frame.
+struct Client {
+    inner: Loopback,
+    closed: Closed,
+}
+
+impl DataTransport for Client {
+    async fn send(&mut self, text: String) -> Result<(), TransportError> {
+        self.inner.send(text).await
+    }
+
+    async fn recv(&mut self) -> Result<Option<String>, TransportError> {
+        self.inner.recv().await
+    }
+
+    fn closed_with(&self) -> Option<TransportError> {
+        self.closed
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+}
+
 /// The service's end of a data connection: it notes every request, holds the one a test asked
 /// it to hold, and, as the service does, carries a request out only while its token stands.
 struct Guarded {
     inner: Loopback,
+    /// The close frame of the connection, for the front's end ([`Client`]).
+    closed: Closed,
     service: FakeService,
     token: String,
     /// A request read and not yet handed on (held, with its hold when it is a late one).
@@ -647,14 +685,30 @@ impl DataTransport for Guarded {
             release.notified().await;
         }
         let (text, _) = self.waiting.take().expect("a request");
-        let state = self.service.state();
-        if state.offline {
+        let (offline, ended, close) = {
+            let mut state = self.service.state();
+            let ended = !state.tokens.iter().any(|(t, _)| *t == self.token);
+            (state.offline, ended, state.close_next.take())
+        };
+        if offline {
             return Err(TransportError::new("connection reset"));
         }
-        if !state.tokens.iter().any(|(t, _)| *t == self.token) {
-            return Ok(None); // the session ended: the connection is closed
+        if let Some(code) = close {
+            self.close_with(code, "closed by the test").await;
+            return Ok(None);
+        }
+        if ended {
+            // the session ended: the connection is closed, as the service closes it
+            self.close_with(crate::remote::SESSION_ENDED, "the session has ended")
+                .await;
+            return Ok(None);
         }
         Ok(Some(text))
+    }
+
+    async fn close_with(&mut self, code: u16, reason: &str) {
+        *self.closed.lock().unwrap_or_else(|e| e.into_inner()) =
+            Some(TransportError::closed(code, reason));
     }
 }
 

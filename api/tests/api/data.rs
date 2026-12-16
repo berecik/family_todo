@@ -625,6 +625,50 @@ async fn create_a_todo() {
     assert_eq!(todo::Model::objects(app.store()).count().await.unwrap(), 5);
 }
 
+/// `todo.save()` of a row read before another change (django_orm_bridge 0.5.1): `updated` is
+/// the database's (`auto_now`, read-only in the policy), so the stale value the row carries is
+/// ignored and the save is carried out; 0.5.0 refused it as `todos.Todo.updated: not allowed`.
+/// `created` (`auto_now_add`) likewise. What the stale row says of other fields is written, as
+/// Django's `save()` writes them.
+#[tokio::test]
+async fn a_todo_read_before_another_change_is_saved() {
+    let app = TestApp::start().await;
+    let store = app.data("anna").await;
+    let milk = app.world.todo("Milk");
+    let read = store.get::<todo::Model>(milk).await.unwrap().unwrap();
+    let done = todo::Changes {
+        done: Some(true),
+        ..Default::default()
+    };
+    let changed = store.update::<todo::Model>(milk, done).await.unwrap();
+    assert!(changed.updated > read.updated);
+    let mut stale = read.clone();
+    stale.title = "Oat milk".to_owned();
+    let saved = store.save(stale).await.unwrap();
+    assert_eq!((saved.title.as_str(), saved.done), ("Oat milk", read.done));
+    let stored = todo::Model::objects(app.store())
+        .get(todo::fields::ID.exact(milk))
+        .await
+        .unwrap();
+    assert!(
+        stored.updated > changed.updated,
+        "auto_now: set by this save"
+    );
+    assert_eq!(stored.created, read.created);
+    // a value of its own for `updated` is not taken either: the database's time, never the one
+    // sent (and the answer is the same whatever was sent, so it tells nothing of the stored one)
+    let mut forged = stored.clone();
+    forged.updated = read.updated;
+    forged.title = "Milk".to_owned();
+    let saved = store.save(forged).await.unwrap();
+    let stored_again = todo::Model::objects(app.store())
+        .get(todo::fields::ID.exact(milk))
+        .await
+        .unwrap();
+    assert!(stored_again.updated > stored.updated);
+    assert_eq!(saved.updated, stored_again.updated);
+}
+
 /// `PATCH /todos/{id}`.
 #[tokio::test]
 async fn change_a_todo() {
@@ -764,30 +808,41 @@ async fn change_a_todo() {
             .unwrap_err();
         assert_eq!(refused["kind"], kind, "{changes}: {refused}");
     }
-    // NOT NULL in Django: a null for `title` or `done` never reaches the row. (The first API
-    // answered 422; the bridge's protocol reads a null for a field that cannot be null as "not
-    // changed": the request is answered with the row as it is. Reported to the library.)
+    // NOT NULL in Django: a null for `title` or `done` is refused, naming the field
+    // (django_orm_bridge 0.5.1; 0.5.0 read it as "not changed" and answered with the row as it
+    // was). The same for an insert.
     for changes in [
         json!({"done": null}),
         json!({"title": null}),
         json!({"title": null, "done": null}),
     ] {
-        let answered = raw
+        let refused = raw
             .ask(
                 "update",
                 json!({"model": "todos.Todo", "pk": milk, "changes": changes}),
             )
             .await
-            .unwrap();
-        assert_eq!(
-            (
-                answered["row"]["title"].clone(),
-                answered["row"]["done"].clone()
-            ),
-            (json!("Oat milk"), json!(true)),
-            "{changes}"
+            .unwrap_err();
+        assert_eq!(refused["error"]["kind"], "bad_json", "{changes}: {refused}");
+        assert!(
+            refused["error"]["what"]
+                .as_str()
+                .is_some_and(|what| what.contains("which is not nullable")),
+            "{changes}: {refused}"
         );
     }
+    let new = json!({"list_id": app.world.list("Groceries"), "title": null});
+    let refused = raw
+        .ask("insert", json!({"model": "todos.Todo", "new": new}))
+        .await
+        .unwrap_err();
+    assert_eq!(refused["error"]["kind"], "bad_json", "{refused}");
+    assert!(
+        refused["error"]["what"]
+            .as_str()
+            .is_some_and(|what| what.contains("`title`, which is not nullable")),
+        "{refused}"
+    );
     let last = todo::Model::objects(app.store())
         .get(todo::fields::ID.exact(milk))
         .await
@@ -1510,6 +1565,74 @@ async fn the_connection_of_an_ended_session_is_closed_with_the_code_4401() {
             assert_eq!(frame.reason.as_str(), "the session has ended");
         }
         other => panic!("not a close: {other:?}"),
+    }
+}
+
+/// What a front holds learns why its connection ended (django_orm_bridge 0.5.1): the close code
+/// reaches `RemoteStore::closed_with`, so an ended session (4401) is told from a network loss.
+#[tokio::test]
+async fn a_front_learns_from_the_close_code_that_its_session_ended() {
+    let app = TestApp::start().await;
+    let anna = app.token("anna").await;
+    let store = app.data_as(&anna).await;
+    assert!(!list_titles(&store).await.is_empty());
+    assert_eq!(store.closed_with(), None, "open");
+    expire(&app, &anna).await;
+    let refused = todo_list::Model::objects(&store)
+        .values_list(todo_list::fields::TITLE)
+        .await
+        .unwrap_err();
+    assert!(matches!(refused, StoreError::Unavailable(_)), "{refused:?}");
+    let closed = store.closed_with().expect("the close frame");
+    assert_eq!(
+        closed.close_code(),
+        Some(family_todo_api::data::SESSION_ENDED)
+    );
+    assert_eq!(closed.close_reason(), Some("the session has ended"));
+}
+
+/// A frame the service will not read ends the connection with a close frame that says why, not
+/// with a reset: 1003 for a binary frame, 1009 for a message over the limit (one a little over:
+/// `serve`'s own refusal; one over twice the limit: the WebSocket's), 1008 as before.
+#[tokio::test]
+async fn a_frame_the_service_will_not_read_is_answered_with_a_close_code() {
+    use futures_util::{SinkExt, StreamExt};
+    use tokio_tungstenite::tungstenite::Message;
+    use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+    let app = TestApp::start().await;
+    let anna = app.token("anna").await;
+    let limit = django_orm_bridge::remote::Limits::default().message_bytes;
+    let padded = |bytes: usize| {
+        let ask = json!({"id": 1, "op": "count", "model": "todos.Todo", "query": {}});
+        let mut text = ask.to_string();
+        text.push_str(&" ".repeat(bytes - text.len()));
+        Message::text(text)
+    };
+    for (frame, code) in [
+        (Message::binary(vec![1u8, 2, 3]), 1003),
+        (padded(limit + 10), 1009),
+        (padded(2 * limit + 10), 1009),
+    ] {
+        let mut request = app.ws_url().await.into_client_request().unwrap();
+        request
+            .headers_mut()
+            .insert("Authorization", format!("Bearer {anna}").parse().unwrap());
+        let (mut stream, _) = tokio_tungstenite::connect_async(request).await.unwrap();
+        let hello = json!({"hello": {"protocol": 1, "schema": family_todo_models::remote::SCHEMA}});
+        stream.send(Message::text(hello.to_string())).await.unwrap();
+        assert!(stream.next().await.unwrap().unwrap().is_text());
+        stream.send(frame).await.unwrap();
+        let closed = loop {
+            match tokio::time::timeout(Duration::from_secs(30), stream.next())
+                .await
+                .expect("no close within 30 s")
+            {
+                Some(Ok(Message::Close(frame))) => break frame,
+                Some(Ok(Message::Text(_))) => continue, // serve's `closing` message
+                other => panic!("{code}: not a close frame: {other:?}"),
+            }
+        };
+        assert_eq!(closed.map(|f| u16::from(f.code)), Some(code));
     }
 }
 

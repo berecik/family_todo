@@ -135,7 +135,8 @@ impl django_orm_bridge::BridgeModel for Model {
             "created",
             django_orm_bridge::FieldKind::DateTime,
             false,
-        ),
+        )
+        .auto_now_add(),
     ];
     const RELATIONS: &'static [django_orm_bridge::RelationMeta] = &[
         django_orm_bridge::RelationMeta::new(

@@ -274,7 +274,8 @@ impl django_orm_bridge::BridgeModel for Model {
             "created",
             django_orm_bridge::FieldKind::DateTime,
             false,
-        ),
+        )
+        .auto_now_add(),
         django_orm_bridge::FieldMeta::new(
             "expires",
             "expires",

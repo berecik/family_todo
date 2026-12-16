@@ -78,7 +78,7 @@ runs only with `DEBUG` on, and keeps the password of demo users that exist alrea
 | `todos.TodoList` | `family`, `title`, `created_by`, `created` | `open_count` (expression): todos not done |
 | `todos.Todo` | `list`, `title`, `done`, `due`, `assigned_to`, `created_by`, `created`, `updated` | `label` (shared): title, with "✓ " when done; `is_assigned` (shared) |
 | `accounts.AuthToken` | `user`, `token_hash` (unique), `password_fingerprint`, `created`, `expires`, `last_used` | |
-| `families.Invitation` | `family`, `email`, `role`, `invited_by`, `token_hash` (unique, secret), `created`, `expires` (7 days, a database default), `accepted_by`, `accepted_at`, `revoked_at` | `is_pending` (shared): neither accepted nor revoked. `is_open(now)` is a plain method on it (bridge 0.4 translates no parameter and no date comparison; the Rust line is in `models_rs/src/custom/families/invitation.rs`) |
+| `families.Invitation` | `family`, `email`, `role`, `invited_by`, `token_hash` (unique, secret), `created`, `expires` (7 days, a database default), `accepted_by`, `accepted_at`, `revoked_at` | `is_pending` (shared): neither accepted nor revoked. `is_open(now)` is a plain method on it (bridge 0.5.1 translates no member with a parameter; the Rust line is in `models_rs/src/custom/families/invitation.rs`) |
 | `accounts.OutgoingEmail` | `kind`, `to`, `invitation`, `token` (secret, emptied when sent), `created`, `sent_at`, `attempts`, `last_error` | |
 
 The models derive from django_orm_bridge's `SharedModel` (an abstract model without fields).

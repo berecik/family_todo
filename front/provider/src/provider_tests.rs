@@ -350,8 +350,9 @@ async fn a_token_the_service_no_longer_takes_ends_the_session() {
         .await
         .unwrap_err();
     assert_eq!(error.kind, ErrorKind::Unauthorized);
-    // the service closed the connection without carrying the write out, and said why when asked
-    assert_eq!(service.requests(), ["insert todos.Todo", "GET /me"]);
+    // the service closed the connection without carrying the write out, and said why with the
+    // close code (4401, `RemoteStore::closed_with`): nobody had to ask who I am
+    assert_eq!(service.requests(), ["insert todos.Todo"]);
     assert_eq!(service.state().todos.len(), 6);
     // the session is over here too
     assert!(!provider.store.is_connected());
@@ -360,7 +361,90 @@ async fn a_token_the_service_no_longer_takes_ends_the_session() {
         .await
         .unwrap_err();
     assert_eq!(error.kind, ErrorKind::Unauthorized);
-    assert_eq!(service.requests().len(), 2, "nothing more was asked");
+    assert_eq!(service.requests().len(), 1, "nothing more was asked");
+}
+
+/// A connection the service closed with a code that is not about the session (1009, say): the
+/// close frame says so (`RemoteStore::closed_with`), so nobody asks who I am. A read is asked
+/// again on a new connection; a write is reported, never sent again.
+#[tokio::test]
+async fn a_connection_closed_with_another_code_is_not_an_ended_session() {
+    let (provider, service) = logged_in().await;
+    service.state().requests.clear();
+    service.state().close_next = Some(1009);
+    assert_eq!(labels(&provider, 10).await, ["Milk", "Bread", "Apples"]);
+    assert_eq!(
+        service.requests(),
+        [
+            "get todos.TodoList",
+            "CONNECT /ws",
+            "get todos.TodoList",
+            "list todos.Todo"
+        ]
+    );
+    service.state().requests.clear();
+    service.state().close_next = Some(1009);
+    let error = provider
+        .data(app::set_todo_done(&provider.store, 20, true))
+        .await
+        .unwrap_err();
+    assert_eq!(error.kind, ErrorKind::Unavailable);
+    assert!(
+        error.message.contains("may or may not have been saved"),
+        "{}",
+        error.message
+    );
+    assert_eq!(service.requests(), ["update todos.Todo"]);
+    // the session stands
+    assert_eq!(labels(&provider, 10).await, ["Milk", "Bread", "Apples"]);
+}
+
+/// Another close code (1009) while the session had really ended at the service: the code says
+/// nothing of the session, so nobody asks then. A read asks again on a new connection, whose
+/// upgrade is refused, and so notices it in the same call; a write is reported as possibly saved,
+/// and the ended session is noticed at the next call.
+#[tokio::test]
+async fn another_close_code_while_the_session_had_ended_is_noticed_by_the_next_connection() {
+    // a read: in the same call
+    let (provider, service) = logged_in().await;
+    service.state().requests.clear();
+    service.state().tokens.clear();
+    service.state().close_next = Some(1009);
+    let error = provider
+        .data(app::families(&provider.store))
+        .await
+        .unwrap_err();
+    assert_eq!(error.kind, ErrorKind::Unauthorized);
+    assert_eq!(
+        service.requests(),
+        ["list families.Family", "CONNECT /ws", "GET /me"]
+    );
+
+    // a write: reported, never sent again; the next call notices
+    let (provider, service) = logged_in().await;
+    service.state().requests.clear();
+    service.state().tokens.clear();
+    service.state().close_next = Some(1009);
+    let error = provider
+        .data(app::set_todo_done(&provider.store, 20, true))
+        .await
+        .unwrap_err();
+    assert_eq!(error.kind, ErrorKind::Unavailable);
+    assert!(
+        error.message.contains("may or may not have been saved"),
+        "{}",
+        error.message
+    );
+    assert_eq!(service.requests(), ["update todos.Todo"]);
+    let error = provider
+        .data(app::families(&provider.store))
+        .await
+        .unwrap_err();
+    assert_eq!(error.kind, ErrorKind::Unauthorized);
+    assert_eq!(
+        service.requests(),
+        ["update todos.Todo", "CONNECT /ws", "GET /me"]
+    );
 }
 
 #[tokio::test]

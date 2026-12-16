@@ -18,7 +18,7 @@ remote-tokio = ["remote", "django_orm_bridge/remote-tokio"]
 remote-web = ["remote", "django_orm_bridge/remote-web"]
 
 [dependencies]
-django_orm_bridge = "0.5"
+django_orm_bridge = "0.5.1"
 sea-orm = { version = "1.1.20", optional = true, default-features = false, features = ["sqlx-postgres", "runtime-tokio-rustls", "macros", "with-chrono", "with-json", "with-uuid", "with-ipnetwork", "postgres-array", "with-rust_decimal"] }
 serde = { version = "1", features = ["derive"] }
 # float_roundtrip: the parity and serde tests compare floats read from JSON exactly

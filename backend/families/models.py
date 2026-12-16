@@ -117,8 +117,9 @@ class Invitation(SharedModel):
     def is_open(self, now: datetime) -> bool:
         """May still be accepted at `now`: pending and not expired (the end is exclusive).
 
-        Not `@shared`: bridge 0.4 translates no parameter and no datetime comparison, so the Rust
-        side writes this one line by hand (`models_rs/src/custom/families/invitation.rs`), on the
-        generated `is_pending`; `make demo-check` compares the two on the same rows.
+        Not `@shared`: a member with a parameter is not translated (bridge 0.5.1: "unsupported
+        construct: arguments"), so the Rust side writes this one line by hand
+        (`models_rs/src/custom/families/invitation.rs`), on the generated `is_pending`;
+        `make demo-check` compares the two on the same rows.
         """
         return self.is_pending and now < self.expires

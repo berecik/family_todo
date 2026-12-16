@@ -13,14 +13,14 @@ impl sea_orm::ActiveModelBehavior for super::ActiveModel {
     }
 }
 
-/// `Invitation.LIFETIME` of the Django model, in days (also the database default of `expires`). Bridge 0.4
-/// asks a writer for `expires` even though the database has a default, so the service computes
+/// `Invitation.LIFETIME` of the Django model, in days (also the database default of `expires`). Bridge 0.5.1
+/// (as 0.4) asks a writer for `expires` even though the database has a default, so the service computes
 /// it; `api/tests/api/schema.rs` fails when this differs from Django's.
 pub const LIFETIME_DAYS: i64 = 7;
 
 /// `Invitation.is_open(now)` of the Django model: may still be accepted at `now` (pending, and
 /// not expired; the end is exclusive). Written by hand on the generated `is_pending`, because
-/// bridge 0.4 translates no member with a parameter and no datetime comparison; `make demo-check`
+/// bridge 0.5.1 translates no member with a parameter; `make demo-check`
 /// compares it with Django's on the same rows.
 pub trait InvitationOpen: InvitationShared {
     fn is_open(&self, now: django_orm_bridge::types::DateTime) -> bool {

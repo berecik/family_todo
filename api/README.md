@@ -138,19 +138,22 @@ connection, close code 4401; the next upgrade is the 401) and the caller's famil
 invitation accepted or a family left holds for that very request). That check is one statement,
 on the conditions every request is checked on (`auth::valid`), and nothing of it is kept for the
 next request. A connection is also closed the moment its token expires (4401). A front that finds
-its connection gone asks `GET /me`: a 401 is "the session is over", anything else "the service
-was not reached".
+its connection gone reads the close code (`RemoteStore::closed_with`): 4401 is "the session is
+over"; with no close frame (the network) it asks `GET /me`: a 401 is "the session is over",
+anything else "the service was not reached". A frame the service will not read closes the
+connection with a code too: 1003 for a binary frame, 1009 for a message over the limit.
 
 ### The limits of the data API
 
 | Limit | Variable | Default | Over it |
 | --- | --- | --- | --- |
-| Data connections one user has open | `DATA_CONNECTIONS_PER_USER` | 8 | the upgrade is refused: 429 `too_many_connections`. No older connection is closed for it |
+| Data connections one user has open | `DATA_CONNECTIONS_PER_USER` | 8 | the upgrade is refused: 429 `too_many_connections`. No older connection is closed for it. A connection the service closes with a code (4401, 1003, 1008, 1009) keeps its place until the peer answers the close, at most 5 s |
 | A connection that asks nothing | `DATA_IDLE_TIMEOUT_SECS` | 300 | closed, with the reason. A front opens another at its next call, and nobody sees an error |
 | Frames of one connection at once | `DATA_REQUESTS_BURST` | 100 | a request over the rate is answered `unavailable` ("too many requests on this connection: try again in a moment"), is not carried out, and the connection stays. A frame over the rate that has no request id to be answered under closes the connection (close code 1008) |
 | ... and how fast that comes back | `DATA_REQUESTS_PER_SECOND` | 50 | the same |
 | A connection that never greets | (the bridge's) | 30 s | closed |
-| One message | (the bridge's) | 1 MiB | closed, with the reason |
+| One message | (the bridge's) | 1 MiB | closed, with the reason (close code 1009) |
+| A binary frame | (the protocol is text) | none is taken | closed (close code 1003) |
 | Requests of one connection in flight | (the bridge's) | 32 | the next waits (nothing is refused) |
 | Rows of one answer | (the bridge's) | 1 000 | refused, never cut |
 | An answer the client does not take | (the bridge's) | 30 s | closed |
@@ -170,7 +173,7 @@ From the environment; **nothing reads a `.env` file** (see [../.env.example](../
 | `DATABASE_URL` | `postgres://postgres:postgres@127.0.0.1:5455/family_todo` | the database Django migrated |
 | `BIND` | `127.0.0.1:8088` | address and port to listen on |
 | `TOKEN_TTL_DAYS` | `30` | 1 to 365 |
-| `ALLOWED_ORIGINS` | empty: no CORS | origins separated by commas, for the Flutter web build |
+| `ALLOWED_ORIGINS` | empty: no CORS | origins separated by commas, for the web app (`front/web`) served from another origin than the API (built with `VITE_API_URL`) |
 | `RUST_LOG` | `family_todo_api=info,tower_http=info` | log levels |
 | `TRUSTED_PROXY_HEADER` | empty: the connection's peer | behind a reverse proxy: the header it writes the client address in (such as `X-Real-IP`) |
 | `PASSWORD_LOGIN` | `staff` | who `POST /auth/login` lets in: `staff` (only `is_staff` users) or `all` (every active user with a usable password; only with `DEBUG=1`, else the service refuses to start) |
