@@ -40,6 +40,7 @@ It exits 1 when any check fails; its database is dropped after a run that passed
 one that failed (until the next run). Passwords and tokens are never printed.
 """
 
+import base64
 import hashlib
 import http.cookiejar
 import json
@@ -463,6 +464,133 @@ class Http:
         return status, (json.loads(text) if text else None)
 
 
+class Closed(Exception):
+    """A connection of the data API that the service closed; `code` is the close frame's."""
+
+    def __init__(self, code: int | None):
+        super().__init__(f"closed ({code})")
+        self.code = code
+
+
+class Data:
+    """One connection of the service's data API (`GET /ws`), spoken by hand: a WebSocket
+    (RFC 6455, the standard library has no client) carrying django_orm_bridge's protocol 1 as
+    JSON text. The check asks the service what a front's `RemoteStore` asks, without any of the
+    front's code: `ask("list", model="todos.Todo", query={...})` gives `("ok", answer)` or
+    `("error", error)`. Every message received is kept in `bodies` (the same list as `Http`'s),
+    to look for secrets in them at the end."""
+
+    SCHEMA = re.search(r'pub const SCHEMA: &str = "([0-9a-f]+)";', (MODELS / "src" / "remote.rs").read_text()).group(1)
+
+    def __init__(self, api: Http, token: str | None, greet: bool = True):
+        self.bodies = api.bodies
+        self.next = 0
+        url = urllib.parse.urlsplit(api.base)
+        self.socket = socket.create_connection((url.hostname, url.port), timeout=30)
+        key = base64.b64encode(secrets.token_bytes(16)).decode()
+        lines = [
+            "GET /ws HTTP/1.1",
+            f"Host: {url.netloc}",
+            "Upgrade: websocket",
+            "Connection: Upgrade",
+            f"Sec-WebSocket-Key: {key}",
+            "Sec-WebSocket-Version: 13",
+        ]
+        if token is not None:
+            # as on every request; never in the address
+            lines.append(f"Authorization: Bearer {token}")
+        self.socket.sendall(("\r\n".join(lines) + "\r\n\r\n").encode())
+        head = b""
+        while b"\r\n\r\n" not in head:
+            more = self.socket.recv(1)
+            if not more:
+                break
+            head += more
+        self.status = int(head.split(b" ", 2)[1]) if head.startswith(b"HTTP/1.1 ") else 0
+        self.welcome = None
+        if self.status == 101 and greet:
+            self.send({"hello": {"protocol": 1, "schema": self.SCHEMA}})
+            self.welcome = self.receive()
+
+    @classmethod
+    def refused(cls, api: Http, token: str | None) -> int:
+        """The status of an upgrade request with this token (101: accepted)."""
+        connection = cls(api, token)
+        connection.close()
+        return connection.status
+
+    def send(self, message) -> None:
+        payload = json.dumps(message).encode()
+        mask = secrets.token_bytes(4)
+        size = len(payload)
+        if size < 126:
+            head = bytes([0x81, 0x80 | size])
+        elif size < 1 << 16:
+            head = bytes([0x81, 0x80 | 126]) + size.to_bytes(2, "big")
+        else:
+            head = bytes([0x81, 0x80 | 127]) + size.to_bytes(8, "big")
+        self.socket.sendall(head + mask + bytes(b ^ mask[i % 4] for i, b in enumerate(payload)))
+
+    def read(self, count: int) -> bytes:
+        data = b""
+        while len(data) < count:
+            more = self.socket.recv(count - len(data))
+            if not more:
+                raise Closed(None)
+            data += more
+        return data
+
+    def receive(self):
+        """The next message, as JSON. `Closed` when the service closed the connection."""
+        text = b""
+        while True:
+            first, second = self.read(2)
+            size = second & 0x7F
+            if size == 126:
+                size = int.from_bytes(self.read(2), "big")
+            elif size == 127:
+                size = int.from_bytes(self.read(8), "big")
+            payload = self.read(size)
+            opcode = first & 0x0F
+            if opcode == 0x8:
+                raise Closed(int.from_bytes(payload[:2], "big") if len(payload) >= 2 else None)
+            if opcode in (0x9, 0xA):  # ping, pong
+                continue
+            text += payload
+            if first & 0x80:
+                self.bodies.append(text.decode())
+                return json.loads(text)
+
+    def ask(self, op: str, **keys):
+        self.next += 1
+        self.send({"id": self.next, "op": op, **keys})
+        answer = self.receive()
+        if answer.get("id") != self.next:
+            raise RuntimeError(f"the data API answered request {answer.get('id')}, not {self.next}")
+        return ("ok", answer["ok"]) if "ok" in answer else ("error", answer["error"])
+
+    def rows(self, model: str, **where) -> list[dict]:
+        """The rows of `model` whose fields equal `where`, in the model's own ordering."""
+        conds = [{"lookup": {"field": field, "op": "exact", "value": value}} for field, value in where.items()]
+        query = {} if not conds else {"filter": conds[0] if len(conds) == 1 else {"and": conds}}
+        kind, answer = self.ask("list", model=model, query=query)
+        return answer["rows"] if kind == "ok" else []
+
+    def open_count(self, list_id):
+        kind, answer = self.ask("expression_values", model="todos.TodoList", name="open_count", pks=[list_id])
+        values = dict(map(tuple, answer["values"])) if kind == "ok" else {}
+        return values.get(list_id)
+
+    def close(self) -> None:
+        try:
+            self.socket.close()
+        except OSError:
+            pass
+
+
+NOT_ALLOWED = lambda label: ("error", {"kind": "refused", "message": f"{label}: not allowed"})  # noqa: E731
+
+
 def code(answer) -> str:
     status, body = answer
     return f"{status} {(body or {}).get('error', {}).get('code', '') if isinstance(body, dict) else ''}".strip()
@@ -673,109 +801,200 @@ def run_checks(check: Checks, env, work: Path, password: str, api: Http, admin_u
         str(sorted(me.get("user", {}))),
     )
 
-    status, lists = api("GET", f"/families/{demo.id}/lists", token=mom)
-    lists = lists if isinstance(lists, list) else []
+    # --- the data API: the models through GET /ws, asked as a front's RemoteStore asks ---
+    check("api", "data API: no token -> the upgrade is refused, 401", Data.refused(api, None) == 401)
+    check("api", "data API: a made-up token -> 401", Data.refused(api, "x" * 43) == 401)
+    data = Data(api, mom)
+    check(
+        "api",
+        "data API: the token on the upgrade, then the handshake on the generated crate's schema hash",
+        data.status == 101 and (data.welcome or {}).get("welcome", {}).get("schema") == Data.SCHEMA,
+        f"{data.status} {data.welcome}",
+    )
+    for what, first_message in [
+        ("a request before the hello", {"id": 1, "op": "count", "model": "todos.Todo", "query": {}}),
+        ("a hello of other models", {"hello": {"protocol": 1, "schema": "0" * 64}}),
+    ]:
+        ungreeted = Data(api, mom, greet=False)
+        ungreeted.send(first_message)
+        try:
+            first = ungreeted.receive()
+        except Closed:
+            first = {}
+        check(
+            "api",
+            f"data API: {what} is not served",
+            not ({"ok", "welcome"} & set(first)),
+            str(first)[:100],
+        )
+        ungreeted.close()
+
+    families = data.rows("families.Family")
+    check("api", "families: the user's own, Django's rows", families == [{"id": demo.id, "name": demo.name}], str(families))
+    memberships = data.rows("families.Membership", family_id=demo.id)
+    people = {u["id"]: u for u in data.rows("auth.User")}
+    members = {(people.get(m["user_id"], {}).get("username"), m["role"]) for m in memberships}
+    check(
+        "api",
+        "members: the family's memberships and their users, as rows",
+        members == {(m.user.username, m.role) for m in Membership.objects.filter(family=demo)},
+        str(sorted(members, key=str)),
+    )
+    check(
+        "api",
+        "a user on the wire is id, names and last_login only; the neighbour is not shown",
+        bool(people)
+        and all(set(u) == {"id", "username", "first_name", "last_name", "last_login"} for u in people.values())
+        and users["demo_neighbour"].id not in people,
+        str(sorted({k for u in people.values() for k in u})),
+    )
+
+    lists = data.rows("todos.TodoList", family_id=demo.id)
     expected = list(TodoList.objects.filter(family=demo).values_list("id", flat=True))  # Meta.ordering
     check(
         "api",
         "lists: Django's rows in Django's ordering",
-        status == 200 and [x["id"] for x in lists] == expected,
-        f"{status} {lists and [x['id'] for x in lists]} {expected}",
+        [x["id"] for x in lists] == expected,
+        f"{lists and [x['id'] for x in lists]} {expected}",
     )
+    kind, counts = data.ask("expression_values", model="todos.TodoList", name="open_count", pks=expected)
     check(
         "api",
         "lists: open_count = Django's @expression",
-        status == 200 and all(x["open_count"] == django_open_counts()[x["id"]] for x in lists),
+        kind == "ok" and dict(map(tuple, counts["values"])) == {pk: django_open_counts()[pk] for pk in expected},
+        str(counts)[:120],
     )
 
-    status, detail = api("GET", f"/lists/{groceries.id}", token=mom)
-    detail_todos = (detail or {}).get("todos", []) if isinstance(detail, dict) else []
+    detail_todos = data.rows("todos.Todo", list_id=groceries.id)
     rows = rows_by_pk(work, env, "todos.Todo")
     order = list(groceries.todos.values_list("id", flat=True))  # Todo.Meta.ordering
+    check("api", "a list's todos in Django's ordering", [t["id"] for t in detail_todos] == order)
     check(
         "api",
-        "list detail: todos in Django's ordering",
-        status == 200 and [t["id"] for t in detail_todos] == order,
-        f"{status}",
-    )
-    check(
-        "api",
-        "list detail: each todo is Django's row (JSON form)",
-        status == 200 and bool(detail_todos) and all(t == rows.get(t["id"]) for t in detail_todos),
+        "each todo is Django's row (JSON form)",
+        bool(detail_todos) and all(t == rows.get(t["id"]) for t in detail_todos),
     )
 
-    status, made = api("POST", f"/families/{demo.id}/lists", token=mom, body={"title": "  Weekend  "})
-    made = made or {}
+    untrimmed = data.ask("insert", model="todos.TodoList", new={"family_id": demo.id, "title": "  Weekend  "})
+    check(
+        "api",
+        "a title with spaces at its ends is refused by the database's rule (Django's constraint), with no words of it",
+        untrimmed[0] == "error" and untrimmed[1].get("kind") == "backend" and "constraint" not in str(untrimmed)
+        and not TodoList.objects.filter(title__contains="Weekend").exists(),
+        str(untrimmed),
+    )
+    kind, made = data.ask(
+        "insert", model="todos.TodoList", new={"family_id": demo.id, "title": "Weekend", "created_by_id": users["demo_kid"].id}
+    )
+    made = made.get("row") or {} if kind == "ok" else {}
     in_django = TodoList.objects.filter(pk=made.get("id")).values("title", "created_by_id", "family_id").first()
     check(
         "api",
-        "create a list -> 201, Django reads it (title trimmed, created_by)",
-        status == 201
+        "create a list: Django reads it; created_by is the caller, whatever the request says",
+        kind == "ok"
         and in_django == {"title": "Weekend", "created_by_id": users["demo_mom"].id, "family_id": demo.id},
-        f"{status} {in_django}",
+        f"{kind} {in_django}",
     )
     weekend = made.get("id")
 
     due = (timezone.localdate() + timedelta(days=3)).isoformat()
-    status, todo = api(
-        "POST",
-        f"/lists/{weekend}/todos",
-        token=mom,
-        body={"title": "Bake", "due": due, "assigned_to_id": users["demo_kid"].id},
+    kind, todo = data.ask(
+        "insert",
+        model="todos.Todo",
+        new={"list_id": weekend, "title": "Bake", "due": due, "assigned_to_id": users["demo_kid"].id},
     )
-    todo = todo or {}
+    todo = todo.get("row") or {} if kind == "ok" else {}
     bake = Todo.objects.filter(pk=todo.get("id")).first()
     check(
         "api",
-        "create a todo -> 201, Django reads due and assignee",
-        status == 201
+        "create a todo: Django reads due, assignee and who made it",
+        kind == "ok"
         and bake is not None
         and bake.due.isoformat() == due
         and bake.assigned_to_id == users["demo_kid"].id
+        and bake.created_by_id == users["demo_mom"].id
         and bake.is_assigned
         and bake.label == "Bake",
-        f"{status}",
+        f"{kind}",
     )
     check(
         "api",
-        "a new list: open_count 1 in the API and in Django",
-        open_count_via_api(api, weekend, mom) == 1 == django_open_counts().get(weekend),
+        "a new list: open_count 1 in the data API and in Django",
+        data.open_count(weekend) == 1 == django_open_counts().get(weekend),
     )
 
     before = bake.updated if bake else None
     time.sleep(0.01)
-    status, _ = api("PATCH", f"/todos/{todo.get('id')}", token=mom, body={"done": True})
+    kind, _ = data.ask("update", model="todos.Todo", pk=todo.get("id"), changes={"done": True})
     bake = Todo.objects.filter(pk=todo.get("id")).first()
     check(
         "api",
-        "PATCH done -> 200; Django: done, label '✓ Bake', open_count 0",
-        status == 200
+        "update done; Django: done, label '✓ Bake', open_count 0",
+        kind == "ok"
         and bake is not None
         and bake.done
         and bake.label == "✓ Bake"
         and django_open_counts().get(weekend) == 0
-        and open_count_via_api(api, weekend, mom) == 0,
-        f"{status}",
+        and data.open_count(weekend) == 0,
+        f"{kind}",
     )
     check(
         "api",
-        "PATCH moves Todo.updated on (auto_now)",
+        "an update moves Todo.updated on (auto_now)",
         bake is not None and before is not None and bake.updated > before,
         f"{before} -> {bake and bake.updated}",
     )
-    no_member = api("PATCH", f"/todos/{todo.get('id')}", token=mom, body={"assigned_to_id": users["demo_neighbour"].id})
-    check(
-        "api",
-        "assigning another family's user -> 422 not_a_family_member",
-        code(no_member) == "422 not_a_family_member",
-        code(no_member),
+    no_member = data.ask(
+        "update", model="todos.Todo", pk=todo.get("id"), changes={"assigned_to_id": users["demo_neighbour"].id}
     )
-    unknown_field = api("PATCH", f"/todos/{todo.get('id')}", token=mom, body={"done": True, "list_id": 1})
-    check("api", "an unknown field -> 422 invalid_body", code(unknown_field) == "422 invalid_body", code(unknown_field))
     check(
         "api",
-        "PATCH title null -> 422 validation_failed",
-        code(api("PATCH", f"/todos/{todo.get('id')}", token=mom, body={"title": None})) == "422 validation_failed",
+        "assigning another family's user -> refused, and still assigned to the kid in Django",
+        no_member == NOT_ALLOWED("todos.Todo")
+        and Todo.objects.get(pk=todo.get("id")).assigned_to_id == users["demo_kid"].id,
+        str(no_member),
+    )
+    unknown_field = data.ask("update", model="todos.Todo", pk=todo.get("id"), changes={"done": True, "colour": "red"})
+    check(
+        "api",
+        "an unknown field -> refused (bad_json)",
+        unknown_field[0] == "error" and unknown_field[1].get("error", {}).get("kind") == "bad_json",
+        str(unknown_field),
+    )
+    for field, value in [("created_by_id", users["demo_dad"].id), ("updated", "2020-01-01T00:00:00+00:00")]:
+        fixed = data.ask("update", model="todos.Todo", pk=todo.get("id"), changes={field: value})
+        check("api", f"{field} is not a client's to change", fixed == NOT_ALLOWED(f"todos.Todo.{field}"), str(fixed))
+    data.ask("update", model="todos.Todo", pk=todo.get("id"), changes={"title": None})
+    check(
+        "api",
+        "a null title never reaches the row (Django: still 'Bake')",
+        Todo.objects.get(pk=todo.get("id")).title == "Bake",
+    )
+    for label in ["accounts.AuthToken", "accounts.OutgoingEmail"]:
+        denied = data.ask("list", model=label, query={})
+        check("api", f"{label} is not served", denied == NOT_ALLOWED(label), str(denied))
+    joining = data.ask(
+        "insert",
+        model="families.Membership",
+        new={"family_id": neighbours.id, "user_id": users["demo_mom"].id, "role": "parent"},
+    )
+    check(
+        "api",
+        "a membership is not written through the data API (joining is by invitation)",
+        joining == NOT_ALLOWED("families.Membership")
+        and not Membership.objects.filter(family=neighbours, user=users["demo_mom"]).exists(),
+        str(joining),
+    )
+    by_password = data.ask(
+        "list",
+        model="auth.User",
+        query={"filter": {"lookup": {"field": "password", "op": "startswith", "value": "pbkdf2"}}},
+    )
+    check(
+        "api",
+        "a secret field cannot be asked about",
+        by_password[0] == "error" and by_password[1].get("error", {}).get("kind") == "secret",
+        str(by_password),
     )
 
     # across families
@@ -783,49 +1002,86 @@ def run_checks(check: Checks, env, work: Path, password: str, api: Http, admin_u
         "token"
     )
     check("api", "login demo_neighbour", bool(neighbour))
+    theirs = Data(api, neighbour)
     milk = Todo.objects.get(title="Milk")
     garden = TodoList.objects.get(family=neighbours)
-    status, own = api("GET", f"/families/{neighbours.id}/lists", token=neighbour)
-    own = own if isinstance(own, list) else []
-    check("api", "neighbour: own family's lists", status == 200 and [x["id"] for x in own] == [garden.id], str(status))
-    refusals = [
-        ("GET", f"/families/{demo.id}/lists", None),
-        ("POST", f"/families/{demo.id}/lists", {"title": "Mine now"}),
-        ("GET", f"/lists/{groceries.id}", None),
-        ("POST", f"/lists/{groceries.id}/todos", {"title": "Mine now"}),
-        ("PATCH", f"/todos/{milk.id}", {"done": False}),
-        ("DELETE", f"/todos/{milk.id}", None),
-        ("DELETE", f"/lists/{groceries.id}", None),
-    ]
+    own = theirs.rows("todos.TodoList")
+    check("api", "neighbour: every list they read is their own family's", [x["id"] for x in own] == [garden.id], str(own))
     snapshot = (TodoList.objects.count(), Todo.objects.count(), Todo.objects.get(pk=milk.id).done)
-    for method, path, body in refusals:
-        answer = api(method, path, token=neighbour, body=body)
-        check("api", f"neighbour: {method} {path} -> 404 not_found", code(answer) == "404 not_found", code(answer))
+    nothing = {"total": 0, "by_model": []}
+    via_todos = {"filter": {"via": {"relation": "todos", "cond": {"lookup": {"field": "title", "op": "exact", "value": "Milk"}}}}}
+    attempts = [
+        ("the other family's lists by a query", ("list", {"model": "todos.TodoList", "query": {"filter": {"lookup": {"field": "family_id", "op": "exact", "value": demo.id}}}}), ("ok", {"rows": []})),
+        ("a list of theirs by its key", ("get", {"model": "todos.TodoList", "pk": groceries.id}), ("ok", {"row": None})),
+        ("a todo of theirs by its key", ("get", {"model": "todos.Todo", "pk": milk.id}), ("ok", {"row": None})),
+        ("their lists through a condition on the todos", ("count", {"model": "todos.TodoList", "query": via_todos}), ("ok", {"count": 0})),
+        ("the count of a list of theirs", ("expression_values", {"model": "todos.TodoList", "name": "open_count", "pks": [groceries.id]}), ("ok", {"values": []})),
+        ("a list into their family", ("insert", {"model": "todos.TodoList", "new": {"family_id": demo.id, "title": "Mine now"}}), NOT_ALLOWED("todos.TodoList")),
+        ("a todo into their list", ("insert", {"model": "todos.Todo", "new": {"list_id": groceries.id, "title": "Mine now"}}), NOT_ALLOWED("todos.Todo")),
+        ("a change of their todo", ("update", {"model": "todos.Todo", "pk": milk.id, "changes": {"done": False}}), ("error", {"kind": "does_not_exist", "model": "todos.Todo"})),
+        ("a delete of their todo", ("delete", {"model": "todos.Todo", "pk": milk.id}), ("ok", {"deleted": nothing})),
+        ("a delete of their list", ("delete", {"model": "todos.TodoList", "pk": groceries.id}), ("ok", {"deleted": nothing})),
+        ("a bulk delete of every todo named Milk", ("delete_where", {"model": "todos.Todo", "query": {"filter": {"lookup": {"field": "title", "op": "exact", "value": "Milk"}}}}), ("ok", {"deleted": nothing})),
+    ]
+    for what, (op, keys), expected_answer in attempts:
+        answer = theirs.ask(op, **keys)
+        check("api", f"neighbour: {what} -> as if it were not there", answer == expected_answer, str(answer)[:120])
+    moved = theirs.rows("todos.Todo")
+    if moved:
+        out = theirs.ask("update", model="todos.Todo", pk=moved[0]["id"], changes={"list_id": groceries.id})
+        check(
+            "api",
+            "neighbour: moving a todo of their own into the other family's list -> refused, undone",
+            out == NOT_ALLOWED("todos.Todo") and Todo.objects.get(pk=moved[0]["id"]).list_id == garden.id,
+            str(out),
+        )
     check(
         "api",
         "neighbour: nothing of the other family changed in Django",
         (TodoList.objects.count(), Todo.objects.count(), Todo.objects.get(pk=milk.id).done) == snapshot,
     )
-    missing = api("GET", "/lists/999999", token=mom)
-    check("api", "a missing id -> the same 404", code(missing) == "404 not_found", code(missing))
+    missing = theirs.ask("update", model="todos.Todo", pk=999999, changes={"done": False})
+    check(
+        "api",
+        "a missing id -> the same answer as another family's",
+        missing == ("error", {"kind": "does_not_exist", "model": "todos.Todo"}),
+        str(missing),
+    )
+    theirs.close()
 
     # deletes
+    gone = data.ask("delete", model="todos.Todo", pk=todo.get("id"))
     check(
         "api",
-        "DELETE a todo -> 204, gone in Django",
-        api("DELETE", f"/todos/{todo.get('id')}", token=mom)[0] == 204
+        "delete a todo: gone in Django",
+        gone == ("ok", {"deleted": {"total": 1, "by_model": [["todos.Todo", 1]]}})
         and not Todo.objects.filter(pk=todo.get("id")).exists(),
+        str(gone),
     )
-    sweep = api("POST", f"/lists/{weekend}/todos", token=mom, body={"title": "Sweep"})
+    sweep = data.ask("insert", model="todos.Todo", new={"list_id": weekend, "title": "Sweep"})
+    had = Todo.objects.filter(list_id=weekend).exists()
+    kind, cascade = data.ask("delete", model="todos.TodoList", pk=weekend)
     check(
         "api",
-        "DELETE a list with a todo -> 204, it and its todos gone in Django",
-        sweep[0] == 201
-        and Todo.objects.filter(list_id=weekend).exists()
-        and api("DELETE", f"/lists/{weekend}", token=mom)[0] == 204
+        "delete a list with a todo: it and its todos gone in Django (CASCADE)",
+        sweep[0] == "ok"
+        and had
+        and kind == "ok"
+        and cascade["deleted"]["total"] == 2
+        and sorted(map(tuple, cascade["deleted"]["by_model"])) == [("todos.Todo", 1), ("todos.TodoList", 1)]
         and not TodoList.objects.filter(pk=weekend).exists()
         and not Todo.objects.filter(list_id=weekend).exists(),
+        str(cascade),
     )
+
+    def ended(connection: Data) -> str:
+        """What a connection whose session ended answers to its next request."""
+        try:
+            return str(connection.ask("count", model="todos.Todo", query={}))
+        except Closed as closed:
+            return f"closed {closed.code}"
+        finally:
+            connection.close()
 
     # tokens
     dad = (api("POST", "/auth/login", body={"username": "demo_dad", "password": password})[1] or {}).get("token", "")
@@ -837,13 +1093,25 @@ def run_checks(check: Checks, env, work: Path, password: str, api: Http, admin_u
     ):
         raise RuntimeError("no token row for demo_dad's login: the token checks cannot go on")
     check("api", "dad's token works", api("GET", "/me", token=dad)[0] == 200)
+    dads = Data(api, dad)
+    check("api", "dad's data connection answers", dads.ask("count", model="todos.Todo", query={})[0] == "ok")
     AuthToken.objects.filter(pk=row.pk).update(expires=timezone.now() - timedelta(seconds=1))
     check("api", "an expired token -> 401", code(api("GET", "/me", token=dad)) == "401 unauthorized")
+    answered = ended(dads)
+    check(
+        "api",
+        "an expired token: the open data connection is closed at its next request (4401), a new one refused (401)",
+        answered == "closed 4401" and Data.refused(api, dad) == 401,
+        answered,
+    )
     out = manage(env, "purge_expired_tokens")
     check("api", "purge_expired_tokens deletes it", not AuthToken.objects.filter(pk=row.pk).exists(), out.strip())
 
     kid = (api("POST", "/auth/login", body={"username": "demo_kid", "password": password})[1] or {}).get("token", "")
+    kids = Data(api, kid)
     check("api", "logout -> 204", api("POST", "/auth/logout", token=kid)[0] == 204)
+    answered = ended(kids)
+    check("api", "after logout the open data connection is closed (4401)", answered == "closed 4401", answered)
     check(
         "api",
         "after logout the token -> 401, its row gone",
@@ -852,7 +1120,15 @@ def run_checks(check: Checks, env, work: Path, password: str, api: Http, admin_u
     )
 
     dad = (api("POST", "/auth/login", body={"username": "demo_dad", "password": password})[1] or {}).get("token", "")
+    dads = Data(api, dad)
     User.objects.filter(username="demo_dad").update(password=make_password(password + "-new"))
+    answered = ended(dads)
+    check(
+        "api",
+        "a password changed by QuerySet.update: the open data connection is closed (4401), a new one refused (401)",
+        answered == "closed 4401" and Data.refused(api, dad) == 401,
+        answered,
+    )
     check(
         "api",
         "a password changed by QuerySet.update (no signal): the token row stays, the API refuses it",
@@ -874,6 +1150,13 @@ def run_checks(check: Checks, env, work: Path, password: str, api: Http, admin_u
         "api",
         "after the admin's change: the old token -> 401",
         code(api("GET", "/me", token=mom)) == "401 unauthorized",
+    )
+    answered = ended(data)
+    check(
+        "api",
+        "after the admin's change: mom's open data connection is closed (4401), a new one refused (401)",
+        answered == "closed 4401" and Data.refused(api, mom) == 401,
+        answered,
     )
     old = api("POST", "/auth/login", body={"username": "demo_mom", "password": password})
     check("api", "after the admin's change: the old password -> 401", code(old) == "401 invalid_credentials", code(old))
@@ -899,11 +1182,16 @@ def run_checks(check: Checks, env, work: Path, password: str, api: Http, admin_u
     leaked = [
         body
         for body in api.bodies
-        if re.search(r'"(password|token_hash|password_fingerprint|app_secret)"|pbkdf2', body)
+        if re.search(r'"(password|token_hash|password_fingerprint|app_secret|is_staff|is_superuser|date_joined)"\s*:|pbkdf2', body)
         or any(h in body for pair in hashes for h in pair)
         or any(p in body for p in stored)
     ]
-    check("api", f"no secret in any of the {len(api.bodies)} answers", not leaked, f"{len(leaked)} answer(s)")
+    check(
+        "api",
+        f"no secret in any of the {len(api.bodies)} answers (the endpoints' and the data API's)",
+        not leaked,
+        f"{len(leaked)} answer(s)",
+    )
 
     # --- models_rs again, on the rows the API changed ---
     model_layers(check, env, work, "after the API's writes", django_open_counts)
@@ -1047,8 +1335,11 @@ def invitation_checks(check: Checks, env, work: Path, api: Http, password: str, 
         and not invitation.is_open(timezone.now()),
         code(joined),
     )
-    lists = api("GET", f"/families/{demo.id}/lists", token=neighbour)
-    check("api", "the new member reads the family's lists", lists[0] == 200 and len(lists[1] or []) == 2, code(lists))
+    # one data connection, kept through the leave below: the family's rows are the new member's
+    # to read now, and no longer at the first request after leaving, on the same connection
+    joined_data = Data(api, neighbour)
+    lists = joined_data.rows("todos.TodoList", family_id=demo.id)
+    check("api", "the new member reads the family's lists (data API)", len(lists) == 2, str(len(lists)))
 
     # a join is the person's to undo; a family keeps an organiser
     left = api("POST", f"/families/{demo.id}/leave", token=neighbour)
@@ -1058,10 +1349,16 @@ def invitation_checks(check: Checks, env, work: Path, api: Http, password: str, 
         "a member leaves -> 204, the membership is gone (read in Django); leaving again -> 404",
         left[0] == 204
         and not Membership.objects.filter(family=demo, user__username="demo_neighbour").exists()
-        and code(again) == "404 not_found"
-        and code(api("GET", f"/families/{demo.id}/lists", token=neighbour)) == "404 not_found",
+        and code(again) == "404 not_found",
         code(left),
     )
+    check(
+        "api",
+        "after leaving, the same data connection shows nothing of the family at the next request",
+        joined_data.rows("todos.TodoList", family_id=demo.id) == []
+        and joined_data.ask("get", model="families.Family", pk=demo.id) == ("ok", {"row": None}),
+    )
+    joined_data.close()
     home = Family.objects.get(name="Demo neighbours")
     last = api("POST", f"/families/{home.id}/leave", token=neighbour)
     check(
@@ -1138,11 +1435,6 @@ def invitation_checks(check: Checks, env, work: Path, api: Http, password: str, 
     )
     open_link = OutgoingEmail.objects.get(invitation_id=open_id).token
     return [link, revoked_link, expired_link, open_link]
-
-
-def open_count_via_api(api: Http, list_id, token: str):
-    status, body = api("GET", f"/lists/{list_id}", token=token)
-    return body.get("open_count") if status == 200 and isinstance(body, dict) else None
 
 
 def rows_by_pk(work: Path, env, label: str) -> dict:
