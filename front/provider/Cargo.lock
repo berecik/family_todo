@@ -368,6 +368,7 @@ dependencies = [
  "geo-types",
  "geozero",
  "ipnetwork",
+ "js-sys",
  "rust_decimal",
  "serde",
  "serde_json",
@@ -375,6 +376,8 @@ dependencies = [
  "tokio",
  "tokio-tungstenite",
  "uuid",
+ "wasm-bindgen",
+ "web-sys",
 ]
 
 [[package]]
@@ -422,7 +425,6 @@ dependencies = [
  "tsify",
  "wasm-bindgen",
  "wasm-bindgen-futures",
- "web-sys",
 ]
 
 [[package]]
