@@ -42,7 +42,7 @@ use axum::http::header::{AUTHORIZATION, SEC_WEBSOCKET_PROTOCOL};
 use axum::response::{IntoResponse, Response};
 use chrono::Utc;
 use django_orm_bridge::BridgeModel;
-use django_orm_bridge::remote::protocol::{self, Request, WireError};
+use django_orm_bridge::remote::protocol::{self, WireError};
 use django_orm_bridge::remote::transport::{Transport, TransportError};
 use django_orm_bridge::remote::{Limits, serve};
 use django_orm_bridge::types::DateTime;
@@ -377,20 +377,6 @@ impl Guarded {
     }
 }
 
-/// The id of a frame, read exactly as the bridge's `serve` reads it (the same two steps on the
-/// same public types: the frame as a `Request`, else the `id` of whatever JSON object it is, a
-/// whole number), so that what this connection answers itself and what `serve` would have
-/// answered cannot disagree about a frame having one.
-fn request_id(frame: &str) -> Option<u64> {
-    if let Ok(request) = serde_json::from_str::<Request>(frame) {
-        return Some(request.id);
-    }
-    serde_json::from_str::<Value>(frame)
-        .ok()?
-        .get("id")?
-        .as_u64()
-}
-
 /// The answer to the request `id` that came over the connection's rate: `unavailable`, in the
 /// bridge's own form of a response.
 fn refusal(id: u64) -> Option<String> {
@@ -438,7 +424,8 @@ impl Transport for Guarded {
             // never handed to `serve`: not checked, not carried out.
             if self.allowance.take() {
                 self.waiting = Some(text);
-            } else if let Some(answer) = request_id(&text).and_then(refusal) {
+            } else if let Some(answer) = protocol::request_id(&text).and_then(refusal) {
+                // the id exactly as `serve` reads it
                 // it has an id: answered "try again", and the connection stays
                 self.refusals.push_back(answer);
             } else {
