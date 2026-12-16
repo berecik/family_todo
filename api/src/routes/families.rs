@@ -7,7 +7,6 @@
 use axum::extract::State;
 use axum::http::StatusCode;
 use family_todo_models::families::membership;
-use family_todo_models::todos::{todo, todo_list};
 use sea_orm::{ConnectionTrait, DatabaseBackend, Statement};
 
 use super::ApiPath;
@@ -57,17 +56,9 @@ pub async fn leave(
             ));
         }
     }
-    // what was assigned to them in this family is nobody's now (an assignee is a member)
-    todo::Model::objects(&tx)
-        .filter(
-            todo::fields::ASSIGNED_TO_ID.exact(auth.user.id)
-                & todo::fields::LIST.via(todo_list::fields::FAMILY_ID.exact(family_id)),
-        )
-        .update(todo::Changes {
-            assigned_to_id: Some(None),
-            ..Default::default()
-        })
-        .await?;
+    // What was assigned to them in this family is nobody's now (an assignee is a member): the
+    // database does that when the membership's row goes, for every writer (Django's migration
+    // `todos.0005`), so it is not written here a second time.
     mine.delete(&tx).await?;
     tx.commit().await?;
     tracing::info!(family_id, user_id = auth.user.id, "left the family");

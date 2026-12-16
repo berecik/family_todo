@@ -215,6 +215,26 @@ void main() {
       },
     );
 
+    testWidgets(
+      'keeps the rows on the screen while the service cannot be reached',
+      (tester) async {
+        final started = await openGroceries(tester);
+        // nothing is read and nothing written: the write fails, and so does the read after it
+        started.provider.offline = true;
+        await tester.tap(checkbox('Milk'));
+        await tester.pumpAndSettle();
+        expect(find.textContaining("Can't reach the server"), findsWidgets);
+        expect(tester.widget<Checkbox>(checkbox('Milk')).value, isFalse);
+        expect(checkbox('Bread'), findsOneWidget);
+        // back: the next change goes through
+        started.provider.offline = false;
+        await tester.pump(const Duration(milliseconds: 450));
+        await tester.tap(checkbox('Milk'));
+        await tester.pumpAndSettle();
+        expect(find.text('✓ Milk'), findsOneWidget);
+      },
+    );
+
     testWidgets('goes to the login with a notice when the session has ended', (
       tester,
     ) async {

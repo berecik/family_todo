@@ -37,6 +37,16 @@ def user(name):
     return User.objects.get(username=name)
 
 
+def title_probes(op):
+    """The titles of the "titles" operation, as `api/tests/api/schema.rs` makes them: each code
+    point of the ranges alone, at an end and inside a word, then the titles given."""
+    for first, last in op["ranges"]:
+        for code in range(first, last + 1):
+            c = chr(code)
+            yield from (c, c + "a", "a" + c, "a" + c + "b")
+    yield from op["titles"]
+
+
 for op in json.loads(os.environ["FIXTURE_SPEC"]):
     kind = op["op"]
     if kind == "user":
@@ -199,6 +209,25 @@ for op in json.loads(os.environ["FIXTURE_SPEC"]):
                 "token_chars": len(Invitation.issue(family=Family.objects.create(name="probe"), email="p@example.org", role="child", invited_by=None)[1]),
             }
         )
+    elif kind == "titles":  # Django's title rule on what was typed: the title stored, or why not
+        from django.db import transaction
+
+        from todos import titles
+
+        todo_list = TodoList.objects.create(family=Family.objects.create(name="titles"), title="Titles")
+        answers = []
+        for typed in title_probes(op):
+            cleaned = titles.clean(typed)
+            answers.append([cleaned, titles.problem(cleaned)])
+        stored = []
+        for typed in op["stored"]:  # and whether the database takes it as it is
+            try:
+                with transaction.atomic():
+                    Todo.objects.create(list=todo_list, title=typed)
+                stored.append(True)
+            except Exception:
+                stored.append(False)
+        out["values"].append({"answers": answers, "stored": stored})
     else:
         raise ValueError(f"unknown fixture operation {kind!r}")
 

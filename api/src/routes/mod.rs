@@ -1,13 +1,12 @@
 //! The endpoints of docs/design.md ("The API"), and the small pieces they share: the JSON and
-//! path extractors that answer with [`ApiError`], the client address, the user as the API shows
-//! it, and the title and date rules.
+//! path extractors that answer with [`ApiError`], the client address, and the user as the API
+//! shows it. The models themselves (lists, todos, members) are not endpoints: they are served by
+//! the data API ([`crate::data`]).
 
 pub mod auth;
 pub mod families;
 pub mod invitations;
-pub mod lists;
 pub mod me;
-pub mod todos;
 
 use std::convert::Infallible;
 use std::net::{IpAddr, SocketAddr};
@@ -15,9 +14,8 @@ use std::net::{IpAddr, SocketAddr};
 use axum::extract::{ConnectInfo, FromRequest, FromRequestParts};
 use axum::http::HeaderName;
 use axum::http::request::Parts;
-use chrono::{Datelike, NaiveDate};
 use family_todo_models::auth::user;
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::Serialize;
 
 use crate::AppState;
 use crate::error::ApiError;
@@ -126,45 +124,6 @@ fn made_for_a_provider(username: &str) -> bool {
     })
 }
 
-/// The `max_length` of `TodoList.title` and `Todo.title`.
-const MAX_TITLE_CHARS: usize = 200;
-
-/// A title trimmed, 1 to 200 characters, without control characters.
-pub fn title(field: &str, raw: &str) -> Result<String, ApiError> {
-    let title = raw.trim();
-    let chars = title.chars().count();
-    if chars == 0 || chars > MAX_TITLE_CHARS {
-        return Err(ApiError::Validation(format!(
-            "{field}: 1 to {MAX_TITLE_CHARS} characters, not counting spaces at the ends"
-        )));
-    }
-    if title.chars().any(char::is_control) {
-        return Err(ApiError::Validation(format!(
-            "{field}: control characters are not allowed"
-        )));
-    }
-    Ok(title.to_owned())
-}
-
-/// A due date Django can read back (`datetime.date`: years 1 to 9999).
-pub fn due(date: NaiveDate) -> Result<NaiveDate, ApiError> {
-    if (1..=9999).contains(&date.year()) {
-        Ok(date)
-    } else {
-        Err(ApiError::Validation(
-            "due: a date in the years 1 to 9999".into(),
-        ))
-    }
-}
-
-/// For a nullable field of a PATCH body: absent is `None` (unchanged), `null` is `Some(None)`
-/// (cleared), a value is `Some(Some(v))`. Use with `#[serde(default)]`.
-pub fn present<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
-    d: D,
-) -> Result<Option<Option<T>>, D::Error> {
-    Option::<T>::deserialize(d).map(Some)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -207,26 +166,5 @@ mod tests {
             client_addr(&parts(None, &[("x-forwarded-for", "junk")]), Some(&name)),
             None
         );
-    }
-
-    #[test]
-    fn titles() {
-        assert_eq!(title("title", "  Milk ").unwrap(), "Milk");
-        assert_eq!(
-            title("title", &"é".repeat(200)).unwrap().chars().count(),
-            200
-        );
-        assert!(title("title", &"é".repeat(201)).is_err());
-        assert!(title("title", "   ").is_err());
-        assert!(title("title", "").is_err());
-        assert!(title("title", "a\u{0}b").is_err());
-        assert!(title("title", "a\nb").is_err());
-    }
-
-    #[test]
-    fn due_dates() {
-        assert!(due(NaiveDate::from_ymd_opt(2026, 12, 24).unwrap()).is_ok());
-        assert!(due(NaiveDate::from_ymd_opt(10000, 1, 1).unwrap()).is_err());
-        assert!(due(NaiveDate::from_ymd_opt(0, 1, 1).unwrap()).is_err());
     }
 }

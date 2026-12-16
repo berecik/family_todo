@@ -18,8 +18,8 @@ by itself: a family shares todo lists.
 ```
 front   front/      one Rust provider for a React web app (WebAssembly) and a Flutter app:
                     login, the family's lists, todos           (README, "The front layer")
-           |  until bridge 0.5: the first API below; then the bridge's remote store (WebSocket)
-API     api/        Rust (axum): authentication, the todo API, policy
+           |  the bridge's RemoteStore, over a WebSocket (GET /ws)
+API     api/        Rust (axum): authentication; the bridge's data API (serve) under the policy
            |  generated models (models_rs/), SeaOrmStore
 data    backend/    Django: users, families, lists, todos, tokens; migrations; admin
 ```
@@ -48,7 +48,20 @@ token in the platform's secure storage, and uses it from then on.
 
 The app's models derive from the bridge's `SharedModel` (bridge 0.4; no migration). The hashes
 (`auth.User.password`, `AuthToken.token_hash`, `AuthToken.password_fingerprint`) are the bridge's
-secret fields: never in the JSON form of the Rust models, nor in their `Debug` output.
+secret fields: never in the JSON form of the Rust models, nor in their `Debug` output. So is
+everything of `auth.User` but the id and the names (`email`, `is_staff`, `is_superuser`,
+`is_active`, `date_joined`): the data API shows a user to the members of their families, and a
+secret field is how a field stays in the service (`last_login` is nullable, which a secret field
+cannot be, and is shown).
+
+What a row may be is said in Django too, for every writer (a front writes rows directly): a title
+has no space at its ends, shows something and has no control character (`todos/titles.py`: THE
+rule, from which the check constraints and `clean()` are made, and which the generated crate's
+custom file repeats for the fronts' words; a test runs both on the same titles), a due date is one
+Django reads back; an assignee is a member of the todo's family: a write is refused that GIVES
+another one (the Rust policy for the data API, `Todo.clean()` for the admin), a todo that already
+has one stays changeable, and when a membership ends the database unassigns (a trigger, made by a
+Django migration: one rule for Django, the Rust service and a script).
 
 ## Authentication
 
@@ -91,24 +104,48 @@ secret fields: never in the JSON form of the Rust models, nor in their `Debug` o
 ## Who may do what (the policy, in the Rust layer)
 
 A user reaches only the families they are a member of: their lists and todos, and the names
-of the other members. Any member may add, change, complete and delete todos and lists of
-their family. Nobody reaches users, tokens, or other families through the API. In this version
-a child has the same rights as a parent; the role is returned by `/me`. An id the user may not
-reach answers 404, as a missing one; a user id sent by a client (`assigned_to_id`) that is not
-a member of the family answers 422. The rules live in one place, `api/src/policy.rs`.
+of the other members. Any member may add, complete, change and delete todos, and add and delete
+lists, of their family. Nobody reaches tokens, the outbox, other families or their members. In
+this version a child has the same rights as a parent for lists and todos; invitations are an
+organiser's. A row the user may not reach is answered as a missing one; a user id sent by a
+client (`assigned_to_id`) that is not a member of the todo's family is refused, and a todo does
+not move from one family into another. The rules live in
+one place, `api/src/policy.rs`: `policy::data()` is the bridge's `Policy` (nothing is allowed
+that it does not name), evaluated for what the service knows about the caller, never for what a
+client sends.
 
-## The API (first version, until the remote store replaces most of it)
+## The API
 
-`POST /auth/login`, `POST /auth/logout`, `GET /me` (the user and their families),
-`GET /families/{id}/lists`, `POST /families/{id}/lists`, `GET /lists/{id}` (with todos),
-`POST /lists/{id}/todos`, `PATCH /todos/{id}`, `DELETE /todos/{id}`, `DELETE /lists/{id}`.
-JSON in the bridge's JSON form of the models (lists add `open_count`, the `@expression`
-member); users only as `id`, `username`, `first_name`, `last_name`, never with secrets; input
-through small request types that refuse unknown fields. Errors are
-`{"error": {"code": ..., "message": ..., "request_id": ...}}` with stable codes ([api/README.md](../api/README.md)).
-Handlers are written with the generated
-Django-style interface (`Todo::objects(&store).filter(...)`), so the same code can later run
-against another store.
+**Endpoints, for what is not data**: `POST /auth/login`, `POST /auth/logout`, `GET /me` (who am
+I), and those of phase A below (sign-in with a provider, invitations, leaving a family). Errors
+are `{"error": {"code": ..., "message": ..., "request_id": ...}}` with stable codes
+([api/README.md](../api/README.md)); input through small request types that refuse unknown fields.
+
+## The data API
+
+**The data is the models themselves**, served by the bridge: `GET /ws` is a WebSocket on which a
+front's `RemoteStore` asks what a store is asked (`get`, `list`, `count`, `insert`, `update`,
+`delete`, `expression_values`: protocol 1 of django_orm_bridge), and the service answers through
+`serve(transport, &store, &Models, &policy, caller, limits)`. No endpoint is written per model.
+The lists and todos endpoints of the first version are gone.
+
+- **The token is on the upgrade request, never in the address**, and is checked there exactly as
+  on every request: the `Authorization` header (a native client), or, as a browser's WebSocket
+  sets no header, a subprotocol (`family-todo.token.<token>`, offered beside
+  `family-todo.data.v1`, which the service takes; it never echoes the token). A refused token is
+  the same 401, before any WebSocket exists.
+- **A session that ends, ends the connection.** Before every request it carries out, a connection
+  checks its session again, as a request does: a logout, an expired token, a changed password or
+  a deactivated user refuse that request and close the connection (close code 4401). A connection
+  is also closed when its token expires. The caller's families are read again for every request
+  too: an invitation accepted, or a family left, holds from the next request on.
+- **What one user may take**: at most 8 open connections, an idle one closed after 5 minutes,
+  100 frames at once and 50 a second on one connection, each configurable
+  ([api/README.md](../api/README.md#the-limits-of-the-data-api)).
+- **The handshake** compares the schema hash of the generated crate: the service and the fronts
+  are built from the same `models_rs/`.
+- **A front tells "session over" from "offline"** by asking `GET /me` when its connection ended:
+  a 401 is the first (a browser cannot see why a WebSocket did not open).
 
 ## Order of delivery
 
@@ -117,8 +154,8 @@ against another store.
 | 1 | `backend/`: the Django project, models, migrations, admin, the token model, tests | bridge 0.2 (decorators) |
 | 2 | `models_rs/` generated; `api/`: authentication and the todo API on `SeaOrmStore`, tests against a throw-away PostgreSQL; `make` targets; CI | bridge 0.3 released |
 | 3 | The models become `SharedModel`s; logic that the API duplicates moves into shared members | bridge 0.4 |
-| 4 | The API serves the bridge's remote store with the policy above | bridge remote store |
-| 5 | `front/`: one Rust provider crate, the React web app (WebAssembly) and the Flutter app (login, lists, todos). Its foundation is built on the first API, behind one file (`front/provider/src/source.rs`) that the remote store of step 4 replaces; offline later | bridge 0.4; remote store for the swap |
+| 4 | The API serves the models through the bridge's data API (`serve`) with the policy above; the lists and todos endpoints are removed | bridge 0.5 |
+| 5 | `front/`: one Rust provider crate, the React web app (WebAssembly) and the Flutter app (login, lists, todos, members and invitations), on the remote store of step 4; offline later | bridge 0.5 |
 
 ## Invitations and sign-in with a provider (phase A of docs/product-design.md)
 

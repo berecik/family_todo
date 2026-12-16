@@ -443,3 +443,82 @@ async fn invitations_and_sign_in_with_a_provider_on_the_real_stack() {
 async fn session_username(provider: &Provider) -> String {
     provider.refresh().await.unwrap().username
 }
+
+/// The data API's session on the real stack: a session ended at the service (a logout on
+/// another device, with the same token) ends the open connection here, and the provider says
+/// "sign in again", not "offline".
+#[tokio::test]
+#[ignore = "needs the running stack: front/scripts/with-stack.sh"]
+async fn a_session_ended_at_the_service_ends_it_here_on_the_real_stack() {
+    let (url, user, password) = (env("FRONT_API_URL"), env("DEMO_USER"), env("DEMO_PASSWORD"));
+    let here = Provider::open(url.clone()).unwrap();
+    let session = here.login(user, password).await.unwrap();
+    let family = here.families().await.unwrap()[0].id;
+    let list = here.lists(family).await.unwrap()[0].id;
+    let before = here.todos(list).await.unwrap().len();
+
+    // the same session on another device, which logs out: the service deletes the token
+    let elsewhere = Provider::open(url).unwrap();
+    elsewhere.resume(session.token.clone()).await.unwrap();
+    elsewhere.logout().await.unwrap();
+
+    // here the connection is still open: the next write is refused by the service, not made
+    let refused = here
+        .add_todo(list, "Written after the logout".into())
+        .await
+        .unwrap_err();
+    assert_eq!(refused.kind, ErrorKind::Unauthorized, "{}", refused.message);
+    assert_eq!(
+        here.families().await.unwrap_err().kind,
+        ErrorKind::Unauthorized
+    );
+    assert_eq!(
+        here.resume(session.token).await.unwrap_err().kind,
+        ErrorKind::Unauthorized
+    );
+    // and nothing was written
+    let again = Provider::open(env("FRONT_API_URL")).unwrap();
+    again
+        .login(env("DEMO_USER"), env("DEMO_PASSWORD"))
+        .await
+        .unwrap();
+    assert_eq!(again.todos(list).await.unwrap().len(), before);
+}
+
+/// The service closes a data connection that asks nothing for `DATA_IDLE_TIMEOUT_SECS`
+/// (`make front-test-stack` runs this test, alone, on a stack with 1 second; a deployment's
+/// default is 300, and the other tests run on that, so that none of them races a close). The
+/// provider's next call opens another and is answered: a write is made once, nobody sees an
+/// error. On the real transport (the bridge's on Tokio).
+#[tokio::test]
+#[ignore = "needs the running stack: front/scripts/with-stack.sh"]
+async fn a_connection_the_service_closed_as_idle_is_opened_again_on_the_real_stack() {
+    let idle: u64 = std::env::var("DATA_IDLE_TIMEOUT_SECS")
+        .ok()
+        .and_then(|secs| secs.parse().ok())
+        .filter(|secs| *secs <= 2)
+        .expect(
+            "run this test on a stack with DATA_IDLE_TIMEOUT_SECS=1 (make front-test-stack does)",
+        );
+    let provider = Provider::open(env("FRONT_API_URL")).unwrap();
+    provider
+        .login(env("DEMO_USER"), env("DEMO_PASSWORD"))
+        .await
+        .unwrap();
+    let family = provider.families().await.unwrap()[0].id;
+    let list = provider.lists(family).await.unwrap()[0].id;
+    let before = provider.todos(list).await.unwrap().len();
+    for round in 0..2 {
+        // well past the timeout: by now the service has closed, and the provider knows
+        tokio::time::sleep(std::time::Duration::from_millis(idle * 1000 + 4000)).await;
+        // a write first after the pause, then a read after the next
+        if round == 0 {
+            let made = provider.add_todo(list, "After a pause".into()).await;
+            let made = made.expect("a write after the service closed the idle connection");
+            assert_eq!(provider.todos(list).await.unwrap().len(), before + 1);
+            provider.delete_todo(made.id).await.unwrap();
+        } else {
+            assert_eq!(provider.todos(list).await.unwrap().len(), before);
+        }
+    }
+}

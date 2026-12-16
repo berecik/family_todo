@@ -38,6 +38,11 @@ pub enum ApiError {
     Forbidden,
     #[error("too many login attempts")]
     RateLimited { retry_after_secs: u64 },
+    /// A user who has as many data connections open as one user may (`DATA_CONNECTIONS_PER_USER`).
+    #[error(
+        "too many data connections are open for this user: close one, or wait for an idle one to be closed"
+    )]
+    TooManyConnections,
     /// Too many logins are waiting for the password hashing: try again shortly.
     #[error("the service is busy, try again shortly")]
     Busy { retry_after_secs: u64 },
@@ -52,9 +57,6 @@ pub enum ApiError {
     /// A value that is well formed JSON of the right type but not acceptable.
     #[error("{0}")]
     Validation(String),
-    /// A user id that is not a member of the family concerned.
-    #[error("{0}")]
-    NotAMember(&'static str),
     /// The body does not fit the request type (an unknown field, a wrong type, a missing field).
     #[error("{0}")]
     InvalidBody(String),
@@ -81,12 +83,12 @@ impl ApiError {
             ApiError::InvitationRefused => (StatusCode::UNPROCESSABLE_ENTITY, "invitation_refused"),
             ApiError::Forbidden => (StatusCode::FORBIDDEN, "forbidden"),
             ApiError::RateLimited { .. } => (StatusCode::TOO_MANY_REQUESTS, "rate_limited"),
+            ApiError::TooManyConnections => (StatusCode::TOO_MANY_REQUESTS, "too_many_connections"),
             ApiError::Busy { .. } => (StatusCode::SERVICE_UNAVAILABLE, "busy"),
             ApiError::Timeout => (StatusCode::SERVICE_UNAVAILABLE, "timeout"),
             ApiError::NotFound => (StatusCode::NOT_FOUND, "not_found"),
             ApiError::MethodNotAllowed => (StatusCode::METHOD_NOT_ALLOWED, "method_not_allowed"),
             ApiError::Validation(_) => (StatusCode::UNPROCESSABLE_ENTITY, "validation_failed"),
-            ApiError::NotAMember(_) => (StatusCode::UNPROCESSABLE_ENTITY, "not_a_family_member"),
             ApiError::InvalidBody(_) => (StatusCode::UNPROCESSABLE_ENTITY, "invalid_body"),
             ApiError::InvalidJson => (StatusCode::BAD_REQUEST, "invalid_json"),
             ApiError::UnsupportedMediaType => {

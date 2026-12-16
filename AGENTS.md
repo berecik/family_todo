@@ -56,11 +56,41 @@ Instructions for coding agents working in this repository.
 - **Secrets**: never log or print a password or a token; only the SHA-256 of a token is
   stored. Never read or write `.env` files.
 - **Access rules live in the Rust layer**, in one place: `api/src/policy.rs`. A user reaches only
-  their families' data; an id they may not reach answers 404 (as a missing one), a user id from a
-  client outside the family 422. Every new endpoint needs a test that another family's member is
-  refused (`api/tests/api/endpoints.rs` loops over every route: add the new one there).
-- **Secret fields are marked in Django** (`ORM_BRIDGE_SECRET_FIELDS` on the model;
-  `auth.User.password` is secret by default): in Rust they are `Option<T>`, `None` meaning "not
+  their families' data; a row they may not reach is answered as a missing one. Every new endpoint
+  needs a test that another family's member is refused (`api/tests/api/endpoints.rs` loops over
+  every route: add the new one there).
+- **The data is served by the bridge's data API** (`GET /ws`, `api/src/data.rs`), under
+  `policy::data()`, which allows nothing it does not name. Do not write an endpoint for a model:
+  add the rule to the policy (a read rule narrows by the caller, never by the request; a model a
+  delete reaches needs its own rule), and a test in `api/tests/api/data.rs` that another family's
+  member gets nothing by a query, an insert, an update that moves a row, a delete and a condition
+  across a relation. Endpoints are for what is not data (they send mail, use a link once, sign in).
+  Never put a token in a URL: it is on the upgrade request (header, or subprotocol in a browser).
+- **A connection of the data API checks its session before every request** (`Guarded` in
+  `api/src/data.rs`): keep it so. The caller of `serve` is fixed for a connection, so without it a
+  logout, a changed password or a family left would hold only for the next connection.
+- **What a row may be is Django's to say**, because a front writes rows directly: a rule about a
+  value is not put in a Rust handler or in a front alone. The title's rule is
+  `backend/todos/titles.py` (the constraints and `clean()` are made from it);
+  `models_rs/src/custom/todos/todo.rs` (`clean_title`) repeats it by hand for the fronts' words,
+  and `api/tests/api/schema.rs` fails when the two differ: change them together, and add a
+  migration for the constraints.
+- **A migration that adds a constraint cleans or names the rows first** (`todos.0003`): the Rust
+  service does not start without the migrations, so one that fails with a bare `IntegrityError`
+  blocks a deployment with nothing to act on.
+- **A rule about a CHANGE is not a condition of the policy.** The bridge checks an update rule on
+  the row before and after, so a condition such as "assigned to a member" would freeze every row
+  that does not meet it already. Such rules are `policy::Ruled` (the store the data API serves):
+  the new assignee is a member, a todo stays in its family. A row that breaks an invariant must
+  stay repairable through the data API.
+- **The data API's limits** (`DATA_*`, `api/src/config.rs`) are taken per frame, before anything
+  is asked of the database: a frame over the rate is never handed to `serve`.
+- **The service and both fronts are built from the same `models_rs/`**: the data API's handshake
+  compares its schema hash. After `make bridge`, rebuild all three (`make front-wasm`, the mobile
+  app); a deployment updates them together.
+- **Secret fields are marked in Django** (`ORM_BRIDGE_SECRET_FIELDS` on the model,
+  `ORM_BRIDGE["SECRET_FIELDS"]` for `auth.User`, of which only the id and the names are shown to
+  co-members; `auth.User.password` is secret by default): in Rust they are `Option<T>`, `None` meaning "not
   read" (an error, never a match), and never in the JSON form. A new hash or fingerprint column
   is marked the same way.
 - **Never return a model that carries secrets**: not `auth.User` (its `password`), not
@@ -96,7 +126,8 @@ Instructions for coding agents working in this repository.
   `front/provider/src/frb_generated.rs`): never edit them; after changing the provider's API run
   `make front-mobile-bindings`. A field added to a model shown by the fronts is added to its view in
   `front/provider/src/views.rs` (a test fails until it is).
-- **A session's answers stay in that session** (`front/provider/src/source.rs`): anything that
-  awaits the service works on the `Held` it took at its start and checks `still()` after every
-  await, so nothing of one user reaches the next one's store. Keep that rule in whatever replaces
-  the file.
+- **A session's answers stay in that session** (`front/provider/src/remote.rs`): the store is the
+  bridge's `RemoteStore` on one connection per session, dropped the moment the token changes;
+  anything that awaits the service works on the `Held` it took at its start and checks `still()`
+  after every await, so nothing of one user reaches the next one. A write is never sent twice.
+  The provider keeps no rows: do not add a cache there without the rule above.

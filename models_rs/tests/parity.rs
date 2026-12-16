@@ -9,7 +9,9 @@
 //! `BRIDGE_PARITY_FILE` it is skipped. A row on which the Python member raised an accepted
 //! exception (division by zero, overflow) is not compared, but a file with entries must compare one.
 //! A member that uses the database is answered by `SeaOrmStore` and by a `MemoryStore` holding the
-//! same rows; a row is compared as its key, a queryset as the keys of its rows (in order, or as a
+//! same rows, and with the feature `remote` by a second test through a `RemoteStore` (a server of
+//! the data API on `SeaOrmStore` over a loopback, under an allow-all policy), on the row fetched
+//! through it; a row is compared as its key, a queryset as the keys of its rows (in order, or as a
 //! set when the Python queryset is not ordered), and `DoesNotExist` or `MultipleObjectsReturned`
 //! as Python's `{"error": ...}`.
 
@@ -21,6 +23,7 @@ use serde_json::Value;
 /// The members compared, per model: those with a generated body.
 const MEMBERS: &[(&str, &[&str])] = &[
     ("families.Invitation", &["is_pending"]),
+    ("families.Membership", &["is_organiser"]),
     ("todos.Todo", &["label", "is_assigned"]),
 ];
 
@@ -91,7 +94,9 @@ fn same(python: &Value, rust: &Value) -> bool {
 }
 
 /// The Rust values of `model`'s `member` on the row `pk`: one for a member without the
-/// database, one per store for a member that uses it.
+/// database, one per store for a member that uses it (and on `extra`, when given).
+// a key is cloned for the row read through the extra store; some keys are `Copy`
+#[allow(clippy::too_many_arguments, clippy::clone_on_copy)]
 async fn rust_value(
     db: &DatabaseConnection,
     model: &str,
@@ -105,6 +110,15 @@ async fn rust_value(
             let row = row.ok_or_else(|| format!("families.Invitation pk {pk}: no such row"))?;
             match member {
                 "is_pending" => vec![("", models::families::invitation::Generated(&row).is_pending().py())],
+                _ => unreachable!("the table lists the members"),
+            }
+        }
+        "families.Membership" => {
+            let key = serde_json::from_value::<i64>(pk.clone())?;
+            let row = models::families::membership::Entity::find_by_id(key).one(db).await?;
+            let row = row.ok_or_else(|| format!("families.Membership pk {pk}: no such row"))?;
+            match member {
+                "is_organiser" => vec![("", models::families::membership::Generated(&row).is_organiser().py())],
                 _ => unreachable!("the table lists the members"),
             }
         }
@@ -124,6 +138,10 @@ async fn rust_value(
 
 #[tokio::test]
 async fn shared_members_compute_what_python_computes() -> Result<(), Box<dyn std::error::Error>> {
+    parity().await
+}
+
+async fn parity() -> Result<(), Box<dyn std::error::Error>> {
     let Ok(path) = std::env::var("BRIDGE_PARITY_FILE") else {
         println!("parity: skipped (BRIDGE_PARITY_FILE is not set)");
         return Ok(());

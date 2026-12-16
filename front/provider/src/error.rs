@@ -120,6 +120,22 @@ impl From<StoreError> for ProviderError {
         let detail = error.to_string();
         match error {
             StoreError::DoesNotExist { .. } => ProviderError::new(ErrorKind::NotFound, detail),
+            // a write the service may have carried out: never "nothing was changed"
+            StoreError::Unavailable(why) if why == crate::remote::WRITE_NOT_ANSWERED => {
+                ProviderError {
+                    message: "The connection was lost before the server answered. This change \
+                              may or may not have been saved: look again before repeating it."
+                        .to_owned(),
+                    ..ProviderError::new(ErrorKind::Unavailable, detail)
+                }
+            }
+            // asked faster than the service lets one connection: nothing was done
+            StoreError::Unavailable(why) if why == crate::remote::TOO_MANY_REQUESTS => {
+                ProviderError {
+                    message: "Too many requests at once. Try again in a moment.".to_owned(),
+                    ..ProviderError::new(ErrorKind::RateLimited, detail)
+                }
+            }
             StoreError::Unavailable(_) => ProviderError::new(ErrorKind::Unavailable, detail),
             StoreError::Refused(message)
             | StoreError::Conflict(message)

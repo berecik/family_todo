@@ -10,9 +10,15 @@ rust-version = "1.94"
 default = []
 # The models as SeaORM entities, with their relations and the write and delete functions.
 seaorm = ["dep:sea-orm", "django_orm_bridge/seaorm"]
+# The data API (django_orm_bridge 0.5): src/remote.rs, the generated dispatcher the service gives
+# `serve`, and `RemoteStore` for the fronts; then its WebSocket transports, on Tokio (the service,
+# the Flutter app) and in the browser (the web app).
+remote = ["django_orm_bridge/remote"]
+remote-tokio = ["remote", "django_orm_bridge/remote-tokio"]
+remote-web = ["remote", "django_orm_bridge/remote-web"]
 
 [dependencies]
-django_orm_bridge = "0.4"
+django_orm_bridge = "0.5"
 sea-orm = { version = "1.1.20", optional = true, default-features = false, features = ["sqlx-postgres", "runtime-tokio-rustls", "macros", "with-chrono", "with-json", "with-uuid", "with-ipnetwork", "postgres-array", "with-rust_decimal"] }
 serde = { version = "1", features = ["derive"] }
 # float_roundtrip: the parity and serde tests compare floats read from JSON exactly

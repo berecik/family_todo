@@ -903,33 +903,27 @@ async fn a_member_leaves_a_family_and_the_last_organiser_cannot() {
         StatusCode::NO_CONTENT
     );
     assert!(families_of(&app, &ben).await.is_empty());
-    let r = app
-        .call(
-            Method::GET,
-            &format!("/lists/{}", app.world.list("Groceries")),
-            Some(&ben),
-            None,
-        )
-        .await;
-    assert_eq!(
-        r.status,
-        StatusCode::NOT_FOUND,
+    // through the data API (the lists and todos are no endpoints)
+    let bens = app.data_as(&ben).await;
+    let groceries = django_orm_bridge::Store::get::<family_todo_models::todos::todo_list::Model>(
+        &bens,
+        app.world.list("Groceries"),
+    )
+    .await
+    .unwrap();
+    assert!(
+        groceries.is_none(),
         "nothing of the family is his to read any more"
     );
-    let list = app
-        .call(
-            Method::GET,
-            &format!("/lists/{}", app.world.list("Groceries")),
-            Some(&anna),
-            None,
-        )
-        .await;
-    let milk = list.body["todos"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|t| t["title"] == "Milk")
-        .unwrap();
+    let annas = app.data_as(&anna).await;
+    let milk = django_orm_bridge::Store::get::<family_todo_models::todos::todo::Model>(
+        &annas,
+        app.world.todo("Milk"),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    let milk = serde_json::to_value(&milk).unwrap();
     assert_eq!(
         milk["assigned_to_id"],
         Value::Null,

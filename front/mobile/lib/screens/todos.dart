@@ -120,7 +120,8 @@ class _TodosScreenState extends State<TodosScreen> {
           return ReadBuilder<List<Todo>>(
             read: (provider) => provider.todos(listId: widget.listId),
             builder: (context, todos, todosError) {
-              _drawing(todos ?? todosError);
+              // an error is an answer too, also when the rows read before are still shown
+              _drawing(todosError ?? todos);
               final shown = _error ?? todosError ?? listsError;
               return ListView(
                 padding: const EdgeInsets.fromLTRB(16, 20, 16, 40),

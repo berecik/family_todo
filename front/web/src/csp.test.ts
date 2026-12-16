@@ -38,4 +38,9 @@ describe("the built app's Content-Security-Policy", () => {
     expect(policyFor({ VITE_TEST_IDP_URL: "http://127.0.0.1:8189" })).toContain("connect-src 'self' http://127.0.0.1:8189;");
     expect(policyFor({})).not.toContain("127.0.0.1");
   });
+
+  it("lets a service elsewhere be asked, and its data API's WebSocket be opened", () => {
+    const policy = policyFor({ VITE_API_URL: "https://api.example.org/v1" });
+    expect(policy).toContain("connect-src 'self' https://api.example.org wss://api.example.org;");
+  });
 });

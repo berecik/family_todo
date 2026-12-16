@@ -6,6 +6,7 @@
 use wasm_bindgen::prelude::wasm_bindgen;
 
 use crate::app;
+use crate::connect::WebSocketConnect;
 use crate::error::{ErrorKind, ProviderError};
 use crate::http::ReqwestTransport;
 use crate::inner::Inner;
@@ -20,7 +21,7 @@ use crate::views::{
 /// a [`ProviderError`], whose `message` is ready to show.
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
 pub struct Provider {
-    inner: Inner<ReqwestTransport>,
+    inner: Inner<ReqwestTransport, WebSocketConnect>,
 }
 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
@@ -36,7 +37,7 @@ impl Provider {
         let transport =
             ReqwestTransport::new().map_err(|why| ProviderError::new(ErrorKind::Internal, why))?;
         Ok(Provider {
-            inner: Inner::new(&base_url, transport),
+            inner: Inner::new(&base_url, transport, WebSocketConnect::new(&base_url)),
         })
     }
 

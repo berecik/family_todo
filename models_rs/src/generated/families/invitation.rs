@@ -238,7 +238,8 @@ impl django_orm_bridge::BridgeModel for Model {
             "id",
             django_orm_bridge::FieldKind::Int { bits: 64 },
             false,
-        ),
+        )
+        .generated(),
         django_orm_bridge::FieldMeta::new(
             "family_id",
             "family_id",
@@ -250,13 +251,10 @@ impl django_orm_bridge::BridgeModel for Model {
             "email",
             django_orm_bridge::FieldKind::Text,
             false,
-        ),
-        django_orm_bridge::FieldMeta::new(
-            "role",
-            "role",
-            django_orm_bridge::FieldKind::Text,
-            false,
-        ),
+        )
+        .max_length(254),
+        django_orm_bridge::FieldMeta::new("role", "role", django_orm_bridge::FieldKind::Text, false)
+        .max_length(10),
         django_orm_bridge::FieldMeta::new(
             "invited_by_id",
             "invited_by_id",
@@ -269,6 +267,7 @@ impl django_orm_bridge::BridgeModel for Model {
             django_orm_bridge::FieldKind::Text,
             false,
         )
+        .max_length(64)
         .secret(),
         django_orm_bridge::FieldMeta::new(
             "created",
@@ -310,6 +309,7 @@ impl django_orm_bridge::BridgeModel for Model {
         )
             .on("family_id", "family_id", "id", "id")
             .target_table(<crate::generated::families::family::Model as django_orm_bridge::BridgeModel>::TABLE)
+            .target_relations(|| <crate::generated::families::family::Model as django_orm_bridge::BridgeModel>::RELATIONS)
             .on_delete(django_orm_bridge::OnDelete::Cascade),
         django_orm_bridge::RelationMeta::new(
             "invited_by",
@@ -319,6 +319,7 @@ impl django_orm_bridge::BridgeModel for Model {
         )
             .on("invited_by_id", "invited_by_id", "id", "id")
             .target_table(<crate::generated::auth::user::Model as django_orm_bridge::BridgeModel>::TABLE)
+            .target_relations(|| <crate::generated::auth::user::Model as django_orm_bridge::BridgeModel>::RELATIONS)
             .on_delete(django_orm_bridge::OnDelete::SetNull),
         django_orm_bridge::RelationMeta::new(
             "accepted_by",
@@ -328,6 +329,7 @@ impl django_orm_bridge::BridgeModel for Model {
         )
             .on("accepted_by_id", "accepted_by_id", "id", "id")
             .target_table(<crate::generated::auth::user::Model as django_orm_bridge::BridgeModel>::TABLE)
+            .target_relations(|| <crate::generated::auth::user::Model as django_orm_bridge::BridgeModel>::RELATIONS)
             .on_delete(django_orm_bridge::OnDelete::SetNull),
         django_orm_bridge::RelationMeta::new(
             "emails",
@@ -336,7 +338,8 @@ impl django_orm_bridge::BridgeModel for Model {
             <crate::generated::accounts::outgoing_email::Model as django_orm_bridge::BridgeModel>::FIELDS,
         )
             .on("id", "id", "invitation_id", "invitation_id")
-            .target_table(<crate::generated::accounts::outgoing_email::Model as django_orm_bridge::BridgeModel>::TABLE),
+            .target_table(<crate::generated::accounts::outgoing_email::Model as django_orm_bridge::BridgeModel>::TABLE)
+            .target_relations(|| <crate::generated::accounts::outgoing_email::Model as django_orm_bridge::BridgeModel>::RELATIONS),
     ];
     const EXPRESSIONS: &'static [django_orm_bridge::ExpressionMeta] = &[];
     const ORDERING: django_orm_bridge::DefaultOrdering = django_orm_bridge::DefaultOrdering::Keys(&[django_orm_bridge::OrderMeta::new("created", true), django_orm_bridge::OrderMeta::new("id", true)]);

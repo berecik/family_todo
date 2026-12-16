@@ -4,10 +4,13 @@ import { defineConfig, type Plugin, type ProxyOptions } from "vite";
 
 // The app asks the service at /api on its own origin (see src/provider.ts); the dev and preview
 // servers pass that on to the Rust service (API_TARGET, default the one of `make run-api`).
-// A service that is down answers 502, which the provider reads as "unavailable".
+// A service that is down answers 502, which the provider reads as "unavailable". The data (the
+// models, through the service's data API) travels on a WebSocket, /api/ws: `ws` passes its
+// upgrade on too. A web server in front of a deployment must do the same.
 const api: Record<string, ProxyOptions> = {
   "/api": {
     target: process.env.API_TARGET ?? "http://127.0.0.1:8088",
+    ws: true,
     rewrite: (path) => path.replace(/^\/api/, ""),
     configure: (proxy) => {
       proxy.on("error", (_error, _request, response) => {
@@ -51,7 +54,10 @@ export const PROVIDER_SOURCES: Record<string, { script: string[]; connect: strin
 };
 
 export function policyFor(env: Record<string, string | undefined>): string {
-  const api = env.VITE_API_URL ? [new URL(env.VITE_API_URL).origin] : [];
+  // a service elsewhere: its origin for the requests, and the same host for the data API's
+  // WebSocket (on the page's own origin, 'self' covers both)
+  const elsewhere = env.VITE_API_URL ? new URL(env.VITE_API_URL) : undefined;
+  const api = elsewhere ? [elsewhere.origin, elsewhere.origin.replace(/^http/, "ws")] : [];
   // TEST BUILDS ONLY: the test identity provider of front/scripts/with-stack.sh, on this machine
   const testIdp = env.VITE_TEST_IDP_URL ? [new URL(env.VITE_TEST_IDP_URL).origin] : [];
   const names = (env.VITE_SIGN_IN_PROVIDERS ?? "")

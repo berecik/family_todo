@@ -387,7 +387,10 @@ class _ReadBuilderState<T> extends State<ReadBuilder<T>> {
             // a dropped answer of an earlier session changes nothing of what is shown
             final shown = visible(error as ProviderError);
             if (mounted && asked == _asked && shown != null) {
-              _answered(null, shown);
+              // the service was not reached: what was read before stays on the screen beside
+              // the error (the provider keeps no rows: they are the service's)
+              final kept = shown.kind == ErrorKind.unavailable ? _data : null;
+              _answered(kept, shown);
             }
           },
         );

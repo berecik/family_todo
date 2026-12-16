@@ -4,6 +4,7 @@
 mod idp;
 mod support;
 
+mod data;
 mod endpoints;
 mod hardening;
 mod identity;
@@ -11,6 +12,7 @@ mod invitations;
 mod limiter;
 mod login;
 mod passwords;
+mod review;
 mod schema;
 mod social;
 mod tokens;

@@ -19,19 +19,21 @@ async fn every_model_inserts_reads_updates_and_deletes() -> Result<(), Box<dyn s
     let db = connection.begin().await?;
     // Django's foreign keys are deferred to the commit, which never comes: check them at once
     db.execute_unprepared("SET CONSTRAINTS ALL IMMEDIATE").await?;
+    // todos.Todo has check constraints (todo_title_has_no_space_at_its_ends, todo_title_shows_something, todo_title_has_no_control_character, todo_due_is_a_date_django_reads) and no sample in ORM_BRIDGE['SAMPLES']: the invented values may break them (set SAMPLES, or SMOKE_SKIP the model).
+    // todos.TodoList has check constraints (todolist_title_has_no_space_at_its_ends, todolist_title_shows_something, todolist_title_has_no_control_character) and no sample in ORM_BRIDGE['SAMPLES']: the invented values may break them (set SAMPLES, or SMOKE_SKIP the model).
 
     // auth.User
     let auth_user_values = models::auth::user::ActiveModel {
         password: Set(Some("2".to_string())),
         last_login: Set(Some(django_orm_bridge::types::DateTime::parse_from_rfc3339("2000-01-04T00:00:00+00:00").unwrap())),
-        is_superuser: Set(false),
+        is_superuser: Set(Some(false)),
         username: Set("5".to_string()),
         first_name: Set("6".to_string()),
         last_name: Set("7".to_string()),
-        email: Set("8".to_string()),
-        is_staff: Set(true),
-        is_active: Set(false),
-        date_joined: Set(django_orm_bridge::types::DateTime::parse_from_rfc3339("2000-01-12T00:00:00+00:00").unwrap()),
+        email: Set(Some("8".to_string())),
+        is_staff: Set(Some(true)),
+        is_active: Set(Some(false)),
+        date_joined: Set(Some(django_orm_bridge::types::DateTime::parse_from_rfc3339("2000-01-12T00:00:00+00:00").unwrap())),
         ..Default::default()
     };
     let auth_user = auth_user_values.clone().insert(&db).await?;

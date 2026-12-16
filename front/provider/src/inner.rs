@@ -1,5 +1,5 @@
-//! The provider over any transport: the session's life and the one place a store's error
-//! becomes the fronts' error.
+//! The provider over any transport and any connection of the data API: the session's life and
+//! the one place a store's error becomes the fronts' error.
 
 use std::future::Future;
 use std::sync::{Arc, Mutex};
@@ -9,14 +9,14 @@ use django_orm_bridge::StoreError;
 use crate::app;
 use crate::error::{ErrorKind, ProviderError};
 use crate::http::{Api, Transport};
+use crate::remote::{AppStore, Connect};
 use crate::session::{self, Session};
-use crate::source::AppStore;
-use crate::views::{FamilyPeople, InvitationOffer, Joined, Member, SessionUser, SignInConfig};
+use crate::views::{FamilyPeople, InvitationOffer, Joined, SessionUser, SignInConfig};
 
-/// The provider over any transport.
-pub struct Inner<T> {
+/// The provider over any transport and data connection.
+pub struct Inner<T, C> {
     api: Arc<Api<T>>,
-    pub store: AppStore<T>,
+    pub store: AppStore<T, C>,
     /// The invitation link that was opened and not yet answered: it waits here, in memory only,
     /// through a first sign-in and until the person accepts or declines. It belongs to the
     /// session it is shown in: when a session ends (logout, a refused token, another sign-in)
@@ -34,18 +34,20 @@ struct Pending {
     offer_id: String,
 }
 
-impl<T: Transport> Inner<T> {
-    pub fn new(base_url: &str, transport: T) -> Inner<T> {
+impl<T: Transport, C: Connect> Inner<T, C> {
+    /// `transport` carries the requests to the service's endpoints, `connect` opens the
+    /// connections of its data API.
+    pub fn new(base_url: &str, transport: T, connect: C) -> Inner<T, C> {
         let api = Arc::new(Api::new(base_url, transport));
         Inner {
-            store: AppStore::new(api.clone()),
+            store: AppStore::new(api.clone(), connect),
             api,
             pending_invitation: Mutex::new(None),
             offers: std::sync::atomic::AtomicU64::new(0),
         }
     }
 
-    /// Ends the session here: no token, no rows, no invitation that waited in it, at once.
+    /// Ends the session here: no token, no connection, no invitation that waited in it, at once.
     fn forget(&self) {
         self.set_pending(None);
         self.store.start(None);
@@ -267,14 +269,13 @@ impl<T: Transport> Inner<T> {
             ));
         };
         let answer = self.data(self.store.accept(&pending.token)).await?;
-        let joined = Joined::of(&answer).ok_or_else(|| {
+        // the family's rows are the user's to read from the next request on: nothing to load
+        Joined::of(&answer).ok_or_else(|| {
             ProviderError::new(
                 ErrorKind::Internal,
                 "/invitations/accept: the answer does not read",
             )
-        })?;
-        self.data(self.store.sync()).await?;
-        Ok(joined)
+        })
     }
 
     /// The person said no: the token is forgotten here. The service is told nothing, and the
@@ -284,37 +285,17 @@ impl<T: Transport> Inner<T> {
     }
 
     /// The user leaves a family (the service refuses its last organiser, in its own words);
-    /// the family's rows are gone from the store.
+    /// the family's rows are no longer theirs to read.
     pub async fn leave_family(&self, family_id: i64) -> Result<(), ProviderError> {
-        self.data(self.store.leave(family_id)).await?;
-        self.data(self.store.sync()).await?;
-        Ok(())
+        self.data(self.store.leave(family_id)).await
     }
 
     /// The members of a family, whether the user may invite, and (an organiser's) its
-    /// invitations.
+    /// invitations: all of it rows of the store.
     pub async fn people(&self, family_id: i64) -> Result<FamilyPeople, ProviderError> {
         self.data(async {
-            let people = self.store.people(family_id).await?;
-            let unreadable = |_| {
-                django_orm_bridge::StoreError::Backend("/me: a member does not read".to_owned())
-            };
-            let members = people
-                .members
-                .iter()
-                .map(|m| serde_json::from_value::<Member>(m.clone()).map_err(unreadable))
-                .collect::<Result<_, _>>()?;
-            let invitations = if people.organiser {
-                let now = crate::platform::now();
-                app::invitations(&self.store, family_id, now, &people.joined).await?
-            } else {
-                Vec::new()
-            };
-            Ok(FamilyPeople {
-                members,
-                can_invite: people.organiser,
-                invitations,
-            })
+            let me = self.store.user().await?;
+            app::people(&self.store, family_id, me.id, crate::platform::now()).await
         })
         .await
     }

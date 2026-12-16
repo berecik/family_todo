@@ -107,3 +107,54 @@ def test_families_come_by_name_then_key(db):
     second = Family.objects.create(name="Demo")
     assert Family._meta.ordering == ["name", "id"]
     assert [f.pk for f in Family.objects.all()] == [first.pk, second.pk, zoo.pk]
+
+
+def test_an_organiser_is_a_parent(family, user):
+    """`Membership.is_organiser`: the rule the Rust policy and the fronts read as a generated member."""
+    roles = {m.role: m.is_organiser for m in family.memberships.all()}
+    assert roles and all(organiser == (role == Membership.Role.PARENT) for role, organiser in roles.items())
+    assert Membership(role=Membership.Role.PARENT).is_organiser
+    assert not Membership(role=Membership.Role.CHILD).is_organiser
+
+
+@pytest.mark.parametrize("title", ["", " ", " Milk", "Milk ", "\tMilk", "Mi\nlk", "Mi\x01lk", "Mi\x7flk", "Mi\x85lk"])
+def test_the_database_keeps_a_title_trimmed_not_empty_and_free_of_control_characters(family, todo_list, title):
+    """For every writer: the data API's clients write rows directly, so the rule is the database's."""
+    with pytest.raises(IntegrityError), transaction.atomic():
+        Todo.objects.create(list=todo_list, title=title)
+    with pytest.raises(IntegrityError), transaction.atomic():
+        TodoList.objects.create(family=family, title=title)
+
+
+@pytest.mark.parametrize("title", ["M", "Milk", "Oat milk", "Żółć é", "a" * 200])
+def test_the_database_takes_an_ordinary_title(family, todo_list, title):
+    assert Todo.objects.create(list=todo_list, title=title).title == title
+    assert TodoList.objects.create(family=family, title=title).title == title
+
+
+def test_the_database_keeps_a_due_date_django_reads(todo_list):
+    from django.db import connection
+
+    assert Todo.objects.create(list=todo_list, title="Last", due=date(9999, 12, 31)).due.year == 9999
+    assert Todo.objects.create(list=todo_list, title="First", due=date(1, 1, 1)).due.year == 1
+    todo = Todo.objects.create(list=todo_list, title="Far")
+    for unreadable in ("10000-01-01", "0001-01-01 BC"):
+        with pytest.raises(IntegrityError), transaction.atomic(), connection.cursor() as cursor:
+            cursor.execute("UPDATE todos_todo SET due = %s::date WHERE id = %s", [unreadable, todo.id])
+
+
+def test_what_was_assigned_to_a_member_who_left_is_nobodys(family, todo, user, other_user):
+    """The data API lets a todo be written only while its assignee is a member of its family."""
+    other_family = Family.objects.create(name="Joneses")
+    Membership.objects.create(family=other_family, user=user, role=Membership.Role.CHILD)
+    elsewhere = Todo.objects.create(
+        list=TodoList.objects.create(family=other_family, title="Theirs"), title="Stays", assigned_to=user
+    )
+    bens = Todo.objects.create(list=todo.list, title="Ben's", assigned_to=other_user)
+    Membership.objects.filter(family=family, user=user).delete()
+    todo.refresh_from_db()
+    bens.refresh_from_db()
+    elsewhere.refresh_from_db()
+    assert todo.assigned_to is None
+    assert bens.assigned_to == other_user, "another member's stay"
+    assert elsewhere.assigned_to == user, "and theirs in a family they are still in"
