@@ -837,6 +837,12 @@ async fn change_a_todo() {
         .await
         .unwrap_err();
     assert_eq!(refused["error"]["kind"], "bad_json", "{refused}");
+    assert!(
+        refused["error"]["what"]
+            .as_str()
+            .is_some_and(|what| what.contains("`title`, which is not nullable")),
+        "{refused}"
+    );
     let last = todo::Model::objects(app.store())
         .get(todo::fields::ID.exact(milk))
         .await
