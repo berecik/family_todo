@@ -545,9 +545,9 @@ dependencies = [
 
 [[package]]
 name = "django_orm_bridge"
-version = "0.5.0"
+version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e6dec1afe32a779e6eec70b9b799d2015d72bf76c5df0ebffd05ab014c73e039"
+checksum = "2c55947f0ae6ddd2a4fbb8aef2abb8a147c7ae745712d59cb095013104bf752e"
 dependencies = [
  "chrono",
  "futures-timer",
