@@ -13,11 +13,13 @@
 //! generation) and checks the generation after every await, so an answer that arrives after a
 //! logout, or after another user's login, is dropped, whatever it says.
 //!
-//! **A connection that ends.** A `RemoteStore` does not reconnect, and the service closes a
-//! connection whose session ended (and one whose network failed looks the same). So when a call
-//! finds the connection gone, the store asks the service the way every request is answered
-//! (`GET /me`): a 401 ends the session here; otherwise a read is asked again on a new
-//! connection, and a write is reported, never repeated (it may have been carried out).
+//! **A connection that ends.** A `RemoteStore` does not reconnect. When a call finds the
+//! connection gone, the close frame says why (`RemoteStore::closed_with`): the service's 4401 is
+//! an ended session, which ends here; another code (idle, over a limit) is not about the session.
+//! A connection that ended without one (the network) leaves the store to ask the service the way
+//! every request is answered (`GET /me`): a 401 ends the session here. Otherwise a read is asked
+//! again on a new connection, and a write is reported, never repeated (it may have been carried
+//! out).
 //!
 //! What is not data stays the service's endpoints, called here under the same rule about
 //! sessions: who am I ([`AppStore::sync`]), and the invitations and leaving a family
@@ -43,6 +45,10 @@ pub const WRITE_NOT_ANSWERED: &str = "the connection was lost before the service
 /// What the service answers a request over its connection's rate with (`api/src/data.rs`,
 /// `TOO_MANY_REQUESTS`): not carried out, the connection stays, try again in a moment.
 pub const TOO_MANY_REQUESTS: &str = "too many requests on this connection: try again in a moment";
+
+/// The close code the service ends a connection of an ended session with (`api/src/data.rs`,
+/// `SESSION_ENDED`), which `RemoteStore::closed_with` gives.
+pub const SESSION_ENDED: u16 = 4401;
 
 /// One connection of the data API: the store on it, and whether its driver still runs.
 #[derive(Clone)]
@@ -302,10 +308,24 @@ impl<T: Transport, C: Connect> AppStore<T, C> {
                 Err(StoreError::Unavailable(why)) => why,
                 other => return other,
             };
-            // The connection ended, or no answer came in time. Was it the session? (A 401
-            // ends it here, and is this call's error.)
+            // The connection ended, or no answer came in time.
             self.drop_connection(&connection);
-            let asked = Box::pin(self.who(&held)).await;
+            let closed = connection.store.closed_with();
+            let asked = match closed.as_ref().and_then(|c| c.close_code()) {
+                // the service ended the session: it said so with the close frame (`GET /me`
+                // would answer the 401 that is this call's error)
+                Some(SESSION_ENDED) => {
+                    self.refused_generation
+                        .store(held.generation, Ordering::SeqCst);
+                    return Err(session_over());
+                }
+                // closed on purpose for another reason (idle, over a limit): the session is not
+                // in question
+                Some(_) => Ok(()),
+                // no close frame (the network, a timeout): was it the session? (A 401 ends it
+                // here, and is this call's error.)
+                None => Box::pin(self.who(&held)).await.map(|_| ()),
+            };
             if write {
                 // sent, and not answered: whether the service is reached now or not, nobody
                 // here knows if it carried the write out

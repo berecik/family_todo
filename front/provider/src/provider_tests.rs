@@ -350,8 +350,9 @@ async fn a_token_the_service_no_longer_takes_ends_the_session() {
         .await
         .unwrap_err();
     assert_eq!(error.kind, ErrorKind::Unauthorized);
-    // the service closed the connection without carrying the write out, and said why when asked
-    assert_eq!(service.requests(), ["insert todos.Todo", "GET /me"]);
+    // the service closed the connection without carrying the write out, and said why with the
+    // close code (4401, `RemoteStore::closed_with`): nobody had to ask who I am
+    assert_eq!(service.requests(), ["insert todos.Todo"]);
     assert_eq!(service.state().todos.len(), 6);
     // the session is over here too
     assert!(!provider.store.is_connected());
@@ -360,7 +361,42 @@ async fn a_token_the_service_no_longer_takes_ends_the_session() {
         .await
         .unwrap_err();
     assert_eq!(error.kind, ErrorKind::Unauthorized);
-    assert_eq!(service.requests().len(), 2, "nothing more was asked");
+    assert_eq!(service.requests().len(), 1, "nothing more was asked");
+}
+
+/// A connection the service closed with a code that is not about the session (1009, say): the
+/// close frame says so (`RemoteStore::closed_with`), so nobody asks who I am. A read is asked
+/// again on a new connection; a write is reported, never sent again.
+#[tokio::test]
+async fn a_connection_closed_with_another_code_is_not_an_ended_session() {
+    let (provider, service) = logged_in().await;
+    service.state().requests.clear();
+    service.state().close_next = Some(1009);
+    assert_eq!(labels(&provider, 10).await, ["Milk", "Bread", "Apples"]);
+    assert_eq!(
+        service.requests(),
+        [
+            "get todos.TodoList",
+            "CONNECT /ws",
+            "get todos.TodoList",
+            "list todos.Todo"
+        ]
+    );
+    service.state().requests.clear();
+    service.state().close_next = Some(1009);
+    let error = provider
+        .data(app::set_todo_done(&provider.store, 20, true))
+        .await
+        .unwrap_err();
+    assert_eq!(error.kind, ErrorKind::Unavailable);
+    assert!(
+        error.message.contains("may or may not have been saved"),
+        "{}",
+        error.message
+    );
+    assert_eq!(service.requests(), ["update todos.Todo"]);
+    // the session stands
+    assert_eq!(labels(&provider, 10).await, ["Milk", "Bread", "Apples"]);
 }
 
 #[tokio::test]

@@ -138,8 +138,10 @@ connection, close code 4401; the next upgrade is the 401) and the caller's famil
 invitation accepted or a family left holds for that very request). That check is one statement,
 on the conditions every request is checked on (`auth::valid`), and nothing of it is kept for the
 next request. A connection is also closed the moment its token expires (4401). A front that finds
-its connection gone asks `GET /me`: a 401 is "the session is over", anything else "the service
-was not reached".
+its connection gone reads the close code (`RemoteStore::closed_with`): 4401 is "the session is
+over"; with no close frame (the network) it asks `GET /me`: a 401 is "the session is over",
+anything else "the service was not reached". A frame the service will not read closes the
+connection with a code too: 1003 for a binary frame, 1009 for a message over the limit.
 
 ### The limits of the data API
 
@@ -150,7 +152,7 @@ was not reached".
 | Frames of one connection at once | `DATA_REQUESTS_BURST` | 100 | a request over the rate is answered `unavailable` ("too many requests on this connection: try again in a moment"), is not carried out, and the connection stays. A frame over the rate that has no request id to be answered under closes the connection (close code 1008) |
 | ... and how fast that comes back | `DATA_REQUESTS_PER_SECOND` | 50 | the same |
 | A connection that never greets | (the bridge's) | 30 s | closed |
-| One message | (the bridge's) | 1 MiB | closed, with the reason |
+| One message | (the bridge's) | 1 MiB | closed, with the reason (close code 1009) |
 | Requests of one connection in flight | (the bridge's) | 32 | the next waits (nothing is refused) |
 | Rows of one answer | (the bridge's) | 1 000 | refused, never cut |
 | An answer the client does not take | (the bridge's) | 30 s | closed |

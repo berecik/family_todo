@@ -265,7 +265,7 @@ environment ([api/README.md](api/README.md#configuration)):
 | Frames of one connection at once | `DATA_REQUESTS_BURST` | 100 | a request over the rate is answered `unavailable` ("too many requests on this connection: try again in a moment"), is not carried out, and the connection stays. A frame over the rate that has no request id to be answered under closes the connection (close code 1008) |
 | ... and how fast that comes back | `DATA_REQUESTS_PER_SECOND` | 50 | the same |
 | A connection that never greets | (the bridge's) | 30 s | closed |
-| One message | (the bridge's) | 1 MiB | closed, with the reason |
+| One message | (the bridge's) | 1 MiB | closed, with the reason (close code 1009) |
 | Requests of one connection in flight | (the bridge's) | 32 | the next waits (nothing is refused) |
 | Rows of one answer | (the bridge's) | 1 000 | refused, never cut |
 | An answer the client does not take | (the bridge's) | 30 s | closed |
