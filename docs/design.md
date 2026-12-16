@@ -10,8 +10,10 @@ by itself: a family shares todo lists.
   from PyPI, `django_orm_bridge` from crates.io), not a copy: what works here works for anyone.
 - **A reference to copy from**, for people and for coding agents: one small domain, every
   layer, tested.
-- **The first application on the later layers**: when the bridge gets its remote store and its
-  Flutter data provider, this app is where they are first used.
+- **The first application on the bridge's data API**: the service serves the models with the
+  bridge's `serve`, and both fronts hold its `RemoteStore`, through one Rust provider crate of
+  the app's (`front/provider`). What the app had to work around went into the library
+  (django_orm_bridge 0.5.1).
 
 ## The layers
 
@@ -28,12 +30,17 @@ data    backend/    Django: users, families, lists, todos, tokens; migrations; a
 (its admin, and management commands). Django owns every table, including the one that holds
 login tokens.
 
-**Rust authenticates.** The Rust service checks a password against the hash Django stored
-(`auth_user.password`), gives out a token, and checks the token on every request. It never
-writes a password and never creates a user.
+**Rust authenticates.** The Rust service verifies a sign-in (a provider's ID token, or a
+password against the hash Django stored, `auth_user.password`), gives out a token, and checks the
+token on every request. It never writes a usable password; it creates a user in one case only,
+the first sign-in of a provider's identity ("Invitations and sign-in with a provider" below).
 
-**Flutter logs in.** The app sends name and password to the Rust service once, keeps the
-token in the platform's secure storage, and uses it from then on.
+**The fronts sign in.** A member signs in with Google, Apple or Facebook: the app gives the
+provider's token to the Rust service once. Password login is staff's (`PASSWORD_LOGIN=staff`,
+the default; `all` only for the demo and the tests, under `DEBUG`), and a front shows a password
+form only when `/auth/config` says `password_login`. The Flutter app keeps the service's token in
+the platform's secure storage, the web app in the tab's session storage, and both use it from
+then on.
 
 ## Data (Django models)
 

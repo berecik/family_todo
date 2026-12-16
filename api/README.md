@@ -173,7 +173,7 @@ From the environment; **nothing reads a `.env` file** (see [../.env.example](../
 | `DATABASE_URL` | `postgres://postgres:postgres@127.0.0.1:5455/family_todo` | the database Django migrated |
 | `BIND` | `127.0.0.1:8088` | address and port to listen on |
 | `TOKEN_TTL_DAYS` | `30` | 1 to 365 |
-| `ALLOWED_ORIGINS` | empty: no CORS | origins separated by commas, for the Flutter web build |
+| `ALLOWED_ORIGINS` | empty: no CORS | origins separated by commas, for the web app (`front/web`) served from another origin than the API (built with `VITE_API_URL`) |
 | `RUST_LOG` | `family_todo_api=info,tower_http=info` | log levels |
 | `TRUSTED_PROXY_HEADER` | empty: the connection's peer | behind a reverse proxy: the header it writes the client address in (such as `X-Real-IP`) |
 | `PASSWORD_LOGIN` | `staff` | who `POST /auth/login` lets in: `staff` (only `is_staff` users) or `all` (every active user with a usable password; only with `DEBUG=1`, else the service refuses to start) |
