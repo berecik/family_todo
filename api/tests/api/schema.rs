@@ -59,7 +59,7 @@ async fn refuses_a_database_django_never_migrated() {
     ));
 }
 
-/// What the Rust side repeats of Django by hand (bridge 0.4 does not carry it): the lifetime of
+/// What the Rust side repeats of Django by hand (bridge 0.5.1 does not carry it): the lifetime of
 /// an invitation, the roles, the organiser's role, the outbox's kind, the shape of a link token.
 #[tokio::test]
 async fn the_constants_repeated_by_hand_are_djangos() {
