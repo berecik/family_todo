@@ -40,6 +40,10 @@ use crate::views::SessionUser;
 /// was changed".
 pub const WRITE_NOT_ANSWERED: &str = "the connection was lost before the service answered";
 
+/// What the service answers a request over its connection's rate with (`api/src/data.rs`,
+/// `TOO_MANY_REQUESTS`): not carried out, the connection stays, try again in a moment.
+pub const TOO_MANY_REQUESTS: &str = "too many requests on this connection: try again in a moment";
+
 /// One connection of the data API: the store on it, and whether its driver still runs.
 #[derive(Clone)]
 pub struct Connection {
@@ -291,6 +295,10 @@ impl<T: Transport, C: Connect> AppStore<T, C> {
             let answered = Box::pin(call(connection.store.clone())).await;
             self.still(&held)?;
             let why = match answered {
+                // the service's own answer, on a connection that stands: asked too fast
+                Err(StoreError::Unavailable(why)) if why == TOO_MANY_REQUESTS => {
+                    return Err(StoreError::Unavailable(why));
+                }
                 Err(StoreError::Unavailable(why)) => why,
                 other => return other,
             };

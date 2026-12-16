@@ -118,10 +118,11 @@ front-test:
 front-provider-targets:
 	front/scripts/check-targets.sh
 
-# Against the real stack (needs `make up`): the provider with its real transport, then the web
-# app in a headless Chromium (`npm run e2e:install` in front/web once).
+# Against the real stack (needs `make up`): the provider with its real transport (on a service
+# that closes an idle data connection after 1 second, so that opening another is exercised),
+# then the web app in a headless Chromium (`npm run e2e:install` in front/web once).
 front-test-stack:
-	$(STACK) sh -c 'cd front/provider && cargo test --test stack -- --include-ignored'
+	DATA_IDLE_TIMEOUT_SECS=1 $(STACK) sh -c 'cd front/provider && cargo test --test stack -- --include-ignored'
 	$(MAKE) front-e2e
 
 # The browser runs a TEST build of the web app (front/web/dist-test, never deployed): it has the

@@ -3,7 +3,7 @@
 //! [`crate::remote`] in the fronts. Nothing here knows a URL, and no value of a decorated member
 //! is computed here: each is read from the generated member.
 
-use django_orm_bridge::{BridgeModel, Store, StoreError};
+use django_orm_bridge::{Store, StoreError};
 use family_todo_models::auth::user;
 use family_todo_models::families::family::{self, FamilyLike};
 use family_todo_models::families::membership::MembershipShared;
@@ -57,28 +57,12 @@ pub async fn todos<S: Store>(store: &S, list_id: i64) -> Result<Vec<Todo>, Store
         .collect()
 }
 
-/// A title as the database takes one (Django's constraints: trimmed, not empty, no control
-/// character, `max_length` characters, which the generated metadata carries), from what somebody
-/// typed: the spaces at its ends are left out; anything else that would be refused is refused
-/// here, in words to show. The database refuses the same, in no words.
+/// A title as the database takes one, from what somebody typed: the spaces at its ends are
+/// left out; anything that would be refused is refused here, in words to show (the database
+/// refuses the same in no words). The rule is Django's (`backend/todos/titles.py`), as the
+/// generated crate's custom file repeats it: nothing of it is decided here.
 fn title(typed: &str) -> Result<String, StoreError> {
-    let max = todo::Model::META
-        .field("title")
-        .and_then(|f| f.max_length)
-        .map_or(200, |n| n as usize);
-    let title = typed.trim();
-    let chars = title.chars().count();
-    if chars == 0 || chars > max {
-        return Err(StoreError::Refused(format!(
-            "title: 1 to {max} characters, not counting spaces at the ends"
-        )));
-    }
-    if title.chars().any(char::is_control) {
-        return Err(StoreError::Refused(
-            "title: control characters are not allowed".to_owned(),
-        ));
-    }
-    Ok(title.to_owned())
+    todo::custom::clean_title(typed).map_err(|why| StoreError::Refused(why.to_string()))
 }
 
 /// `Todo.objects.create(list=..., title=...)`: everything else is Django's default, and who
@@ -593,5 +577,16 @@ mod tests {
                 .count(),
             200
         );
+        // the rule is Django's (todos/titles.py): a no-break space at an end is a space, and a
+        // title of zero-width characters shows nothing (the review's C16 and C17)
+        let renamed = rename_todo(&store, 103, "\u{a0}Eggs\u{a0}").await.unwrap();
+        assert_eq!(renamed.title, "Eggs");
+        for unseen in ["\u{200b}", "\u{a0}", " \u{feff}\u{200d} "] {
+            let error = add_todo(&store, 10, unseen).await.unwrap_err();
+            assert!(
+                matches!(&error, StoreError::Refused(text) if text.starts_with("title: 1 to 200 characters")),
+                "{unseen:?}: {error:?}"
+            );
+        }
     }
 }

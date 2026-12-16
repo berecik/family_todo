@@ -129,6 +129,13 @@ impl From<StoreError> for ProviderError {
                     ..ProviderError::new(ErrorKind::Unavailable, detail)
                 }
             }
+            // asked faster than the service lets one connection: nothing was done
+            StoreError::Unavailable(why) if why == crate::remote::TOO_MANY_REQUESTS => {
+                ProviderError {
+                    message: "Too many requests at once. Try again in a moment.".to_owned(),
+                    ..ProviderError::new(ErrorKind::RateLimited, detail)
+                }
+            }
             StoreError::Unavailable(_) => ProviderError::new(ErrorKind::Unavailable, detail),
             StoreError::Refused(message)
             | StoreError::Conflict(message)

@@ -27,6 +27,7 @@ async function dataApi(page: import("@playwright/test").Page) {
   let offline = false;
   let held: Promise<void> | undefined;
   let release = () => {};
+  let kept = 0;
   await page.routeWebSocket(/\/api\/ws$/, (ws) => {
     if (offline) {
       void ws.close();
@@ -36,7 +37,10 @@ async function dataApi(page: import("@playwright/test").Page) {
     open.push(ws);
     ws.onMessage((message) => server.send(message));
     server.onMessage(async (message) => {
-      if (held) await held;
+      if (held) {
+        kept += 1;
+        await held;
+      }
       ws.send(message);
     });
   });
@@ -53,6 +57,8 @@ async function dataApi(page: import("@playwright/test").Page) {
       held = undefined;
       release();
     },
+    /** How many answers of the service were kept back so far. */
+    held: () => kept,
   };
 }
 
@@ -191,6 +197,11 @@ test("a write answered after a deliberate sign-out shows no notice", async ({ pa
   // the service's answer to the write (on the data API's connection) is kept back
   data.hold();
   await page.getByRole("checkbox", { name: "Apples" }).click();
+  // the answer IS held (were it not, the write would be on the screen by now, and this test
+  // would pass without testing anything): no answer has come, Apples is still open
+  await page.waitForTimeout(300);
+  expect(data.held()).toBeGreaterThan(0);
+  await expect(page.getByRole("checkbox", { name: "Apples" })).not.toBeChecked();
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page.getByRole("form", { name: "Sign in" })).toBeVisible();
   data.release();

@@ -88,6 +88,12 @@ impl Connect for WebSocketConnect {
 }
 
 /// The browser's WebSocket as the bridge's `Transport`, opened with subprotocols.
+///
+/// A COPY of django_orm_bridge 0.5.0's `remote/web.rs`, but for the constructor call (the
+/// subprotocols) and the errors' texts (none of the browser's: one may name the protocols, and
+/// one of those is the token). Delete it, and use `remote::web`, as soon as the library's
+/// `connect` takes subprotocols (reported to the library); until then a change of the library's
+/// transport is not followed here. No Rust test runs it: the Playwright run does.
 #[cfg(target_arch = "wasm32")]
 pub mod web {
     use std::cell::RefCell;

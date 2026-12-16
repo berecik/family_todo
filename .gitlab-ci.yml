@@ -226,7 +226,7 @@ front_web_e2e:
     policy: $CACHE_POLICY
   script:
     - *front_web_tools
-    - front/scripts/with-stack.sh sh -c 'cd front/provider && cargo test --locked --test stack -- --include-ignored'
+    - DATA_IDLE_TIMEOUT_SECS=1 front/scripts/with-stack.sh sh -c 'cd front/provider && cargo test --locked --test stack -- --include-ignored'
     - cd front/web
     - npm ci
     - npm run e2e:install -- --with-deps

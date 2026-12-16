@@ -30,6 +30,12 @@ pub const PASSWORD: &str = "correct horse battery staple";
 #[derive(Default)]
 pub struct State {
     pub offline: bool,
+    /// The service closes a data connection that asks nothing for this long (its
+    /// `DATA_IDLE_TIMEOUT_SECS`); none: never.
+    pub idle: Option<std::time::Duration>,
+    /// The connection's allowance of requests is used up (the service's
+    /// `DATA_REQUESTS_PER_SECOND`): a request is answered "try again", not carried out.
+    pub too_fast: bool,
     /// Every request: of an endpoint as `"GET /me"`, of the data API as its operation and
     /// model, `"insert todos.Todo"`, and a connection opened as `"CONNECT /ws"`.
     pub requests: Vec<String>,
@@ -554,8 +560,12 @@ impl Connect for FakeService {
                 user,
             },
         );
+        let limits = match self.state().idle {
+            Some(idle) => Limits::default().idle_timeout(idle),
+            None => Limits::default(),
+        };
         tokio::spawn(async move {
-            let _ = serve(guarded, &db, &Models, &policy(), caller, Limits::default()).await;
+            let _ = serve(guarded, &db, &Models, &policy(), caller, limits).await;
         });
         let (store, driver) =
             RemoteStore::connect(client, family_todo_models::remote::SCHEMA).await?;
@@ -592,7 +602,7 @@ impl DataTransport for Guarded {
     }
 
     async fn recv(&mut self) -> Result<Option<String>, TransportError> {
-        if self.waiting.is_none() {
+        while self.waiting.is_none() {
             let Some(text) = self.inner.recv().await? else {
                 return Ok(None);
             };
@@ -601,6 +611,18 @@ impl DataTransport for Guarded {
                 return Ok(Some(text)); // the hello
             };
             let line = format!("{op} {}", message["model"].as_str().unwrap_or(""));
+            if self.service.state().too_fast {
+                // as the service: answered by the connection itself, not carried out
+                self.service
+                    .state()
+                    .requests
+                    .push(format!("{line} (too fast)"));
+                let error =
+                    json!({"kind": "unavailable", "message": crate::remote::TOO_MANY_REQUESTS});
+                let answer = json!({"id": message["id"], "error": error});
+                self.inner.send(answer.to_string()).await?;
+                continue;
+            }
             let hold = {
                 let mut state = self.service.state();
                 state.requests.push(line.clone());

@@ -272,6 +272,69 @@ async fn a_lost_connection_is_opened_again_for_the_next_call() {
     }
 }
 
+/// The service closes a connection that asked nothing for a while (review, Important 3). The
+/// next call, a read or a write, opens another and is answered: nobody sees an error.
+#[tokio::test]
+async fn a_connection_the_service_closed_as_idle_is_opened_again_without_a_word() {
+    for write in [true, false] {
+        let (provider, service) = provider();
+        service.state().idle = Some(std::time::Duration::from_millis(60));
+        provider.login("demo_mom", PASSWORD).await.unwrap();
+        assert!(provider.store.is_connected());
+        service.state().requests.clear();
+        tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+        assert!(!provider.store.is_connected(), "the service closed it");
+        if write {
+            let done = provider.data(app::set_todo_done(&provider.store, 20, true));
+            assert_eq!(done.await.unwrap().label, "✓ Milk");
+            assert_eq!(service.requests(), ["CONNECT /ws", "update todos.Todo"]);
+        } else {
+            assert_eq!(labels(&provider, 10).await, ["Milk", "Bread", "Apples"]);
+            assert_eq!(
+                service.requests(),
+                ["CONNECT /ws", "get todos.TodoList", "list todos.Todo"]
+            );
+        }
+        // who am I was not asked: the connection was known to be gone before anything was sent
+        assert!(provider.store.is_connected());
+    }
+}
+
+/// A request over the connection's rate (review, Important 3) is told "try again", is not a
+/// lost connection and not an ended session: the connection stays, and nothing was written.
+#[tokio::test]
+async fn a_request_the_service_refuses_as_too_fast_says_try_again_and_keeps_the_connection() {
+    let (provider, service) = logged_in().await;
+    service.state().too_fast = true;
+    for error in [
+        provider
+            .data(app::set_todo_done(&provider.store, 20, true))
+            .await
+            .unwrap_err(),
+        provider
+            .data(app::lists(&provider.store, 1))
+            .await
+            .unwrap_err(),
+    ] {
+        assert_eq!(error.kind, ErrorKind::RateLimited);
+        assert_eq!(
+            error.message,
+            "Too many requests at once. Try again in a moment."
+        );
+    }
+    assert!(provider.store.is_connected());
+    assert_eq!(
+        service.requests(),
+        [
+            "update todos.Todo (too fast)",
+            "get families.Family (too fast)"
+        ],
+        "asked once each, no question about the session, no new connection"
+    );
+    service.state().too_fast = false;
+    assert_eq!(labels(&provider, 10).await, ["Milk", "Bread", "Apples"]);
+}
+
 #[tokio::test]
 async fn a_token_the_service_no_longer_takes_ends_the_session() {
     let (provider, service) = logged_in().await;
