@@ -4,6 +4,7 @@ import '../src/rust/error.dart';
 import '../src/rust/views.dart';
 import '../state.dart';
 import '../theme.dart';
+import 'people.dart';
 import 'todos.dart';
 
 /// `open_count` as the screens say it (the number is the provider's, from Django's member).
@@ -82,6 +83,20 @@ class _ListsScreenState extends State<ListsScreen> {
                     ),
                   ],
                 ),
+                if (state.offer != null) ...[
+                  const SizedBox(height: 12),
+                  _Offer(offer: state.offer!),
+                ],
+                if (state.linkNotice != null) ...[
+                  const SizedBox(height: 12),
+                  if (state.linkRefused)
+                    ErrorNotice(state.linkNotice!)
+                  else
+                    InfoNotice(
+                      state.linkNotice!,
+                      onDismiss: state.dismissLinkNotice,
+                    ),
+                ],
                 if (shown != null) ...[
                   const SizedBox(height: 12),
                   ErrorNotice(shown.message),
@@ -90,7 +105,8 @@ class _ListsScreenState extends State<ListsScreen> {
                   const SizedBox(height: 12),
                   const Sheet(
                     child: Text(
-                      'You are not in a family yet. Ask a parent to add you.',
+                      'You are not in a family yet. Ask an organiser of your '
+                      "family to invite you: the invitation's link brings you in.",
                     ),
                   ),
                 ],
@@ -100,6 +116,62 @@ class _ListsScreenState extends State<ListsScreen> {
             );
           },
         ),
+      ),
+    );
+  }
+}
+
+/// The question an invitation link asks: nobody joins before "Join" is pressed. The family's
+/// and the inviter's names are text somebody typed, shown as text.
+class _Offer extends StatefulWidget {
+  const _Offer({required this.offer});
+
+  final InvitationOffer offer;
+
+  @override
+  State<_Offer> createState() => _OfferState();
+}
+
+class _OfferState extends State<_Offer> {
+  bool _busy = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final state = AppScope.of(context);
+    return Sheet(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            widget.offer.question,
+            key: const Key('offer-question'),
+            style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 12,
+            children: [
+              FilledButton(
+                key: const Key('offer-join'),
+                onPressed: _busy
+                    ? null
+                    : () async {
+                        setState(() => _busy = true);
+                        // the yes is for the offer on the screen
+                        await state.acceptInvitation(widget.offer);
+                        if (mounted) setState(() => _busy = false);
+                      },
+                child: Text(_busy ? 'Joining…' : 'Join'),
+              ),
+              OutlinedButton(
+                key: const Key('offer-decline'),
+                onPressed: _busy ? null : state.declineInvitation,
+                child: const Text('Not now'),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }
@@ -119,18 +191,34 @@ class _FamilyLists extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
-            padding: const EdgeInsets.only(top: 20, bottom: 8),
-            child: Semantics(
-              header: true,
-              child: Text(
-                family.name.toUpperCase(),
-                style: TextStyle(
-                  color: p.muted,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  letterSpacing: 1.1,
+            padding: const EdgeInsets.only(top: 12),
+            // the button goes under the name on a narrow screen
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Semantics(
+                  header: true,
+                  child: Text(
+                    family.name.toUpperCase(),
+                    style: TextStyle(
+                      color: p.muted,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: 1.1,
+                    ),
+                  ),
                 ),
-              ),
+                TextButton(
+                  key: ValueKey('people-${family.id}'),
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => PeopleScreen(family: family),
+                    ),
+                  ),
+                  child: const Text('Members and invitations'),
+                ),
+              ],
             ),
           ),
           if (error != null) ErrorNotice(error.message),

@@ -174,6 +174,228 @@
       "table": "accounts_authtoken"
     },
     {
+      "app": "accounts",
+      "check_constraints": [],
+      "fields": [
+        {
+          "auto_now": false,
+          "auto_now_add": false,
+          "class": "django.db.models.BigAutoField",
+          "column": "id",
+          "db_type": "bigint",
+          "default": {
+            "kind": "none"
+          },
+          "max_length": null,
+          "name": "id",
+          "null": false,
+          "pk": true,
+          "sample": null,
+          "secret": false,
+          "target_class": null,
+          "unique": true
+        },
+        {
+          "auto_now": false,
+          "auto_now_add": false,
+          "class": "django.db.models.CharField",
+          "column": "kind",
+          "db_type": "varchar(20)",
+          "default": {
+            "kind": "none"
+          },
+          "max_length": 20,
+          "name": "kind",
+          "null": false,
+          "pk": false,
+          "sample": null,
+          "secret": false,
+          "target_class": null,
+          "unique": false
+        },
+        {
+          "auto_now": false,
+          "auto_now_add": false,
+          "class": "django.db.models.EmailField",
+          "column": "to",
+          "db_type": "varchar(254)",
+          "default": {
+            "kind": "none"
+          },
+          "max_length": 254,
+          "name": "to",
+          "null": false,
+          "pk": false,
+          "sample": null,
+          "secret": false,
+          "target_class": null,
+          "unique": false
+        },
+        {
+          "auto_now": false,
+          "auto_now_add": false,
+          "class": "django.db.models.ForeignKey",
+          "column": "invitation_id",
+          "db_type": "bigint",
+          "default": {
+            "kind": "none"
+          },
+          "max_length": null,
+          "name": "invitation_id",
+          "null": true,
+          "pk": false,
+          "sample": null,
+          "secret": false,
+          "target_class": "django.db.models.BigAutoField",
+          "unique": false
+        },
+        {
+          "auto_now": false,
+          "auto_now_add": false,
+          "class": "django.db.models.CharField",
+          "column": "token",
+          "db_type": "varchar(43)",
+          "default": {
+            "kind": "none"
+          },
+          "max_length": 43,
+          "name": "token",
+          "null": false,
+          "pk": false,
+          "sample": null,
+          "secret": true,
+          "target_class": null,
+          "unique": false
+        },
+        {
+          "auto_now": false,
+          "auto_now_add": true,
+          "class": "django.db.models.DateTimeField",
+          "column": "created",
+          "db_type": "timestamp with time zone",
+          "default": {
+            "kind": "none"
+          },
+          "max_length": null,
+          "name": "created",
+          "null": false,
+          "pk": false,
+          "sample": null,
+          "secret": false,
+          "target_class": null,
+          "unique": false
+        },
+        {
+          "auto_now": false,
+          "auto_now_add": false,
+          "class": "django.db.models.DateTimeField",
+          "column": "sent_at",
+          "db_type": "timestamp with time zone",
+          "default": {
+            "kind": "none"
+          },
+          "max_length": null,
+          "name": "sent_at",
+          "null": true,
+          "pk": false,
+          "sample": null,
+          "secret": false,
+          "target_class": null,
+          "unique": false
+        },
+        {
+          "auto_now": false,
+          "auto_now_add": false,
+          "class": "django.db.models.PositiveSmallIntegerField",
+          "column": "attempts",
+          "db_type": "smallint",
+          "default": {
+            "kind": "constant",
+            "value": 0
+          },
+          "max_length": null,
+          "name": "attempts",
+          "null": false,
+          "pk": false,
+          "sample": null,
+          "secret": false,
+          "target_class": null,
+          "unique": false
+        },
+        {
+          "auto_now": false,
+          "auto_now_add": false,
+          "class": "django.db.models.DateTimeField",
+          "column": "retry_at",
+          "db_type": "timestamp with time zone",
+          "default": {
+            "kind": "none"
+          },
+          "max_length": null,
+          "name": "retry_at",
+          "null": true,
+          "pk": false,
+          "sample": null,
+          "secret": false,
+          "target_class": null,
+          "unique": false
+        },
+        {
+          "auto_now": false,
+          "auto_now_add": false,
+          "class": "django.db.models.CharField",
+          "column": "last_error",
+          "db_type": "varchar(100)",
+          "default": {
+            "kind": "none"
+          },
+          "max_length": 100,
+          "name": "last_error",
+          "null": false,
+          "pk": false,
+          "sample": null,
+          "secret": false,
+          "target_class": null,
+          "unique": false
+        }
+      ],
+      "left_out": [],
+      "managed": true,
+      "many_to_many": [],
+      "members": [],
+      "name": "OutgoingEmail",
+      "ordering": {
+        "keys": [
+          [
+            "created",
+            false
+          ],
+          [
+            "id",
+            false
+          ]
+        ]
+      },
+      "pk": "id",
+      "relations": [
+        {
+          "column": "invitation_id",
+          "db_on_delete": false,
+          "kind": "foreign_key",
+          "name": "invitation",
+          "null": true,
+          "on_delete": "CASCADE",
+          "related_name": "emails",
+          "to": "families.Invitation",
+          "to_field": "id"
+        }
+      ],
+      "reverse": [],
+      "shared": true,
+      "smoke_skip": false,
+      "table": "accounts_outgoingemail"
+    },
+    {
       "app": "auth",
       "check_constraints": [],
       "fields": [
@@ -489,6 +711,12 @@
       "relations": [],
       "reverse": [
         {
+          "from": "families.Invitation",
+          "kind": "foreign_key",
+          "name": "invitations",
+          "via": "family"
+        },
+        {
           "from": "todos.TodoList",
           "kind": "foreign_key",
           "name": "lists",
@@ -504,6 +732,326 @@
       "shared": true,
       "smoke_skip": false,
       "table": "families_family"
+    },
+    {
+      "app": "families",
+      "check_constraints": [
+        {
+          "fields": [
+            "token_hash"
+          ],
+          "name": "invitation_token_hash_is_64_characters"
+        }
+      ],
+      "fields": [
+        {
+          "auto_now": false,
+          "auto_now_add": false,
+          "class": "django.db.models.BigAutoField",
+          "column": "id",
+          "db_type": "bigint",
+          "default": {
+            "kind": "none"
+          },
+          "max_length": null,
+          "name": "id",
+          "null": false,
+          "pk": true,
+          "sample": null,
+          "secret": false,
+          "target_class": null,
+          "unique": true
+        },
+        {
+          "auto_now": false,
+          "auto_now_add": false,
+          "class": "django.db.models.ForeignKey",
+          "column": "family_id",
+          "db_type": "bigint",
+          "default": {
+            "kind": "none"
+          },
+          "max_length": null,
+          "name": "family_id",
+          "null": false,
+          "pk": false,
+          "sample": null,
+          "secret": false,
+          "target_class": "django.db.models.BigAutoField",
+          "unique": false
+        },
+        {
+          "auto_now": false,
+          "auto_now_add": false,
+          "class": "django.db.models.EmailField",
+          "column": "email",
+          "db_type": "varchar(254)",
+          "default": {
+            "kind": "none"
+          },
+          "max_length": 254,
+          "name": "email",
+          "null": false,
+          "pk": false,
+          "sample": null,
+          "secret": false,
+          "target_class": null,
+          "unique": false
+        },
+        {
+          "auto_now": false,
+          "auto_now_add": false,
+          "class": "django.db.models.CharField",
+          "column": "role",
+          "db_type": "varchar(10)",
+          "default": {
+            "kind": "constant",
+            "value": "child"
+          },
+          "max_length": 10,
+          "name": "role",
+          "null": false,
+          "pk": false,
+          "sample": null,
+          "secret": false,
+          "target_class": null,
+          "unique": false
+        },
+        {
+          "auto_now": false,
+          "auto_now_add": false,
+          "class": "django.db.models.ForeignKey",
+          "column": "invited_by_id",
+          "db_type": "integer",
+          "default": {
+            "kind": "none"
+          },
+          "max_length": null,
+          "name": "invited_by_id",
+          "null": true,
+          "pk": false,
+          "sample": null,
+          "secret": false,
+          "target_class": "django.db.models.AutoField",
+          "unique": false
+        },
+        {
+          "auto_now": false,
+          "auto_now_add": false,
+          "class": "django.db.models.CharField",
+          "column": "token_hash",
+          "db_type": "varchar(64)",
+          "default": {
+            "kind": "none"
+          },
+          "max_length": 64,
+          "name": "token_hash",
+          "null": false,
+          "pk": false,
+          "sample": {
+            "kind": "constant",
+            "value": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+          },
+          "secret": true,
+          "target_class": null,
+          "unique": true
+        },
+        {
+          "auto_now": false,
+          "auto_now_add": true,
+          "class": "django.db.models.DateTimeField",
+          "column": "created",
+          "db_type": "timestamp with time zone",
+          "default": {
+            "kind": "none"
+          },
+          "max_length": null,
+          "name": "created",
+          "null": false,
+          "pk": false,
+          "sample": null,
+          "secret": false,
+          "target_class": null,
+          "unique": false
+        },
+        {
+          "auto_now": false,
+          "auto_now_add": false,
+          "class": "django.db.models.DateTimeField",
+          "column": "expires",
+          "db_type": "timestamp with time zone",
+          "default": {
+            "kind": "none"
+          },
+          "max_length": null,
+          "name": "expires",
+          "null": false,
+          "pk": false,
+          "sample": null,
+          "secret": false,
+          "target_class": null,
+          "unique": false
+        },
+        {
+          "auto_now": false,
+          "auto_now_add": false,
+          "class": "django.db.models.ForeignKey",
+          "column": "accepted_by_id",
+          "db_type": "integer",
+          "default": {
+            "kind": "none"
+          },
+          "max_length": null,
+          "name": "accepted_by_id",
+          "null": true,
+          "pk": false,
+          "sample": null,
+          "secret": false,
+          "target_class": "django.db.models.AutoField",
+          "unique": false
+        },
+        {
+          "auto_now": false,
+          "auto_now_add": false,
+          "class": "django.db.models.DateTimeField",
+          "column": "accepted_at",
+          "db_type": "timestamp with time zone",
+          "default": {
+            "kind": "none"
+          },
+          "max_length": null,
+          "name": "accepted_at",
+          "null": true,
+          "pk": false,
+          "sample": null,
+          "secret": false,
+          "target_class": null,
+          "unique": false
+        },
+        {
+          "auto_now": false,
+          "auto_now_add": false,
+          "class": "django.db.models.DateTimeField",
+          "column": "revoked_at",
+          "db_type": "timestamp with time zone",
+          "default": {
+            "kind": "none"
+          },
+          "max_length": null,
+          "name": "revoked_at",
+          "null": true,
+          "pk": false,
+          "sample": null,
+          "secret": false,
+          "target_class": null,
+          "unique": false
+        }
+      ],
+      "left_out": [],
+      "managed": true,
+      "many_to_many": [],
+      "members": [
+        {
+          "database": "none",
+          "kind": "shared",
+          "name": "is_pending",
+          "returns": "bool",
+          "rust": "generated",
+          "tree": {
+            "args": [
+              {
+                "negate": false,
+                "op": "is_none",
+                "type": "bool",
+                "x": {
+                  "class": "django.db.models.DateTimeField",
+                  "name": "accepted_at",
+                  "op": "field",
+                  "type": {
+                    "optional": "datetime"
+                  }
+                }
+              },
+              {
+                "negate": false,
+                "op": "is_none",
+                "type": "bool",
+                "x": {
+                  "class": "django.db.models.DateTimeField",
+                  "name": "revoked_at",
+                  "op": "field",
+                  "type": {
+                    "optional": "datetime"
+                  }
+                }
+              }
+            ],
+            "fn": "and",
+            "op": "bool",
+            "type": "bool"
+          }
+        }
+      ],
+      "name": "Invitation",
+      "ordering": {
+        "keys": [
+          [
+            "created",
+            true
+          ],
+          [
+            "id",
+            true
+          ]
+        ]
+      },
+      "pk": "id",
+      "relations": [
+        {
+          "column": "family_id",
+          "db_on_delete": false,
+          "kind": "foreign_key",
+          "name": "family",
+          "null": false,
+          "on_delete": "CASCADE",
+          "related_name": "invitations",
+          "to": "families.Family",
+          "to_field": "id"
+        },
+        {
+          "column": "invited_by_id",
+          "db_on_delete": false,
+          "kind": "foreign_key",
+          "name": "invited_by",
+          "null": true,
+          "on_delete": "SET_NULL",
+          "related_name": null,
+          "to": "auth.User",
+          "to_field": "id"
+        },
+        {
+          "column": "accepted_by_id",
+          "db_on_delete": false,
+          "kind": "foreign_key",
+          "name": "accepted_by",
+          "null": true,
+          "on_delete": "SET_NULL",
+          "related_name": null,
+          "to": "auth.User",
+          "to_field": "id"
+        }
+      ],
+      "reverse": [
+        {
+          "from": "accounts.OutgoingEmail",
+          "kind": "foreign_key",
+          "name": "emails",
+          "via": "invitation"
+        }
+      ],
+      "shared": true,
+      "smoke_skip": false,
+      "table": "families_invitation"
     },
     {
       "app": "families",
@@ -1070,11 +1618,13 @@
     }
   ],
   "schema": {
-    "hash": "94ce312130abb9b4ef4f34541d8cf0ce5f997cc0874f18b00232cc4dd8ffbadf",
+    "hash": "b20215153393a79b84aebef5dbdd6ec9a2af9b7ee9db8e7bdb338ec0dfd29322",
     "migrations": {
       "accounts": [
         "0001_initial",
-        "0002_token_fingerprint_and_db_defaults"
+        "0002_token_fingerprint_and_db_defaults",
+        "0003_outgoing_email",
+        "0004_outbox_retry_at"
       ],
       "auth": [
         "0001_initial",
@@ -1092,7 +1642,8 @@
       ],
       "families": [
         "0001_initial",
-        "0002_family_ordering"
+        "0002_family_ordering",
+        "0003_invitations"
       ],
       "todos": [
         "0001_initial",

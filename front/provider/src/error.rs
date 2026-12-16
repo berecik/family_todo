@@ -17,6 +17,8 @@ pub enum ErrorKind {
     Unauthorized,
     /// A refused login.
     InvalidCredentials,
+    /// A refused sign-in with Google, Apple or Facebook.
+    SignInRefused,
     /// Too many login attempts: wait `retry_after_secs`.
     RateLimited,
     /// The row is not there (any more), or not this user's to see.
@@ -90,6 +92,7 @@ impl ErrorKind {
             }
             ErrorKind::Unauthorized => "Your session has ended. Please sign in again.",
             ErrorKind::InvalidCredentials => "That username and password don't match.",
+            ErrorKind::SignInRefused => "The sign-in was refused. Please try again.",
             ErrorKind::RateLimited => "Too many attempts. Try again in a few minutes.",
             ErrorKind::NotFound => {
                 "This is no longer here. It may have been deleted on another device."

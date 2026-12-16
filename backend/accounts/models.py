@@ -44,3 +44,42 @@ class AuthToken(SharedModel):
     @property
     def is_valid_for_password(self) -> bool:
         return self.password_fingerprint == self.fingerprint_of(self.user)
+
+
+class OutgoingEmail(SharedModel):
+    """An email waiting to be sent: the outbox.
+
+    The Rust service writes a row in the same transaction as what the mail is about (an
+    invitation); `manage.py send_outbox` renders it from Django's template and sends it. So the
+    text is written once, in Django, and a mail is queued exactly when its invitation exists.
+
+    `token` is the link's token in clear, which the mail needs: it is here only until the mail
+    is sent or given up on, or its invitation is accepted, revoked or expired, then emptied
+    (`accounts.outbox`). It is a secret field: never in JSON nor Debug, on no admin page. Rows
+    are deleted after `outbox.KEEP_DAYS` days.
+    """
+
+    class Kind(models.TextChoices):
+        INVITATION = "invitation", "Invitation"
+
+    kind = models.CharField(max_length=20, choices=Kind)
+    to = models.EmailField()
+    invitation = models.ForeignKey(
+        "families.Invitation", null=True, blank=True, on_delete=models.CASCADE, related_name="emails"
+    )
+    token = models.CharField(max_length=43, blank=True, db_default="")
+    created = models.DateTimeField(auto_now_add=True, db_default=Now())
+    sent_at = models.DateTimeField(null=True, blank=True)
+    attempts = models.PositiveSmallIntegerField(default=0, db_default=0)
+    # After a failed send: not tried again before this (the wait grows with every failure).
+    retry_at = models.DateTimeField(null=True, blank=True)
+    last_error = models.CharField(max_length=100, blank=True, db_default="")
+
+    ORM_BRIDGE_SECRET_FIELDS = ["token"]
+
+    class Meta:
+        ordering = ["created", "id"]
+
+    def __str__(self) -> str:
+        state = "sent" if self.sent_at else "waiting"
+        return f"{self.kind} to {self.to} ({state})"

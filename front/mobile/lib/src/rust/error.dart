@@ -18,6 +18,9 @@ enum ErrorKind {
   /// A refused login.
   invalidCredentials,
 
+  /// A refused sign-in with Google, Apple or Facebook.
+  signInRefused,
+
   /// Too many login attempts: wait `retry_after_secs`.
   rateLimited,
 

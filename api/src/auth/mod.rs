@@ -5,10 +5,14 @@
 //!   against `auth_user.password`; every attempt does the same PBKDF2 work (at least Django's
 //!   current count), so a wrong name and a wrong password take the same time.
 //! - `issue_token`: a random token, stored as its SHA-256 with the fingerprint of the password.
+//! - [`identity`]: a provider's token (Google, Apple, Facebook) verified; [`social`]: the user
+//!   of that identity, found in allauth's tables or created with it.
 //! - [`AuthUser`]: the extractor every other route uses, checking the bearer token.
 
+pub mod identity;
 pub mod limiter;
 pub mod password;
+pub mod social;
 pub mod token;
 
 use std::sync::Arc;
@@ -53,6 +57,9 @@ pub struct AuthCounters {
 enum Refusal {
     UnknownUser,
     Inactive,
+    /// `PASSWORD_LOGIN=staff` (the default) and the user is not staff: members have no password
+    /// login, whatever password they have.
+    NotStaff,
     Unverifiable(Unverifiable),
     PasswordTooLong,
     WrongPassword,
@@ -120,9 +127,13 @@ pub async fn authenticate(
             .first()
             .await?
     };
+    // A refusal here takes the path of an unknown user: the same PBKDF2 work as a wrong
+    // password, the same answer.
+    let staff_only = state.config.password_login == crate::config::PasswordLogin::Staff;
     let stored = match &found {
-        Some(u) if u.is_active => stored_password(u),
-        Some(_) => Err(Refusal::Inactive),
+        Some(u) if !u.is_active => Err(Refusal::Inactive),
+        Some(u) if staff_only && !u.is_staff => Err(Refusal::NotStaff),
+        Some(u) => stored_password(u),
         None => Err(Refusal::UnknownUser),
     };
 

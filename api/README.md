@@ -39,10 +39,14 @@ mean "not read", which the service treats as an error, never as a match), a plai
 ## Endpoints
 
 Errors are `{"error": {"code": "...", "message": "...", "request_id": "..."}}` with these codes:
-`unauthorized` (401), `invalid_credentials` (401), `not_found` (404: also for anything of a family
+`unauthorized` (401), `invalid_credentials` (401), `provider_refused` (401: a sign-in with a
+provider's token, whatever the reason), `forbidden` (403: a member who is not an organiser, on a
+family's invitations), `not_found` (404: also for anything of a family
 you are not in, with the same queries as for a missing id), `method_not_allowed` (405),
 `payload_too_large` (413), `unsupported_media_type` (415), `validation_failed`,
-`not_a_family_member`, `invalid_body` (422: also for unknown fields), `rate_limited` (429, with
+`not_a_family_member`, `invalid_body` (422: also for unknown fields), `provider_not_configured`
+and `invitation_refused` (422: a link that is unknown, used, revoked or expired, always the same
+answer), `rate_limited` (429, with
 `Retry-After`), `invalid_json` (400), `busy` and `timeout` (503; every request is answered within
 30 s), `internal` (500). Every answer has an `x-request-id` header; the same id is in the error
 body and on the service's log lines for that request, so a report can be matched to the log.
@@ -64,6 +68,14 @@ API=http://127.0.0.1:8088
 | `POST /lists/{id}/todos` | `{title, due?, assigned_to_id?}` → 201, the todo |
 | `PATCH /todos/{id}` | any of `{title, done, due, assigned_to_id}` (`null` clears `due` and `assigned_to_id`; it is 422 for `title` and `done`) → the todo |
 | `DELETE /todos/{id}` | → 204 |
+| `GET /auth/config` | no token: which of Google, Apple and Facebook are configured, and the public ids their SDKs need |
+| `POST /auth/provider` | `{provider, id_token, nonce}` or `{provider: "facebook", access_token}` → `{token, expires}`, as `/auth/login` answers |
+| `GET /families/{id}/invitations` | an organiser's: the family's invitations, newest first, with who joined and `is_open` |
+| `POST /families/{id}/invitations` | an organiser's: `{email, role?}` → 201, the invitation (never its token); its email is queued with it |
+| `DELETE /families/{id}/invitations/{invitation_id}` | an organiser's: revokes an invitation that was not accepted → 204 |
+| `POST /invitations/preview` | `{token}` → `{family_name, invited_by}`: what the link offers, without using it (the fronts ask the person before anything else) |
+| `POST /invitations/accept` | `{token}` (of the link) → `{family, role, already_member}`: the user is a member |
+| `POST /families/{id}/leave` | the user is no longer a member → 204; 422 for the family's last organiser |
 
 ```sh
 # log in (the password from a file of yours, so it stays out of the shell history; jq reads the token)
@@ -95,6 +107,92 @@ From the environment; **nothing reads a `.env` file** (see [../.env.example](../
 | `ALLOWED_ORIGINS` | empty: no CORS | origins separated by commas, for the Flutter web build |
 | `RUST_LOG` | `family_todo_api=info,tower_http=info` | log levels |
 | `TRUSTED_PROXY_HEADER` | empty: the connection's peer | behind a reverse proxy: the header it writes the client address in (such as `X-Real-IP`) |
+| `PASSWORD_LOGIN` | `staff` | who `POST /auth/login` lets in: `staff` (only `is_staff` users) or `all` (every active user with a usable password; only with `DEBUG=1`, else the service refuses to start) |
+| `DEBUG` | off | `1`: a development service. It changes nothing by itself; `PASSWORD_LOGIN=all` needs it |
+| `GOOGLE_*`, `APPLE_*`, `FACEBOOK_*` | empty: not configured | the sign-in providers, below |
+
+## Who logs in with a password
+
+Members sign in with a provider; a password is staff's. With `PASSWORD_LOGIN=staff` (the default)
+`POST /auth/login` lets in only users with `is_staff`; anybody else, also with the right
+password, gets the answer of a wrong password (`401 invalid_credentials`) after the same PBKDF2
+work, so the two cannot be told apart. `PASSWORD_LOGIN=all` lets every active user with a usable
+password in: it is for the demo's users, the tests and `make run-api`, and the service takes it
+only together with `DEBUG=1`; with `all` and no `DEBUG` it does not start and names both
+variables. `GET /auth/config` answers `password_login` (true only for `all`): the fronts show a
+password form only then.
+
+## Sign-in with Google, Apple and Facebook
+
+`POST /auth/provider` takes what the provider's SDK gave the front, verifies it, finds the user by
+**provider and subject id** in allauth's `socialaccount_socialaccount` (Django's table), or
+creates the user and that row in one transaction, and answers the service's own token. The
+provider's email is contact data only: an identity is **never linked to an existing user by
+email**, so an account somebody made at a provider with another person's address is a new user
+with no family. A user created this way has an unusable password (Django's `!...`): the password
+login refuses them, and stays what it was for the users Django made (staff, the demo's).
+
+| Credential | Checked how (`src/auth/identity.rs`) |
+| --- | --- |
+| Google, Apple, Facebook Limited Login (iOS): an OIDC ID token | the signature (RS256 only: `none` and HS256 are refused before any key is used) against the provider's published keys (JWKS over HTTPS, cached by `max-age` within 5 minutes to 24 hours, fetched again when a token names an unknown key, at most once a minute); `iss`; `aud` = one of our client ids and no other audience; `exp`, `nbf`, `iat` (60 s of skew); `nonce` = the SHA-256 (hex) of the request's `nonce` |
+| Facebook on the web and Android: an access token | Facebook's Graph `debug_token`, asked with the app's own token (id and secret): `is_valid`, `app_id` = ours, `type` = `USER`, not expired, `user_id` |
+
+The front makes the nonce (the provider crate's `new_nonce`), gives the provider its hash and
+sends the nonce itself with the token: a token that leaks without its nonce is of no use here.
+An ID token must have been issued in the last 10 minutes (`iat`; `MAX_TOKEN_AGE_SECS`, plus the
+60 s of skew), whatever its `exp` says, and **signs in once**: an accepted token is remembered
+(by its `jti`, else by its hash) until it expires, and a second use is refused, so whoever saw a
+request (token and nonce) on its way cannot send it again. The memory is the process's (at most
+200 000 tokens; full means 503, never forgetting): enough for one instance, a shared store is
+needed for several. Facebook's access tokens are not remembered: its SDK gives the same token
+again while it lives. `email_verified` is deliberately not read: the email is contact data and
+nothing is ever found, linked or mailed by it; before anything is, store it only when verified.
+Each provider's keys have their own lock, held only by those who need a fetch: a slow provider
+delays nobody else, a sign-in whose key is cached waits for nothing, and made-up key ids make a
+provider's keys be fetched at most once a minute.
+Every refusal is the same `401 provider_refused` (the reason is logged, never a token); a provider
+whose keys or Graph cannot be asked is `503`, never an acceptance; a provider without
+configuration is `422 provider_not_configured` and nothing is fetched for it. Refused sign-ins
+are limited per client address and per provider and address, as failed logins are.
+
+The verifier's only network is one trait (`Fetch`), and its clock a parameter: every test runs
+offline against RSA keys it generates and a fake Graph (`tests/api/identity.rs`, `idp.rs`). The
+variables (all empty by default, so nothing is configured; only the app secret is a secret):
+
+| Variable | |
+| --- | --- |
+| `GOOGLE_WEB_CLIENT_ID`, `GOOGLE_IOS_CLIENT_ID` | the OAuth client ids whose tokens are accepted (the web one is also what the Android app asks tokens for) |
+| `APPLE_SERVICES_ID`, `APPLE_BUNDLE_ID` | the Services ID (web) and the iOS app's bundle id |
+| `FACEBOOK_APP_ID`, `FACEBOOK_APP_SECRET` | both or neither |
+
+**The test identity provider.** `cargo build --features test-idp` adds a provider `test` whose
+keys are on `http://127.0.0.1` (`TEST_IDP_ISSUER`, `TEST_IDP_JWKS_URL`, `TEST_IDP_CLIENT_ID`): the
+fronts' end-to-end runs sign in through it (`front/scripts/with-stack.sh`). Without the feature
+the service has no such provider and fetches nothing but HTTPS; never build a deployment with it.
+
+## Invitations
+
+An organiser of a family (a member whose role is `parent`; `src/policy.rs`) invites by email.
+The link's token is 32 random bytes: it is in the email only, the database keeps its SHA-256, and
+no answer of the API carries either. The invitation and its email are written in one transaction;
+the email is a row of the outbox (`accounts.OutgoingEmail`) that Django renders and sends
+(`manage.py send_outbox`), so the text is written once, in Django's template. That text is
+fixed: it names neither the family nor who invited (nothing a user chose is ever mailed).
+
+`POST /invitations/preview` tells a signed-in person what a link offers, the family's name and
+the inviter's name (one line, at most 60 characters, `null` when there is none to show), without
+using it; it is limited and refused exactly as an accept is. The fronts show it as a question
+and call accept only on a yes: opening a link joins nobody. `POST /families/{id}/leave` lets a
+member undo a join by themselves (their todos there become unassigned); the last organiser of a
+family is refused with a message, so a family always has somebody who can invite.
+
+`POST /invitations/accept` is single use: one `UPDATE` that matches only an invitation still open
+marks it accepted, in the transaction that creates the membership; of two requests with one
+token, one wins. An unknown, used, revoked, expired or malformed token gets the same
+`422 invitation_refused`. A user who is a member already gets a success (`already_member`) and
+the invitation stays open. Accepting or revoking empties the token of a mail not yet sent.
+Refused tokens (accepts and previews together) are limited per client address and per user and
+address. A family has at most 20 open invitations and 50 new ones a day.
 
 ## The login limiter
 

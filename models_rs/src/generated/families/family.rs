@@ -21,6 +21,12 @@ pub trait FamilyLike {
     fn id(&self) -> i64;
     fn name(&self) -> &str;
 
+    /// The families.Invitation rows of `invitations`, as a queryset (Django's `self.invitations`).
+    fn invitations<'s, S: django_orm_bridge::Store>(&self, store: &'s S) -> django_orm_bridge::QuerySet<'s, crate::generated::families::invitation::Model, S> {
+        let key = self.id();
+        crate::generated::families::invitation::Model::objects(store).filter(crate::generated::families::invitation::fields::FAMILY_ID.exact(key))
+    }
+
     /// The todos.TodoList rows of `lists`, as a queryset (Django's `self.lists`).
     fn lists<'s, S: django_orm_bridge::Store>(&self, store: &'s S) -> django_orm_bridge::QuerySet<'s, crate::generated::todos::todo_list::Model, S> {
         let key = self.id();
@@ -72,6 +78,14 @@ impl django_orm_bridge::BridgeModel for Model {
     ];
     const RELATIONS: &'static [django_orm_bridge::RelationMeta] = &[
         django_orm_bridge::RelationMeta::new(
+            "invitations",
+            django_orm_bridge::RelationKind::Reverse,
+            "families.Invitation",
+            <crate::generated::families::invitation::Model as django_orm_bridge::BridgeModel>::FIELDS,
+        )
+            .on("id", "id", "family_id", "family_id")
+            .target_table(<crate::generated::families::invitation::Model as django_orm_bridge::BridgeModel>::TABLE),
+        django_orm_bridge::RelationMeta::new(
             "lists",
             django_orm_bridge::RelationKind::Reverse,
             "todos.TodoList",
@@ -106,6 +120,7 @@ pub mod fields {
 
     pub const ID: Field<Model, i64> = Field::new("id");
     pub const NAME: Field<Model, String> = Field::new("name");
+    pub const INVITATIONS: Rel<Model, crate::generated::families::invitation::Model> = Rel::new("invitations");
     pub const LISTS: Rel<Model, crate::generated::todos::todo_list::Model> = Rel::new("lists");
     pub const MEMBERSHIPS: Rel<Model, crate::generated::families::membership::Model> = Rel::new("memberships");
 }
@@ -160,10 +175,19 @@ pub struct Changes {
 #[cfg(feature = "seaorm")]
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
 pub enum Relation {
+    #[sea_orm(has_many = "crate::generated::families::invitation::Entity")]
+    Invitations,
     #[sea_orm(has_many = "crate::generated::todos::todo_list::Entity")]
     Lists,
     #[sea_orm(has_many = "crate::generated::families::membership::Entity")]
     Memberships,
+}
+
+#[cfg(feature = "seaorm")]
+impl Related<crate::generated::families::invitation::Entity> for Entity {
+    fn to() -> RelationDef {
+        Relation::Invitations.def()
+    }
 }
 
 #[cfg(feature = "seaorm")]
@@ -255,6 +279,15 @@ async fn collect_unvisited(
     if pks.is_empty() {
         return Ok(());
     }
+    // families.Invitation.family: CASCADE
+    let rows: Vec<i64> = crate::generated::families::invitation::Entity::find()
+        .select_only()
+        .column(crate::generated::families::invitation::Column::Id)
+        .filter(django_orm_bridge::__private::any_of(crate::generated::families::invitation::Column::FamilyId, pks.iter(), "bigint"))
+        .into_tuple()
+        .all(db)
+        .await?;
+    crate::generated::families::invitation::collect(db, rows, state).await?;
     // families.Membership.family: CASCADE
     let rows: Vec<i64> = crate::generated::families::membership::Entity::find()
         .select_only()

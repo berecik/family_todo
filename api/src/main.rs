@@ -23,6 +23,12 @@ async fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    if config.password_login == family_todo_api::config::PasswordLogin::All {
+        tracing::warn!(
+            "DEBUG=1 PASSWORD_LOGIN=all: every user with a password may log in with it. \
+             For development and the demo only."
+        );
+    }
     let store = match connect(&config.database_url).await {
         Ok(store) => store,
         Err(error) => {

@@ -78,12 +78,47 @@ runs only with `DEBUG` on, and keeps the password of demo users that exist alrea
 | `todos.TodoList` | `family`, `title`, `created_by`, `created` | `open_count` (expression): todos not done |
 | `todos.Todo` | `list`, `title`, `done`, `due`, `assigned_to`, `created_by`, `created`, `updated` | `label` (shared): title, with "✓ " when done; `is_assigned` (shared) |
 | `accounts.AuthToken` | `user`, `token_hash` (unique), `password_fingerprint`, `created`, `expires`, `last_used` | |
+| `families.Invitation` | `family`, `email`, `role`, `invited_by`, `token_hash` (unique, secret), `created`, `expires` (7 days, a database default), `accepted_by`, `accepted_at`, `revoked_at` | `is_pending` (shared): neither accepted nor revoked. `is_open(now)` is a plain method on it (bridge 0.4 translates no parameter and no date comparison; the Rust line is in `models_rs/src/custom/families/invitation.rs`) |
+| `accounts.OutgoingEmail` | `kind`, `to`, `invitation`, `token` (secret, emptied when sent), `created`, `sent_at`, `attempts`, `last_error` | |
 
 The models derive from django_orm_bridge's `SharedModel` (an abstract model without fields).
 `AuthToken` marks `token_hash` and `password_fingerprint` secret (`ORM_BRIDGE_SECRET_FIELDS`), as
 `auth.User.password` is by default: the Rust models never serialise or print them. What is
 exported, and the samples of the generated smoke test, are in `ORM_BRIDGE` in
 `family_todo/settings.py`.
+
+## Invitations and their email
+
+The Rust API creates an invitation and, in the same transaction, a row of the outbox
+(`accounts.OutgoingEmail`). `manage.py send_outbox` (cron, or `--loop SECONDS`) renders each from
+ONE template, `families/templates/families/invitation_email.txt` (its first line is the subject),
+with the link `<WEB_BASE_URL>/i/<token>`. **The wording is fixed: the mail carries no text a user
+chose**, neither the inviter's name nor the family's (both are whatever somebody typed, and the
+mail goes from the service's own address to any address an organiser names); only the link and
+its expiry vary. Who invited and into which family is shown in the app after sign-in, where the
+person is asked before joining. `send_outbox` sends it through Django's mail (`MAILERS`): printed
+to the console under `DEBUG`, SMTP with `EMAIL_HOST` (`.env.example`). A row is locked while it
+is sent and marked in the same transaction, so two workers never send one mail twice and a crash
+sends it again rather than never. A mail that fails is tried again after 1, 4, 16 and 64 minutes
+(`retry_at`), five times in all, then given up. The link's token is stored in clear only in that
+outbox row (a bridge secret field, on no admin page), and is emptied when the mail is sent or
+given up on, and when the invitation is accepted, revoked or has expired (by the API at once, and
+by every `send_outbox` run, also where no mail service is configured); rows are deleted after 30
+days. The invitation keeps the token's SHA-256. With `DEBUG` off the mailer is always SMTP, from the
+environment only; without `WEB_BASE_URL`, `EMAIL_HOST` or `DEFAULT_FROM_EMAIL` the command fails,
+naming what is missing, and leaves the outbox as it is for a later run.
+
+The admin can create an invitation too (the link is shown once, on the page that answers the
+form: not in a message, which Django would put in a cookie, and the page is not stored) and
+revoke (which empties the unsent mail's token); nothing of an invitation is editable and its hash is on no page.
+
+## Sign-in providers
+
+`django-allauth`'s `socialaccount` is installed with the Google, Apple and Facebook providers, so
+that identities live in its tables (`SocialAccount`: provider and uid per user; the admin shows
+them). Its pages are not mounted: the fronts sign in through the Rust API, which verifies the
+provider's token and reads and writes `socialaccount_socialaccount`. These tables are kept out of
+the bridge export (`ORM_BRIDGE["EXCLUDE"]`): they hold the providers' tokens and app secrets.
 
 Deleting a user deletes their memberships and tokens; their lists and todos stay, with
 `created_by` / `assigned_to` set to null. Deleting a family deletes its lists and todos.

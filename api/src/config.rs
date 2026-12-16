@@ -6,6 +6,8 @@ use std::time::Duration;
 
 use axum::http::{HeaderName, HeaderValue};
 
+use crate::auth::identity::Providers;
+
 /// The throw-away database of the repository's `docker-compose.yml`.
 pub const DEFAULT_DATABASE_URL: &str = "postgres://postgres:postgres@127.0.0.1:5455/family_todo";
 pub const DEFAULT_BIND: &str = "127.0.0.1:8088";
@@ -45,6 +47,16 @@ pub const LOGIN_LIMITER_MAX_KEYS: usize = 50_000;
 /// Failed logins allowed, together, to all keys that a saturated map cannot track alone.
 pub const LOGIN_OVERFLOW_FAILURES: u32 = 10;
 
+/// Who `POST /auth/login` lets in (`PASSWORD_LOGIN`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PasswordLogin {
+    /// The default: only staff (`auth_user.is_staff`). Members sign in with a provider.
+    Staff,
+    /// Every active user with a usable password: the demo's and the tests' users. Accepted only
+    /// together with `DEBUG=1`.
+    All,
+}
+
 #[derive(Clone)]
 pub struct Config {
     /// May hold a password: never logged (see the `Debug` impl).
@@ -58,6 +70,13 @@ pub struct Config {
     /// such as `X-Real-IP`). None (the default): the connection's peer address, and no
     /// forwarded header is ever read.
     pub trusted_proxy_header: Option<HeaderName>,
+    /// Sign-in with Google, Apple and Facebook: the client ids (and Facebook's app secret, which
+    /// its `Debug` hides). A provider without its variables is not configured, and refused.
+    pub providers: Providers,
+    /// `DEBUG=1`: a development service. It changes nothing by itself; it is what
+    /// `PASSWORD_LOGIN=all` needs beside it.
+    pub debug: bool,
+    pub password_login: PasswordLogin,
 }
 
 /// Failed logins allowed per `window`, for each key of the limiter.
@@ -105,7 +124,8 @@ fn invalid(name: &'static str, problem: impl Into<String>) -> ConfigError {
 
 impl Config {
     /// `DATABASE_URL`, `BIND`, `TOKEN_TTL_DAYS`, `ALLOWED_ORIGINS` (comma separated),
-    /// `TRUSTED_PROXY_HEADER`.
+    /// `TRUSTED_PROXY_HEADER`, `DEBUG`, `PASSWORD_LOGIN`, and the providers' ids
+    /// ([`Providers::from_lookup`]).
     pub fn from_env() -> Result<Config, ConfigError> {
         Config::from_lookup(|name| std::env::var(name).ok())
     }
@@ -162,6 +182,21 @@ impl Config {
                     .map_err(|_| invalid("TRUSTED_PROXY_HEADER", "not a header name"))
             })
             .transpose()?;
+        let debug = get("DEBUG")
+            .is_some_and(|v| ["1", "true", "yes"].contains(&v.trim().to_lowercase().as_str()));
+        let password_login = match get("PASSWORD_LOGIN").as_deref().map(str::trim) {
+            None | Some("staff") => PasswordLogin::Staff,
+            Some("all") if debug => PasswordLogin::All,
+            Some("all") => {
+                return Err(invalid(
+                    "PASSWORD_LOGIN",
+                    "`all` lets every user log in with a password and is for development only: \
+                     it is accepted only together with DEBUG=1 (set DEBUG=1 as well, or \
+                     PASSWORD_LOGIN=staff)",
+                ));
+            }
+            Some(_) => return Err(invalid("PASSWORD_LOGIN", "expected `staff` or `all`")),
+        };
         Ok(Config {
             database_url,
             bind,
@@ -169,6 +204,9 @@ impl Config {
             allowed_origins,
             login_limit: RateLimit::default(),
             trusted_proxy_header,
+            providers: Providers::from_lookup(get)?,
+            debug,
+            password_login,
         })
     }
 }
@@ -182,6 +220,9 @@ impl fmt::Debug for Config {
             .field("allowed_origins", &self.allowed_origins)
             .field("login_limit", &self.login_limit)
             .field("trusted_proxy_header", &self.trusted_proxy_header)
+            .field("providers", &self.providers)
+            .field("debug", &self.debug)
+            .field("password_login", &self.password_login)
             .finish()
     }
 }
@@ -210,6 +251,7 @@ mod tests {
         assert_eq!(c.login_limit.per_pair, 10);
         assert_eq!(c.login_limit.window, Duration::from_secs(300));
         assert!(c.trusted_proxy_header.is_none());
+        assert_eq!(c.providers, Providers::default());
     }
 
     #[test]
@@ -238,8 +280,18 @@ mod tests {
     }
 
     #[test]
-    fn debug_hides_the_database_url() {
-        let c = config(&[("DATABASE_URL", "postgres://u:hunter2@db/x")]).unwrap();
-        assert!(!format!("{c:?}").contains("hunter2"));
+    fn debug_hides_the_database_url_and_the_app_secret() {
+        let c = config(&[
+            ("DATABASE_URL", "postgres://u:hunter2@db/x"),
+            ("FACEBOOK_APP_ID", "123"),
+            ("FACEBOOK_APP_SECRET", "app-s3cret"),
+        ])
+        .unwrap();
+        let text = format!("{c:?}");
+        assert!(
+            !text.contains("hunter2") && !text.contains("app-s3cret"),
+            "{text}"
+        );
+        assert!(config(&[("FACEBOOK_APP_ID", "123")]).is_err());
     }
 }

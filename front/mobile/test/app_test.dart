@@ -48,8 +48,10 @@ void main() {
         final started = await start(tester);
         expect(
           started.provider.calls,
-          isEmpty,
-          reason: 'no kept token: nothing to ask',
+          ['signInConfig'],
+          reason:
+              'no kept token: nothing of a session to ask, only which '
+              'providers the sign-in screen may offer',
         );
         await tester.enterText(find.byKey(const Key('username')), 'demo_mom');
         await tester.enterText(find.byKey(const Key('password')), 'wrong');

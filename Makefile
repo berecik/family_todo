@@ -42,9 +42,11 @@ clean-test-dbs:
 	   OR datname LIKE 'family\_todo\_test\_%'" -At | \
 	  docker compose exec -T db psql -U postgres -d postgres -v ON_ERROR_STOP=1
 
-# The Rust service on http://127.0.0.1:8088 (BIND), on the database Django migrated.
+# The Rust service on http://127.0.0.1:8088 (BIND), on the database Django migrated. As a
+# development service (DEBUG=1 PASSWORD_LOGIN=all): the seeded demo users log in with their
+# password. A deployment sets neither: only staff then log in with a password.
 run-api:
-	cd api && cargo run
+	cd api && DEBUG=$${DEBUG:-1} PASSWORD_LOGIN=$${PASSWORD_LOGIN:-all} cargo run
 
 run-backend:
 	$(BACKEND) python manage.py runserver
@@ -110,6 +112,7 @@ front-test:
 	$(MAKE) front-wasm
 	$(WEB) npm run typecheck && npm test
 	$(MOBILE) flutter pub get && flutter analyze && flutter test
+	python3 -m unittest front/scripts/test_link_files.py
 
 # The provider checked for the host, wasm32, iOS and Android (what is not installed is named).
 front-provider-targets:
@@ -121,8 +124,10 @@ front-test-stack:
 	$(STACK) sh -c 'cd front/provider && cargo test --test stack -- --include-ignored'
 	$(MAKE) front-e2e
 
-front-e2e: front-web-build
-	$(STACK) sh -c 'cd front/web && npm run e2e'
+# The browser runs a TEST build of the web app (front/web/dist-test, never deployed): it has the
+# test identity provider of the stack, which a normal build has not.
+front-e2e: front-wasm
+	$(STACK) sh -c 'cd front/web && VITE_TEST_IDP_URL=$$TEST_IDP_URL npm run build:test && npm run e2e'
 
 # The Flutter app with the real provider on a simulator or an emulator, against the real stack:
 # make front-mobile-e2e DEVICE=<id of `flutter devices`>. An Android emulator reaches its host

@@ -219,6 +219,48 @@ class ErrorNotice extends StatelessWidget {
   }
 }
 
+/// A notice that is no error (an invitation accepted, a link that waits), announced likewise.
+class InfoNotice extends StatelessWidget {
+  const InfoNotice(this.message, {super.key, this.onDismiss});
+
+  final String message;
+  final VoidCallback? onDismiss;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    return Semantics(
+      liveRegion: true,
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.fromLTRB(14, 6, 6, 6),
+        decoration: BoxDecoration(
+          color: p.accentSoft,
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 5),
+                child: Text(
+                  message,
+                  style: TextStyle(
+                    color: p.accent,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ),
+            if (onDismiss != null)
+              TextButton(onPressed: onDismiss, child: const Text('Dismiss')),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 /// The app's mark: a check in a rounded square.
 class Mark extends StatelessWidget {
   const Mark({super.key, this.size = 24});

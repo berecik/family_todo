@@ -22,8 +22,10 @@ pub fn registry() -> &'static [django_orm_bridge::ModelMeta] {
 
 static REGISTRY: &[django_orm_bridge::ModelMeta] = &[
     <crate::generated::accounts::auth_token::Model as django_orm_bridge::BridgeModel>::META,
+    <crate::generated::accounts::outgoing_email::Model as django_orm_bridge::BridgeModel>::META,
     <crate::generated::auth::user::Model as django_orm_bridge::BridgeModel>::META,
     <crate::generated::families::family::Model as django_orm_bridge::BridgeModel>::META,
+    <crate::generated::families::invitation::Model as django_orm_bridge::BridgeModel>::META,
     <crate::generated::families::membership::Model as django_orm_bridge::BridgeModel>::META,
     <crate::generated::todos::todo::Model as django_orm_bridge::BridgeModel>::META,
     <crate::generated::todos::todo_list::Model as django_orm_bridge::BridgeModel>::META,
@@ -32,6 +34,9 @@ static REGISTRY: &[django_orm_bridge::ModelMeta] = &[
 pub mod accounts {
     pub mod auth_token {
         pub use crate::generated::accounts::auth_token::*;
+    }
+    pub mod outgoing_email {
+        pub use crate::generated::accounts::outgoing_email::*;
     }
 }
 
@@ -44,6 +49,9 @@ pub mod auth {
 pub mod families {
     pub mod family {
         pub use crate::generated::families::family::*;
+    }
+    pub mod invitation {
+        pub use crate::generated::families::invitation::*;
     }
     pub mod membership {
         pub use crate::generated::families::membership::*;

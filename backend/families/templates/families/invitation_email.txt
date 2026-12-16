@@ -1,0 +1,20 @@
+{% autoescape off %}You are invited to join a family on Family Todo
+Hello,
+
+You have been invited to join a family on Family Todo, where a family
+shares its todo lists.
+
+Open this link and sign in with Google, Apple or Facebook:
+
+{{ link }}
+
+After you have signed in, the app shows you who invited you and which
+family it is, and asks whether you want to join. Nothing happens
+before you say yes.
+
+The link works once, until {{ expires|date:"j F Y, H:i" }} UTC.
+Whoever opens it first can join the family, so do not pass it on.
+
+If you did not expect this invitation, ignore this email:
+nothing happens without the link.
+{% endautoescape %}

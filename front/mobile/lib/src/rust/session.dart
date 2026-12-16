@@ -16,14 +16,28 @@ class Session {
   final String expires;
   final SessionUser user;
 
+  /// What the invitation link that waited for this sign-in offers: ask the person its
+  /// `question`, then `accept_invitation` or `decline_invitation`. Nobody has joined yet.
+  final InvitationOffer? offer;
+
+  /// Why the link that waited cannot be used, in words to show; the sign-in stands.
+  final String? invitationError;
+
   const Session({
     required this.token,
     required this.expires,
     required this.user,
+    this.offer,
+    this.invitationError,
   });
 
   @override
-  int get hashCode => token.hashCode ^ expires.hashCode ^ user.hashCode;
+  int get hashCode =>
+      token.hashCode ^
+      expires.hashCode ^
+      user.hashCode ^
+      offer.hashCode ^
+      invitationError.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -32,5 +46,29 @@ class Session {
           runtimeType == other.runtimeType &&
           token == other.token &&
           expires == other.expires &&
-          user == other.user;
+          user == other.user &&
+          offer == other.offer &&
+          invitationError == other.invitationError;
+}
+
+/// The nonce of one sign-in with a provider.
+class SignInNonce {
+  /// For `sign_in_with`, beside the ID token. Keep it in memory until then; show it nowhere.
+  final String nonce;
+
+  /// For the provider's SDK (its `nonce` parameter): the SHA-256 of `nonce`, in hex.
+  final String hashed;
+
+  const SignInNonce({required this.nonce, required this.hashed});
+
+  @override
+  int get hashCode => nonce.hashCode ^ hashed.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SignInNonce &&
+          runtimeType == other.runtimeType &&
+          nonce == other.nonce &&
+          hashed == other.hashed;
 }

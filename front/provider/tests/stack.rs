@@ -183,3 +183,263 @@ fn a_password_is_never_sent_in_clear_text_off_this_machine() {
         assert!(Provider::open(taken.into()).is_ok(), "{taken}");
     }
 }
+
+/// The link of the invitation mailed to `email`: its token, read from the mail Django wrote
+/// into STACK_MAIL_DIR (the stack's `send_outbox`; nothing is sent anywhere).
+async fn mailed_link(email: &str) -> String {
+    let dir = env("STACK_MAIL_DIR");
+    for _ in 0..100 {
+        for entry in std::fs::read_dir(&dir).unwrap().flatten() {
+            let text = std::fs::read_to_string(entry.path()).unwrap_or_default();
+            if let (true, Some((_, rest))) = (text.contains(email), text.split_once("/i/")) {
+                return rest
+                    .chars()
+                    .take_while(|c| c.is_ascii_alphanumeric() || "-_".contains(*c))
+                    .collect();
+            }
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    panic!("no invitation mail to {email} in {dir}");
+}
+
+/// An ID token of the TEST identity provider (front/scripts/test-idp.mjs) for `sub`, asked with
+/// the hashed nonce as a provider's SDK is.
+async fn test_id_token(sub: &str, hashed_nonce: &str) -> String {
+    let body = format!(r#"{{"sub": "{sub}", "nonce": "{hashed_nonce}", "given_name": "Guest"}}"#);
+    let answer = reqwest::Client::new()
+        .post(format!("{}/token", env("TEST_IDP_URL")))
+        .header("content-type", "application/json")
+        .body(body)
+        .send()
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    let (_, rest) = answer.split_once(r#""id_token":""#).unwrap();
+    rest.trim_end_matches("\"}").to_owned()
+}
+
+/// Signs in at the test provider as `sub`, after opening `link` (when given) signed out.
+async fn guest(sub: &str, link: Option<&str>) -> (Provider, family_todo_front::session::Session) {
+    let provider = Provider::open(env("FRONT_API_URL")).unwrap();
+    if let Some(link) = link {
+        assert_eq!(
+            provider.open_invitation(link.to_owned()).await.unwrap(),
+            None
+        );
+        assert!(provider.has_pending_invitation());
+    }
+    let nonce = provider.new_nonce().unwrap();
+    let token = test_id_token(sub, &nonce.hashed).await;
+    let session = provider
+        .sign_in_with("test".into(), token, Some(nonce.nonce))
+        .await
+        .unwrap();
+    (provider, session)
+}
+
+#[tokio::test]
+#[ignore = "needs the running stack: front/scripts/with-stack.sh"]
+async fn invitations_and_sign_in_with_a_provider_on_the_real_stack() {
+    let (url, user, password) = (env("FRONT_API_URL"), env("DEMO_USER"), env("DEMO_PASSWORD"));
+    let run = std::process::id();
+
+    // No real provider is configured: the sign-in screen is told so. The test provider is
+    // there because this stack's service is a test build.
+    let organiser = Provider::open(url.clone()).unwrap();
+    let config = organiser.sign_in_config().await.unwrap();
+    assert_eq!(config.not_configured, ["Google", "Apple", "Facebook"]);
+    assert_eq!(config.test_client_id, Some(env("TEST_IDP_CLIENT_ID")));
+
+    // The organiser invites; the mail with the link is rendered by Django.
+    organiser.login(user, password).await.unwrap();
+    let family = organiser.families().await.unwrap()[0].id;
+    let people = organiser.people(family).await.unwrap();
+    assert!(people.can_invite);
+    let member_count = people.members.len();
+    let email = format!("guest-{run}@example.org");
+    let people = organiser.invite(family, email.clone(), None).await.unwrap();
+    let invited = people
+        .invitations
+        .iter()
+        .find(|i| i.invitation.email == email)
+        .unwrap();
+    assert!(invited.is_open && invited.invitation.is_pending);
+    let link = mailed_link(&email).await;
+    assert_eq!(link.len(), 43);
+
+    // The invited person opens the link, signs in with the provider, and is a member: the
+    // family's lists are theirs to see.
+    let (first, session) = guest(&format!("guest-{run}"), Some(&link)).await;
+    // Signed in, and asked: nobody has joined by opening the link.
+    let offer = session.offer.expect("the link that waited is offered");
+    assert_eq!(
+        (offer.family_name.as_str(), offer.invited_by.as_deref()),
+        ("Demo family", Some("demo_mom"))
+    );
+    assert_eq!(session.invitation_error, None);
+    assert!(
+        session.user.username.starts_with("test_"),
+        "{}",
+        session.user.username
+    );
+    assert!(first.families().await.unwrap().is_empty());
+    assert_eq!(
+        organiser.people(family).await.unwrap().members.len(),
+        member_count
+    );
+    // The person accepts, and is a member: the family's lists are theirs to see.
+    let joined = first
+        .accept_invitation(offer.offer_id.clone())
+        .await
+        .unwrap();
+    assert_eq!(
+        (joined.family_name.as_str(), joined.role.as_str()),
+        ("Demo family", "child")
+    );
+    let lists = first.lists(family).await.unwrap();
+    assert_eq!(
+        lists.iter().map(|l| l.title.as_str()).collect::<Vec<_>>(),
+        ["Chores", "Groceries"]
+    );
+    // a member, not an organiser: no invitations to see, none to make
+    let theirs = first.people(family).await.unwrap();
+    assert!(!theirs.can_invite && theirs.invitations.is_empty());
+    assert_eq!(theirs.members.len(), member_count + 1);
+    assert_eq!(
+        first
+            .invite(family, "x@example.org".into(), None)
+            .await
+            .unwrap_err()
+            .kind,
+        ErrorKind::Refused
+    );
+
+    // The same person signing in again is the same user.
+    let (again, session) = guest(&format!("guest-{run}"), None).await;
+    assert_eq!(session.user.id, first.refresh().await.unwrap().id);
+    assert_eq!(again.families().await.unwrap().len(), 1);
+
+    // A used link is refused for anybody else, already when it is looked at; their sign-in
+    // stands, with no family.
+    let (second, session) = guest(&format!("second-{run}"), Some(&link)).await;
+    assert_eq!(session.offer, None);
+    assert!(session.invitation_error.unwrap().contains("cannot be used"));
+    assert!(second.families().await.unwrap().is_empty());
+    let refused = second.open_invitation(link.clone()).await.unwrap_err();
+    assert_eq!(refused.kind, ErrorKind::Refused);
+
+    // Somebody declines: nothing is told to the service, the link still works; and a member
+    // who joined leaves again, while the family's only organiser cannot.
+    let declined = format!("declined-{run}@example.org");
+    organiser
+        .invite(family, declined.clone(), None)
+        .await
+        .unwrap();
+    let declined_link = mailed_link(&declined).await;
+    assert!(
+        second
+            .open_invitation(declined_link.clone())
+            .await
+            .unwrap()
+            .is_some()
+    );
+    second.decline_invitation();
+    assert!(!second.has_pending_invitation());
+    assert!(second.families().await.unwrap().is_empty());
+    let offered = second
+        .open_invitation(declined_link)
+        .await
+        .unwrap()
+        .unwrap();
+    // a yes under another id than the one shown joins nobody
+    let stale = second
+        .accept_invitation("not-the-offer-shown".into())
+        .await
+        .unwrap_err();
+    assert_eq!(stale.kind, ErrorKind::Refused);
+    assert!(second.families().await.unwrap().is_empty());
+    second.accept_invitation(offered.offer_id).await.unwrap();
+    assert_eq!(second.families().await.unwrap().len(), 1);
+    second.leave_family(family).await.unwrap();
+    assert!(second.families().await.unwrap().is_empty());
+    assert_eq!(
+        second.lists(family).await.unwrap_err().kind,
+        ErrorKind::NotFound
+    );
+    let neighbour = Provider::open(env("FRONT_API_URL")).unwrap();
+    neighbour
+        .login("demo_neighbour".into(), env("DEMO_PASSWORD"))
+        .await
+        .unwrap();
+    let theirs = neighbour.families().await.unwrap()[0].id;
+    let last = neighbour.leave_family(theirs).await.unwrap_err();
+    assert_eq!(last.kind, ErrorKind::Refused);
+    assert!(last.message.contains("last organiser"), "{}", last.message);
+    assert_eq!(neighbour.families().await.unwrap().len(), 1);
+
+    // The organiser sees who joined, and revokes another invitation: its link is refused.
+    let people = organiser.people(family).await.unwrap();
+    let used = people
+        .invitations
+        .iter()
+        .find(|i| i.invitation.email == email)
+        .unwrap();
+    assert_eq!(
+        used.accepted_by.as_deref(),
+        Some(session_username(&first).await.as_str())
+    );
+    assert!(!used.is_open);
+    let email = format!("revoked-{run}@example.org");
+    let people = organiser
+        .invite(family, email.clone(), Some("parent".into()))
+        .await
+        .unwrap();
+    let revoked_link = mailed_link(&email).await;
+    let id = people
+        .invitations
+        .iter()
+        .find(|i| i.invitation.email == email)
+        .unwrap()
+        .invitation
+        .id;
+    let people = organiser.revoke_invitation(family, id).await.unwrap();
+    let revoked = people
+        .invitations
+        .iter()
+        .find(|i| i.invitation.id == id)
+        .unwrap();
+    assert!(!revoked.is_open && revoked.invitation.revoked_at.is_some());
+    assert_eq!(
+        second.open_invitation(revoked_link).await.unwrap_err().kind,
+        ErrorKind::Refused
+    );
+    assert!(second.families().await.unwrap().is_empty());
+
+    // A token asked with another nonce than the one sent with it is refused.
+    let provider = Provider::open(url).unwrap();
+    let token = test_id_token("replayed", &provider.new_nonce().unwrap().hashed).await;
+    let other_nonce = provider.new_nonce().unwrap().nonce;
+    let refused = provider
+        .sign_in_with("test".into(), token, Some(other_nonce))
+        .await
+        .unwrap_err();
+    assert_eq!(refused.kind, ErrorKind::SignInRefused);
+    // and a real provider, which this stack does not configure, in the service's words
+    let refused = provider
+        .sign_in_with("google".into(), "x".into(), Some("n".repeat(20)))
+        .await
+        .unwrap_err();
+    assert_eq!(refused.kind, ErrorKind::Refused);
+    assert!(
+        refused.message.contains("not configured"),
+        "{}",
+        refused.message
+    );
+}
+
+async fn session_username(provider: &Provider) -> String {
+    provider.refresh().await.unwrap().username
+}

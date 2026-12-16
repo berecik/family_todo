@@ -120,7 +120,18 @@ against another store.
 | 4 | The API serves the bridge's remote store with the policy above | bridge remote store |
 | 5 | `front/`: one Rust provider crate, the React web app (WebAssembly) and the Flutter app (login, lists, todos). Its foundation is built on the first API, behind one file (`front/provider/src/source.rs`) that the remote store of step 4 replaces; offline later | bridge 0.4; remote store for the swap |
 
+## Invitations and sign-in with a provider (phase A of docs/product-design.md)
+
+Added to the above, with the same layering: `families.Invitation` and the outbox
+`accounts.OutgoingEmail` in Django (which also renders and sends the email); in the Rust service
+`GET /auth/config`, `POST /auth/provider` (a provider's token verified, the user found by provider
+and subject id in allauth's table or created with it, never linked by email) and the invitation
+endpoints (an organiser's; accepting is single use); in the fronts the provider crate's
+`sign_in_with`, the link that waits through the sign-in, and the screen "Members and
+invitations". Password login stays for the users Django made (staff, the demo's). The details
+are in [api/README.md](../api/README.md) and [backend/README.md](../backend/README.md).
+
 ## Not in it
 
-Registration and password reset from the app (users are managed in Django), notifications,
-recurring todos, attachments.
+Password reset from the app, creating a family from the app, notifications, recurring todos,
+attachments.

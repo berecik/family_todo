@@ -13,7 +13,9 @@ carries a marker (`COMMENT ON DATABASE`), and nothing is dropped without it.
 missing, migrates, seeds the demo data once (`seed_demo`: the generated password goes to
 .demo/credentials.json), starts the Django admin and the Rust API, checks that the stored
 password logs in, and prints the URLs, the logins and the path of the credentials file, never the
-password. Ctrl-C, SIGTERM or SIGHUP stop both servers.
+password. It also runs Django's `send_outbox`: an invitation made through the API is mailed
+by printing its email, link included, to this console (DEMO ONLY: Django's console mail backend;
+nothing is sent). Ctrl-C, SIGTERM or SIGHUP stop the servers.
 
 `reset` drops the demo database (only with its marker), creates, migrates and seeds it again.
 
@@ -26,7 +28,13 @@ line per check:
 - models_rs: the rows as SeaOrmStore and MemoryStore give them, the members the generated Rust
   computes, the secrets (never in JSON nor Debug), and the generated tests (smoke, serde, parity);
 - api: every endpoint over HTTP, read back in Django: login, me, lists, todos, refusals across
-  families, token expiry, logout, a password change in the Django admin.
+  families, token expiry, logout, a password change in the Django admin; the invitations (an
+  organiser invites, Django renders the mail into a file, the link is previewed and accepted
+  once, a member leaves; used, revoked, expired and unknown links get one answer; `is_open` as
+  Rust says it is Django's), and that no sign-in provider is configured or accepted.
+
+The demo's API runs as a development service (`DEBUG=1 PASSWORD_LOGIN=all`): the demo users are
+members with passwords. A deployment sets neither, and only staff log in with a password.
 
 It exits 1 when any check fails; its database is dropped after a run that passed and kept after
 one that failed (until the next run). Passwords and tokens are never printed.
@@ -99,6 +107,9 @@ def environment(db: str) -> dict[str, str]:
     env.pop("VIRTUAL_ENV", None)
     env.update(
         DEBUG="1",
+        # the demo users are members with passwords: the API lets every user log in with one
+        # only as a development service (DEBUG=1 beside it)
+        PASSWORD_LOGIN="all",
         POSTGRES_DB=db,
         POSTGRES_USER="postgres",
         POSTGRES_PASSWORD="postgres",
@@ -209,8 +220,8 @@ class Servers:
     """The Django admin (runserver, no reloader) and the Rust API. Each runs in a process group of
     its own and is stopped by that group (SIGTERM, then SIGKILL after 10 s): never by name."""
 
-    def __init__(self, env: dict[str, str], admin: str, api: str, logs: Path):
-        self.env, self.admin, self.api, self.logs = env, admin, api, logs
+    def __init__(self, env: dict[str, str], admin: str, api: str, logs: Path, outbox: bool = False):
+        self.env, self.admin, self.api, self.logs, self.outbox = env, admin, api, logs, outbox
         self.procs: list[subprocess.Popen] = []
 
     def start(self) -> None:
@@ -223,11 +234,19 @@ class Servers:
         self.spawn([str(API / "target" / "debug" / "family-todo-api")], API, api_env, "api")
         self.wait(f"http://{self.admin}/admin/login/", "Django")
         self.wait(f"http://{self.api}/me", "the API")
+        if self.outbox:
+            # The demo's mail: Django drains the outbox every two seconds and its console backend
+            # prints each email here (stdout is this console, never a log file: an invitation's
+            # link is in it). DEMO ONLY; nothing is sent anywhere.
+            worker = dict(self.env, PYTHONUNBUFFERED="1")
+            args = [sys.executable, "manage.py", "send_outbox", "--loop", "2"]
+            self.spawn(args, BACKEND, worker, "outbox", console=True)
 
-    def spawn(self, args, cwd, env, name) -> None:
+    def spawn(self, args, cwd, env, name, console: bool = False) -> None:
         with open(self.logs / f"{name}.log", "w") as log:  # the child keeps its own descriptor
+            out = None if console else log
             self.procs.append(
-                subprocess.Popen(args, cwd=cwd, env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+                subprocess.Popen(args, cwd=cwd, env=env, stdout=out, stderr=log, start_new_session=True)
             )
 
     def wait(self, url: str, what: str) -> None:
@@ -295,7 +314,7 @@ def run() -> int:
     manage(env, "migrate", "--no-input")
     seeded = "exists already" not in try_seed(env)
     print("demo data: " + ("seeded now" if seeded else "seeded before, kept"), flush=True)
-    servers = Servers(env, admin, api, ROOT / ".demo" / "logs")
+    servers = Servers(env, admin, api, ROOT / ".demo" / "logs", outbox=True)
     try:
         print("building and starting Django and the API ...", flush=True)
         servers.start()
@@ -316,7 +335,15 @@ Try it (another terminal, from the repository root):
     curl -s -X POST http://{api}/auth/login -H 'Content-Type: application/json' -d @- | jq -r .token)
   curl -s http://{api}/me -H "Authorization: Bearer $TOKEN" | jq
 
-Ctrl-C stops Django and the API (the database keeps running: make down stops it).""",
+Invite somebody (demo_mom is an organiser of family 1). DEMO ONLY: the email, with its link, is
+printed HERE within two seconds and nothing is sent; the link opens the web app of `make front-web`:
+  curl -s -X POST http://{api}/families/1/invitations -H "Authorization: Bearer $TOKEN" \\
+    -H 'Content-Type: application/json' -d '{{"email": "guest@example.org"}}' | jq
+Sign-in with Google, Apple and Facebook is not configured in the demo (README, "Sign-in
+providers"):
+  curl -s http://{api}/auth/config | jq
+
+Ctrl-C stops Django, the API and the mail worker (the database keeps running: make down stops it).""",
             flush=True,
         )
         while servers.alive():
@@ -862,13 +889,17 @@ def run_checks(check: Checks, env, work: Path, password: str, api: Http, admin_u
         code(kid_login),
     )
 
+    # --- invitations and sign-in providers ---
+    links = invitation_checks(check, env, work, api, password, (new[1] or {}).get("token", ""))
+
     # secrets in everything the API answered
     hashes = list(AuthToken.objects.values_list("token_hash", "password_fingerprint"))
+    hashes += [(link, hashlib.sha256(link.encode()).hexdigest()) for link in links]
     stored = list(User.objects.values_list("password", flat=True))
     leaked = [
         body
         for body in api.bodies
-        if re.search(r'"(password|token_hash|password_fingerprint)"|pbkdf2', body)
+        if re.search(r'"(password|token_hash|password_fingerprint|app_secret)"|pbkdf2', body)
         or any(h in body for pair in hashes for h in pair)
         or any(p in body for p in stored)
     ]
@@ -876,6 +907,237 @@ def run_checks(check: Checks, env, work: Path, password: str, api: Http, admin_u
 
     # --- models_rs again, on the rows the API changed ---
     model_layers(check, env, work, "after the API's writes", django_open_counts)
+
+
+def invitation_checks(check: Checks, env, work: Path, api: Http, password: str, mom: str) -> list[str]:
+    """Invitations end to end, and the sign-in providers of a stack that configures none. The
+    link tokens it saw (for the check that no answer carries one)."""
+    from accounts.models import OutgoingEmail
+    from allauth.socialaccount.models import SocialAccount
+    from django.contrib.auth import get_user_model
+    from django.utils import timezone
+    from families.models import Family, Invitation, Membership
+
+    User = get_user_model()
+    demo = Family.objects.get(name="Demo family")
+    base = f"/families/{demo.id}/invitations"
+
+    def token_of(username: str, pw: str = password) -> str:
+        return (api("POST", "/auth/login", body={"username": username, "password": pw})[1] or {}).get("token", "")
+
+    # no provider is configured here, the API says so and accepts none
+    status, config = api("GET", "/auth/config")
+    check(
+        "api",
+        "/auth/config: no sign-in provider is configured in the demo; password login is offered (DEBUG, all)",
+        status == 200
+        and [config[p]["configured"] for p in ("google", "apple", "facebook")] == [False] * 3
+        and config["password_login"] is True,
+        f"{status} {config}",
+    )
+    refused = [
+        code(api("POST", "/auth/provider", body={"provider": p, "id_token": "x.y.z", "nonce": "n" * 32}))
+        for p in ("google", "apple", "facebook")
+    ]
+    check(
+        "api",
+        "a provider that is not configured is refused: 422 provider_not_configured",
+        refused == ["422 provider_not_configured"] * 3 and not SocialAccount.objects.exists(),
+        str(refused),
+    )
+
+    # an organiser invites: the row and its mail, in one transaction
+    made = api("POST", base, token=mom, body={"email": "guest@example.org"})
+    body = made[1] or {}
+    invitation = Invitation.objects.filter(pk=body.get("id")).first()
+    queued = OutgoingEmail.objects.filter(invitation=invitation).first() if invitation else None
+    check(
+        "api",
+        "an organiser invites -> 201, without the token or its hash",
+        made[0] == 201 and body.get("is_open") is True and not {"token", "token_hash"} & set(body),
+        code(made),
+    )
+    if invitation is None or queued is None:
+        check("django", "the invitation and its mail are rows", False, "missing")
+        return []
+    link = queued.token
+    check(
+        "django",
+        "the invitation: open, 7 days, by demo_mom; only the SHA-256 of the link's token is stored",
+        invitation.is_open(timezone.now())
+        and invitation.expires - invitation.created == Invitation.LIFETIME
+        and invitation.invited_by.username == "demo_mom"
+        and invitation.token_hash == Invitation.hash_token(link)
+        and len(link) == 43,
+    )
+
+    # only an organiser: a child of the family is forbidden, another family's member finds nothing
+    User.objects.filter(username="demo_kid").update(is_active=True)
+    kid, neighbour = token_of("demo_kid"), token_of("demo_neighbour")
+    answers = [
+        code(api("POST", base, token=kid, body={"email": "x@example.org"})),
+        code(api("GET", base, token=kid)),
+        code(api("POST", base, token=neighbour, body={"email": "x@example.org"})),
+        code(api("GET", base, token=neighbour)),
+    ]
+    check(
+        "api",
+        "invitations are the organisers': a child -> 403 forbidden, another family -> 404",
+        answers == ["403 forbidden", "403 forbidden", "404 not_found", "404 not_found"]
+        and Invitation.objects.count() == 1,
+        str(answers),
+    )
+
+    # Django renders and "sends" the mail: into a file here, nothing leaves the machine
+    mail = work / "mail"
+    outbox_env = dict(env, EMAIL_FILE_PATH=str(mail), WEB_BASE_URL="https://todo.example.org")
+    first = manage(outbox_env, "send_outbox")
+    texts = [f.read_text() for f in mail.iterdir()] if mail.exists() else []
+    queued.refresh_from_db()
+    check(
+        "django",
+        "send_outbox: the mail (fixed wording, no name anybody chose) has the link; the token is forgotten",
+        "1 sent" in first
+        and len(texts) == 1
+        and "guest@example.org" in texts[0]
+        and f"https://todo.example.org/i/{link}" in texts[0]
+        and "You have been invited to join a family on Family Todo" in texts[0]
+        and "Demo family" not in texts[0]
+        and "demo_mom" not in texts[0]
+        and queued.token == ""
+        and queued.sent_at is not None
+        and link not in first,
+        first.strip(),
+    )
+    again = manage(outbox_env, "send_outbox")
+    check("django", "send_outbox again sends nothing", "0 sent" in again and len(list(mail.iterdir())) == 1, again.strip())
+
+    # the fronts ask before anybody joins: the preview says which family and who invited
+    asked = api("POST", "/invitations/preview", token=neighbour, body={"token": link})
+    check(
+        "api",
+        "a link is previewed without being used: the family, who invited, and nobody joined",
+        asked[0] == 200
+        and asked[1] == {"family_name": "Demo family", "invited_by": "demo_mom"}
+        and not Membership.objects.filter(family=demo, user__username="demo_neighbour").exists()
+        and Invitation.objects.get(pk=invitation.pk).is_open(timezone.now()),
+        code(asked),
+    )
+
+    # the link is the authorisation, once
+    member = api("POST", "/invitations/accept", token=kid, body={"token": link})
+    check(
+        "api",
+        "a member who opens the link: 200 already_member, no second membership, the link still open",
+        member[0] == 200
+        and (member[1] or {}).get("already_member") is True
+        and Membership.objects.filter(family=demo, user__username="demo_kid").count() == 1
+        and Invitation.objects.get(pk=invitation.pk).is_open(timezone.now()),
+        code(member),
+    )
+    joined = api("POST", "/invitations/accept", token=neighbour, body={"token": link})
+    invitation.refresh_from_db()
+    check(
+        "api",
+        "the link is accepted -> 200, a member of the family with the invitation's role (read in Django)",
+        joined[0] == 200
+        and (joined[1] or {}).get("family", {}).get("name") == "Demo family"
+        and Membership.objects.filter(family=demo, user__username="demo_neighbour", role=invitation.role).count() == 1
+        and invitation.accepted_by.username == "demo_neighbour"
+        and not invitation.is_open(timezone.now()),
+        code(joined),
+    )
+    lists = api("GET", f"/families/{demo.id}/lists", token=neighbour)
+    check("api", "the new member reads the family's lists", lists[0] == 200 and len(lists[1] or []) == 2, code(lists))
+
+    # a join is the person's to undo; a family keeps an organiser
+    left = api("POST", f"/families/{demo.id}/leave", token=neighbour)
+    again = api("POST", f"/families/{demo.id}/leave", token=neighbour)
+    check(
+        "api",
+        "a member leaves -> 204, the membership is gone (read in Django); leaving again -> 404",
+        left[0] == 204
+        and not Membership.objects.filter(family=demo, user__username="demo_neighbour").exists()
+        and code(again) == "404 not_found"
+        and code(api("GET", f"/families/{demo.id}/lists", token=neighbour)) == "404 not_found",
+        code(left),
+    )
+    home = Family.objects.get(name="Demo neighbours")
+    last = api("POST", f"/families/{home.id}/leave", token=neighbour)
+    check(
+        "api",
+        "the last organiser of a family cannot leave it -> 422, and stays",
+        code(last) == "422 validation_failed"
+        and "last organiser" in (last[1] or {}).get("error", {}).get("message", "")
+        and Membership.objects.filter(family=home, user__username="demo_neighbour").exists(),
+        code(last),
+    )
+
+    # used, revoked, expired, unknown: one answer
+    revoked = api("POST", base, token=mom, body={"email": "revoked@example.org", "role": "parent"})
+    revoked_id = (revoked[1] or {}).get("id")
+    revoked_link = OutgoingEmail.objects.get(invitation_id=revoked_id).token
+    gone = api("DELETE", f"{base}/{revoked_id}", token=mom)
+    check(
+        "api",
+        "an organiser revokes -> 204; the unsent mail forgets its token",
+        gone[0] == 204
+        and Invitation.objects.get(pk=revoked_id).revoked_at is not None
+        and OutgoingEmail.objects.get(invitation_id=revoked_id).token == "",
+        code(gone),
+    )
+    expired = api("POST", base, token=mom, body={"email": "late@example.org"})
+    expired_id = (expired[1] or {}).get("id")
+    expired_link = OutgoingEmail.objects.get(invitation_id=expired_id).token
+    Invitation.objects.filter(pk=expired_id).update(expires=timezone.now() - timedelta(seconds=1))
+    admin = token_of("demo_admin")
+    before = Membership.objects.count()
+    unknown = secrets.token_urlsafe(32)
+    refusals = [
+        api("POST", "/invitations/accept", token=admin, body={"token": t})
+        for t in (link, revoked_link, expired_link, unknown, "short")
+    ]
+    previews = [
+        api("POST", "/invitations/preview", token=admin, body={"token": t}) for t in (link, revoked_link, unknown)
+    ]
+    check(
+        "api",
+        "a used, a revoked, an expired, an unknown and a malformed link -> one answer, accepted or previewed",
+        {code(r) for r in refusals + previews} == {"422 invitation_refused"}
+        and len({json.dumps((r[1] or {}).get("error", {}).get("message")) for r in refusals + previews}) == 1
+        and Membership.objects.count() == before,
+        str([code(r) for r in refusals]),
+    )
+    check(
+        "api",
+        "accepting needs a session: no token -> 401",
+        code(api("POST", "/invitations/accept", body={"token": link})) == "401 unauthorized",
+    )
+
+    # the organiser's list: who joined, and `is_open` as the Rust member says it is Django's
+    listed = api("GET", base, token=mom)
+    rows = {row["id"]: row for row in (listed[1] or [])}
+    now = timezone.now()
+    django_open = {i.pk: i.is_open(now) for i in Invitation.objects.all()}
+    check(
+        "api",
+        "the list: newest first, who joined, and is_open (Rust, by hand) = Invitation.is_open (Django) on every row",
+        listed[0] == 200
+        and [row["email"] for row in listed[1]] == ["late@example.org", "revoked@example.org", "guest@example.org"]
+        and {pk: row["is_open"] for pk, row in rows.items()} == django_open
+        and sorted(django_open.values()) == [False, False, False]
+        and rows[invitation.pk]["accepted_by"]["username"] == "demo_neighbour",
+        code(listed),
+    )
+    still = api("POST", base, token=mom, body={"email": "open@example.org"})
+    open_id = (still[1] or {}).get("id")
+    check(
+        "api",
+        "an open invitation is open in both layers",
+        (still[1] or {}).get("is_open") is True and Invitation.objects.get(pk=open_id).is_open(timezone.now()),
+    )
+    open_link = OutgoingEmail.objects.get(invitation_id=open_id).token
+    return [link, revoked_link, expired_link, open_link]
 
 
 def open_count_via_api(api: Http, list_id, token: str):

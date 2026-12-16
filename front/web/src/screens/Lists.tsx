@@ -2,7 +2,7 @@ import { useState } from "react";
 
 import { shown as visible, useActions, useFamilies, useLists } from "../hooks";
 import type { Family, ProviderError } from "../provider";
-import { todosHref } from "../route";
+import { peopleHref, todosHref } from "../route";
 
 /** `open_count` as the screens say it (the number is the provider's, from Django's member). */
 export function openText(openCount: bigint): string {
@@ -13,9 +13,14 @@ function FamilyLists({ family }: { family: Family }) {
   const lists = useLists(family.id);
   return (
     <section aria-labelledby={`family-${family.id}`}>
-      <h2 id={`family-${family.id}`} className="section">
-        {family.name}
-      </h2>
+      <div className="heading heading--section">
+        <h2 id={`family-${family.id}`} className="section">
+          {family.name}
+        </h2>
+        <a className="back" href={peopleHref(family.id)} aria-label={`Members and invitations of ${family.name}`}>
+          Members and invitations
+        </a>
+      </div>
       {lists.error && (
         <p role="alert" className="notice notice--error">
           {lists.error.message}
@@ -67,7 +72,10 @@ export function Lists() {
         {shown && <p className="notice notice--error">{shown.message}</p>}
       </div>
       {families.data?.length === 0 && (
-        <p className="quiet card">You are not in a family yet. Ask a parent to add you.</p>
+        <p className="quiet card">
+          You are not in a family yet. Ask an organiser of your family to invite you: the invitation's link brings
+          you in.
+        </p>
       )}
       {families.data?.map((family) => (
         <FamilyLists key={String(family.id)} family={family} />

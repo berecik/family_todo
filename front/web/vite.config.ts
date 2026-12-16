@@ -23,18 +23,63 @@ const api: Record<string, ProxyOptions> = {
 // (and the service of VITE_API_URL when it is elsewhere); 'wasm-unsafe-eval' is what compiling
 // the provider's WebAssembly needs. The token is readable by script (sessionStorage), so a
 // script from anywhere else must not run. Not in the dev server, whose reload needs inline script.
-function contentSecurityPolicy(): Plugin {
-  const api = process.env.VITE_API_URL ? ` ${new URL(process.env.VITE_API_URL).origin}` : "";
-  const policy = [
+//
+// Sign-in with a provider loads that provider's SDK from the provider. A build allows it only
+// for the providers named in VITE_SIGN_IN_PROVIDERS (comma separated: google, apple, facebook),
+// which the owner sets to the providers the service is configured for; for any other provider
+// the policy stays closed and its button says that sign-in could not be opened. The addresses
+// are the ones each provider documents for its SDK.
+export const PROVIDER_SOURCES: Record<string, { script: string[]; connect: string[]; frame: string[]; style: string[] }> = {
+  google: {
+    script: ["https://accounts.google.com/gsi/client"],
+    connect: ["https://accounts.google.com/gsi/"],
+    frame: ["https://accounts.google.com/gsi/"],
+    style: ["https://accounts.google.com/gsi/style"],
+  },
+  apple: {
+    script: ["https://appleid.cdn-apple.com"],
+    connect: ["https://appleid.apple.com"],
+    frame: ["https://appleid.apple.com"],
+    style: [],
+  },
+  facebook: {
+    script: ["https://connect.facebook.net"],
+    connect: ["https://www.facebook.com", "https://graph.facebook.com"],
+    frame: ["https://www.facebook.com", "https://web.facebook.com", "https://staticxx.facebook.com"],
+    style: [],
+  },
+};
+
+export function policyFor(env: Record<string, string | undefined>): string {
+  const api = env.VITE_API_URL ? [new URL(env.VITE_API_URL).origin] : [];
+  // TEST BUILDS ONLY: the test identity provider of front/scripts/with-stack.sh, on this machine
+  const testIdp = env.VITE_TEST_IDP_URL ? [new URL(env.VITE_TEST_IDP_URL).origin] : [];
+  const names = (env.VITE_SIGN_IN_PROVIDERS ?? "")
+    .split(",")
+    .map((name) => name.trim().toLowerCase())
+    .filter(Boolean);
+  const unknown = names.filter((name) => !(name in PROVIDER_SOURCES));
+  if (unknown.length > 0) {
+    throw new Error(`VITE_SIGN_IN_PROVIDERS: unknown provider ${unknown.join(", ")} (google, apple, facebook)`);
+  }
+  const of = (kind: "script" | "connect" | "frame" | "style") => names.flatMap((name) => PROVIDER_SOURCES[name][kind]);
+  const list = (sources: string[]) => sources.map((source) => ` ${source}`).join("");
+  const frames = of("frame");
+  return [
     "default-src 'self'",
-    "script-src 'self' 'wasm-unsafe-eval'",
-    "style-src 'self'",
+    `script-src 'self' 'wasm-unsafe-eval'${list(of("script"))}`,
+    `style-src 'self'${list(of("style"))}`,
     "img-src 'self' data:",
-    `connect-src 'self'${api}`,
+    `connect-src 'self'${list([...api, ...testIdp, ...of("connect")])}`,
+    ...(frames.length > 0 ? [`frame-src${list(frames)}`] : []),
     "base-uri 'none'",
     "form-action 'none'",
     "object-src 'none'",
   ].join("; ");
+}
+
+function contentSecurityPolicy(): Plugin {
+  const policy = policyFor(process.env);
   return {
     name: "family-todo-csp",
     apply: "build",

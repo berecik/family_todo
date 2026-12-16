@@ -44,6 +44,28 @@ fn routes(app: &TestApp) -> Vec<(Method, String, Option<Value>)> {
             Some(json!({"done": true})),
         ),
         (Method::DELETE, format!("/todos/{todo}"), None),
+        (Method::GET, format!("/families/{family}/invitations"), None),
+        (
+            Method::POST,
+            format!("/families/{family}/invitations"),
+            Some(json!({"email": "guest@example.org"})),
+        ),
+        (
+            Method::DELETE,
+            format!("/families/{family}/invitations/1"),
+            None,
+        ),
+        (
+            Method::POST,
+            "/invitations/accept".into(),
+            Some(json!({"token": "A".repeat(43)})),
+        ),
+        (
+            Method::POST,
+            "/invitations/preview".into(),
+            Some(json!({"token": "A".repeat(43)})),
+        ),
+        (Method::POST, format!("/families/{family}/leave"), None),
     ]
 }
 
@@ -190,7 +212,7 @@ async fn me_shows_the_user_and_their_families_without_secrets() {
         json!({
             "user": {"id": ben_id, "username": "ben", "first_name": "BEN", "last_name": ""},
             "families": [{
-                "id": smiths, "name": "Smiths", "role": "child",
+                "id": smiths, "name": "Smiths", "role": "child", "organiser": false,
                 "members": [
                     {"id": anna, "username": "anna", "first_name": "ANNA", "last_name": "", "role": "parent"},
                     {"id": ben_id, "username": "ben", "first_name": "BEN", "last_name": "", "role": "child"},

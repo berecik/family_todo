@@ -20,6 +20,7 @@ use serde_json::Value;
 
 /// The members compared, per model: those with a generated body.
 const MEMBERS: &[(&str, &[&str])] = &[
+    ("families.Invitation", &["is_pending"]),
     ("todos.Todo", &["label", "is_assigned"]),
 ];
 
@@ -98,6 +99,15 @@ async fn rust_value(
     member: &str,
 ) -> Result<Vec<(&'static str, Value)>, Box<dyn std::error::Error>> {
     Ok(match model {
+        "families.Invitation" => {
+            let key = serde_json::from_value::<i64>(pk.clone())?;
+            let row = models::families::invitation::Entity::find_by_id(key).one(db).await?;
+            let row = row.ok_or_else(|| format!("families.Invitation pk {pk}: no such row"))?;
+            match member {
+                "is_pending" => vec![("", models::families::invitation::Generated(&row).is_pending().py())],
+                _ => unreachable!("the table lists the members"),
+            }
+        }
         "todos.Todo" => {
             let key = serde_json::from_value::<i64>(pk.clone())?;
             let row = models::todos::todo::Entity::find_by_id(key).one(db).await?;

@@ -88,6 +88,64 @@ async fn every_model_inserts_reads_updates_and_deletes() -> Result<(), Box<dyn s
     let found = models::families::family::Entity::find_by_id(families_family.id).one(&db).await?.expect("families.Family: the row reads back");
     assert_eq!(&found.name, changed.name.as_ref(), "families.Family.name after the update");
 
+    // families.Invitation
+    let families_invitation_values = models::families::invitation::ActiveModel {
+        family_id: Set(families_family.id),
+        email: Set("3".to_string()),
+        role: Set("4".to_string()),
+        invited_by_id: Set(Some(auth_user.id)),
+        token_hash: Set(Some("cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc".to_string())),
+        expires: Set(django_orm_bridge::types::DateTime::parse_from_rfc3339("2000-01-09T00:00:00+00:00").unwrap()),
+        accepted_by_id: Set(Some(auth_user.id)),
+        accepted_at: Set(Some(django_orm_bridge::types::DateTime::parse_from_rfc3339("2000-01-11T00:00:00+00:00").unwrap())),
+        revoked_at: Set(Some(django_orm_bridge::types::DateTime::parse_from_rfc3339("2000-01-12T00:00:00+00:00").unwrap())),
+        ..Default::default()
+    };
+    let families_invitation = families_invitation_values.clone().insert(&db).await?;
+    let found = models::families::invitation::Entity::find_by_id(families_invitation.id).one(&db).await?.expect("families.Invitation: the row reads back");
+    assert_eq!(&found.family_id, families_invitation_values.family_id.as_ref(), "families.Invitation.family_id");
+    assert_eq!(&found.email, families_invitation_values.email.as_ref(), "families.Invitation.email");
+    assert_eq!(&found.role, families_invitation_values.role.as_ref(), "families.Invitation.role");
+    assert_eq!(&found.invited_by_id, families_invitation_values.invited_by_id.as_ref(), "families.Invitation.invited_by_id");
+    assert_eq!(&found.token_hash, families_invitation_values.token_hash.as_ref(), "families.Invitation.token_hash");
+    assert_eq!(&found.expires, families_invitation_values.expires.as_ref(), "families.Invitation.expires");
+    assert_eq!(&found.accepted_by_id, families_invitation_values.accepted_by_id.as_ref(), "families.Invitation.accepted_by_id");
+    assert_eq!(&found.accepted_at, families_invitation_values.accepted_at.as_ref(), "families.Invitation.accepted_at");
+    assert_eq!(&found.revoked_at, families_invitation_values.revoked_at.as_ref(), "families.Invitation.revoked_at");
+    let mut changed: models::families::invitation::ActiveModel = found.into();
+    changed.email = Set("4".to_string());
+    changed.clone().update(&db).await?;
+    let found = models::families::invitation::Entity::find_by_id(families_invitation.id).one(&db).await?.expect("families.Invitation: the row reads back");
+    assert_eq!(&found.email, changed.email.as_ref(), "families.Invitation.email after the update");
+
+    // accounts.OutgoingEmail
+    let accounts_outgoing_email_values = models::accounts::outgoing_email::ActiveModel {
+        kind: Set("2".to_string()),
+        to: Set("3".to_string()),
+        invitation_id: Set(Some(families_invitation.id)),
+        token: Set(Some("5".to_string())),
+        sent_at: Set(Some(django_orm_bridge::types::DateTime::parse_from_rfc3339("2000-01-08T00:00:00+00:00").unwrap())),
+        attempts: Set(8),
+        retry_at: Set(Some(django_orm_bridge::types::DateTime::parse_from_rfc3339("2000-01-10T00:00:00+00:00").unwrap())),
+        last_error: Set("a".to_string()),
+        ..Default::default()
+    };
+    let accounts_outgoing_email = accounts_outgoing_email_values.clone().insert(&db).await?;
+    let found = models::accounts::outgoing_email::Entity::find_by_id(accounts_outgoing_email.id).one(&db).await?.expect("accounts.OutgoingEmail: the row reads back");
+    assert_eq!(&found.kind, accounts_outgoing_email_values.kind.as_ref(), "accounts.OutgoingEmail.kind");
+    assert_eq!(&found.to, accounts_outgoing_email_values.to.as_ref(), "accounts.OutgoingEmail.to");
+    assert_eq!(&found.invitation_id, accounts_outgoing_email_values.invitation_id.as_ref(), "accounts.OutgoingEmail.invitation_id");
+    assert_eq!(&found.token, accounts_outgoing_email_values.token.as_ref(), "accounts.OutgoingEmail.token");
+    assert_eq!(&found.sent_at, accounts_outgoing_email_values.sent_at.as_ref(), "accounts.OutgoingEmail.sent_at");
+    assert_eq!(&found.attempts, accounts_outgoing_email_values.attempts.as_ref(), "accounts.OutgoingEmail.attempts");
+    assert_eq!(&found.retry_at, accounts_outgoing_email_values.retry_at.as_ref(), "accounts.OutgoingEmail.retry_at");
+    assert_eq!(&found.last_error, accounts_outgoing_email_values.last_error.as_ref(), "accounts.OutgoingEmail.last_error");
+    let mut changed: models::accounts::outgoing_email::ActiveModel = found.into();
+    changed.kind = Set("3".to_string());
+    changed.clone().update(&db).await?;
+    let found = models::accounts::outgoing_email::Entity::find_by_id(accounts_outgoing_email.id).one(&db).await?.expect("accounts.OutgoingEmail: the row reads back");
+    assert_eq!(&found.kind, changed.kind.as_ref(), "accounts.OutgoingEmail.kind after the update");
+
     // families.Membership
     let families_membership_values = models::families::membership::ActiveModel {
         family_id: Set(families_family.id),
@@ -155,6 +213,10 @@ async fn every_model_inserts_reads_updates_and_deletes() -> Result<(), Box<dyn s
     assert!(models::todos::todo_list::Entity::find_by_id(todos_todo_list.id).one(&db).await?.is_none(), "todos.TodoList: the row is gone");
     assert_eq!(models::families::membership::delete_cascade(&db, families_membership.id).await?.total, 1, "families.Membership: only its own row");
     assert!(models::families::membership::Entity::find_by_id(families_membership.id).one(&db).await?.is_none(), "families.Membership: the row is gone");
+    assert_eq!(models::accounts::outgoing_email::delete_cascade(&db, accounts_outgoing_email.id).await?.total, 1, "accounts.OutgoingEmail: only its own row");
+    assert!(models::accounts::outgoing_email::Entity::find_by_id(accounts_outgoing_email.id).one(&db).await?.is_none(), "accounts.OutgoingEmail: the row is gone");
+    assert_eq!(models::families::invitation::delete_cascade(&db, families_invitation.id).await?.total, 1, "families.Invitation: only its own row");
+    assert!(models::families::invitation::Entity::find_by_id(families_invitation.id).one(&db).await?.is_none(), "families.Invitation: the row is gone");
     assert_eq!(models::families::family::delete_cascade(&db, families_family.id).await?.total, 1, "families.Family: only its own row");
     assert!(models::families::family::Entity::find_by_id(families_family.id).one(&db).await?.is_none(), "families.Family: the row is gone");
     assert_eq!(models::accounts::auth_token::delete_cascade(&db, accounts_auth_token.id).await?.total, 1, "accounts.AuthToken: only its own row");

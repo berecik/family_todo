@@ -34,7 +34,7 @@ test("logs in, completes a todo, and the service keeps it", async ({ page }) => 
   // the seed's second family is not this user's: nothing of it is here
   await expect(page.getByText("Demo neighbours")).toHaveCount(0);
   await expect(page.getByRole("link", { name: /Garden/ })).toHaveCount(0);
-  await expect(page.getByRole("link")).toHaveCount(3); // the brand and the two lists
+  await expect(page.getByRole("link")).toHaveCount(4); // the brand, the family's people, the two lists
 
   await page.getByRole("link", { name: "Groceries 2 open" }).click();
   const todos = page.getByRole("list", { name: "Todos" }).getByRole("checkbox");

@@ -26,6 +26,239 @@ class Family {
           name == other.name;
 }
 
+/// The screen "Members and invitations" of a family. `can_invite` is the service's word on
+/// whether the user is an organiser; the invitations are an organiser's to see, and empty
+/// for anybody else.
+class FamilyPeople {
+  final List<Member> members;
+  final bool canInvite;
+  final List<InvitationState> invitations;
+
+  const FamilyPeople({
+    required this.members,
+    required this.canInvite,
+    required this.invitations,
+  });
+
+  @override
+  int get hashCode =>
+      members.hashCode ^ canInvite.hashCode ^ invitations.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is FamilyPeople &&
+          runtimeType == other.runtimeType &&
+          members == other.members &&
+          canInvite == other.canInvite &&
+          invitations == other.invitations;
+}
+
+/// families.Invitation, with `is_pending` (its `@shared` member). Never the token's hash:
+/// a secret field is not in a row's JSON form.
+class Invitation {
+  final PlatformInt64 id;
+  final PlatformInt64 familyId;
+  final String email;
+  final String role;
+  final int? invitedById;
+  final String created;
+  final String expires;
+  final int? acceptedById;
+  final String? acceptedAt;
+  final String? revokedAt;
+  final bool isPending;
+
+  const Invitation({
+    required this.id,
+    required this.familyId,
+    required this.email,
+    required this.role,
+    this.invitedById,
+    required this.created,
+    required this.expires,
+    this.acceptedById,
+    this.acceptedAt,
+    this.revokedAt,
+    required this.isPending,
+  });
+
+  @override
+  int get hashCode =>
+      id.hashCode ^
+      familyId.hashCode ^
+      email.hashCode ^
+      role.hashCode ^
+      invitedById.hashCode ^
+      created.hashCode ^
+      expires.hashCode ^
+      acceptedById.hashCode ^
+      acceptedAt.hashCode ^
+      revokedAt.hashCode ^
+      isPending.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is Invitation &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          familyId == other.familyId &&
+          email == other.email &&
+          role == other.role &&
+          invitedById == other.invitedById &&
+          created == other.created &&
+          expires == other.expires &&
+          acceptedById == other.acceptedById &&
+          acceptedAt == other.acceptedAt &&
+          revokedAt == other.revokedAt &&
+          isPending == other.isPending;
+}
+
+/// What an invitation link offers, before anybody joins: the family, who invited (when the
+/// name is fit to show), and the question to ask, ready to show. The person answers it with
+/// `accept_invitation` or `decline_invitation`.
+class InvitationOffer {
+  /// Names this offer, and nothing else (it is not the link's token): give it back to
+  /// `accept_invitation`, which joins only the family that was shown under it.
+  final String offerId;
+  final String familyName;
+  final String? invitedBy;
+  final String question;
+
+  const InvitationOffer({
+    required this.offerId,
+    required this.familyName,
+    this.invitedBy,
+    required this.question,
+  });
+
+  @override
+  int get hashCode =>
+      offerId.hashCode ^
+      familyName.hashCode ^
+      invitedBy.hashCode ^
+      question.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is InvitationOffer &&
+          runtimeType == other.runtimeType &&
+          offerId == other.offerId &&
+          familyName == other.familyName &&
+          invitedBy == other.invitedBy &&
+          question == other.question;
+}
+
+/// An invitation on the organiser's screen: the row, whether it can still be accepted now
+/// (`Invitation.is_open(now)`, which takes the clock and so is no member of the row), and
+/// the user name of who joined with it.
+class InvitationState {
+  final Invitation invitation;
+  final bool isOpen;
+  final String? acceptedBy;
+
+  /// What became of it, in words to show: "Open", "Joined: gran", "Revoked", "Expired".
+  final String status;
+
+  const InvitationState({
+    required this.invitation,
+    required this.isOpen,
+    this.acceptedBy,
+    required this.status,
+  });
+
+  @override
+  int get hashCode =>
+      invitation.hashCode ^
+      isOpen.hashCode ^
+      acceptedBy.hashCode ^
+      status.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is InvitationState &&
+          runtimeType == other.runtimeType &&
+          invitation == other.invitation &&
+          isOpen == other.isOpen &&
+          acceptedBy == other.acceptedBy &&
+          status == other.status;
+}
+
+/// The family an invitation link led into, with the sentence to show.
+class Joined {
+  final PlatformInt64 familyId;
+  final String familyName;
+  final String role;
+  final bool alreadyMember;
+  final String message;
+
+  const Joined({
+    required this.familyId,
+    required this.familyName,
+    required this.role,
+    required this.alreadyMember,
+    required this.message,
+  });
+
+  @override
+  int get hashCode =>
+      familyId.hashCode ^
+      familyName.hashCode ^
+      role.hashCode ^
+      alreadyMember.hashCode ^
+      message.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is Joined &&
+          runtimeType == other.runtimeType &&
+          familyId == other.familyId &&
+          familyName == other.familyName &&
+          role == other.role &&
+          alreadyMember == other.alreadyMember &&
+          message == other.message;
+}
+
+/// A member of a family, as the service shows a user, with their role there.
+class Member {
+  final int id;
+  final String username;
+  final String firstName;
+  final String lastName;
+  final String role;
+
+  const Member({
+    required this.id,
+    required this.username,
+    required this.firstName,
+    required this.lastName,
+    required this.role,
+  });
+
+  @override
+  int get hashCode =>
+      id.hashCode ^
+      username.hashCode ^
+      firstName.hashCode ^
+      lastName.hashCode ^
+      role.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is Member &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          username == other.username &&
+          firstName == other.firstName &&
+          lastName == other.lastName &&
+          role == other.role;
+}
+
 /// The user who is logged in, as the service shows a user: never more of `auth.User`.
 class SessionUser {
   final int id;
@@ -53,6 +286,76 @@ class SessionUser {
           username == other.username &&
           firstName == other.firstName &&
           lastName == other.lastName;
+}
+
+/// Which providers the service can sign somebody in with (`GET /auth/config`), and the
+/// public ids their SDKs need. `not_configured` names the others, to say so on the sign-in
+/// screen; with none configured (`any_configured` false) the screen shows the password login
+/// of the demo users. `test_client_id` is only ever set by a test build of the service.
+class SignInConfig {
+  final bool googleConfigured;
+  final String? googleWebClientId;
+  final String? googleIosClientId;
+  final bool appleConfigured;
+  final String? appleServicesId;
+  final String? appleBundleId;
+  final bool facebookConfigured;
+  final String? facebookAppId;
+  final String? testClientId;
+
+  /// Whether to show a password form: only a development service lets every user log in
+  /// with a password (the demo's users). Elsewhere it is staff's alone, and no form is shown.
+  final bool passwordLogin;
+  final bool anyConfigured;
+  final List<String> notConfigured;
+
+  const SignInConfig({
+    required this.googleConfigured,
+    this.googleWebClientId,
+    this.googleIosClientId,
+    required this.appleConfigured,
+    this.appleServicesId,
+    this.appleBundleId,
+    required this.facebookConfigured,
+    this.facebookAppId,
+    this.testClientId,
+    required this.passwordLogin,
+    required this.anyConfigured,
+    required this.notConfigured,
+  });
+
+  @override
+  int get hashCode =>
+      googleConfigured.hashCode ^
+      googleWebClientId.hashCode ^
+      googleIosClientId.hashCode ^
+      appleConfigured.hashCode ^
+      appleServicesId.hashCode ^
+      appleBundleId.hashCode ^
+      facebookConfigured.hashCode ^
+      facebookAppId.hashCode ^
+      testClientId.hashCode ^
+      passwordLogin.hashCode ^
+      anyConfigured.hashCode ^
+      notConfigured.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SignInConfig &&
+          runtimeType == other.runtimeType &&
+          googleConfigured == other.googleConfigured &&
+          googleWebClientId == other.googleWebClientId &&
+          googleIosClientId == other.googleIosClientId &&
+          appleConfigured == other.appleConfigured &&
+          appleServicesId == other.appleServicesId &&
+          appleBundleId == other.appleBundleId &&
+          facebookConfigured == other.facebookConfigured &&
+          facebookAppId == other.facebookAppId &&
+          testClientId == other.testClientId &&
+          passwordLogin == other.passwordLogin &&
+          anyConfigured == other.anyConfigured &&
+          notConfigured == other.notConfigured;
 }
 
 /// todos.Todo, with `label` and `is_assigned` (its `@shared` members).

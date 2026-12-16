@@ -109,6 +109,9 @@ api:
     - cargo fmt --check
     - cargo clippy --locked --all-targets -- -D warnings
     - cargo test --locked
+    # the test build (the fronts' test identity provider): it compiles clean and keeps its rules
+    - cargo clippy --locked --all-targets --features test-idp -- -D warnings
+    - cargo test --locked --features test-idp --lib
 
 # The oldest Rust the crates declare (rust-version = "1.94") still builds them.
 rust_minimum:
@@ -225,8 +228,10 @@ front_web_e2e:
     - npm ci
     - npm run e2e:install -- --with-deps
     - npm run wasm
-    - npx vite build
-    - ../scripts/with-stack.sh npm run e2e
+    # the browser runs a TEST build (dist-test: it has the stack's test identity provider)
+    - ../scripts/with-stack.sh sh -c 'VITE_TEST_IDP_URL=$TEST_IDP_URL npm run build:test && npm run e2e'
+    # from the repository root: unittest takes a path below the working directory only
+    - (cd ../.. && uv run --project backend python -m unittest front/scripts/test_link_files.py)
   artifacts:
     when: on_failure
     paths: [front/web/test-results]

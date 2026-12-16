@@ -7,6 +7,12 @@ publish = false
 description = "Family Todo: the Rust service that authenticates against Django's password hashes and serves the todo API"
 license = "MIT"
 
+[features]
+# The test identity provider of the fronts' end-to-end tests: a provider "test" whose keys are
+# on http://127.0.0.1 (TEST_IDP_*). Never in a release build: without the feature the service
+# has no such provider and fetches nothing but HTTPS.
+test-idp = []
+
 [dependencies]
 # The web layer.
 axum = { version = "0.8.9", features = ["macros"] }
@@ -31,9 +37,14 @@ base64 = "0.23.1"
 subtle = "2.6.1"
 getrandom = "0.4.4"
 hex = "0.4.3"
+# Sign-in with Google, Apple and Facebook: the signature check of their ID tokens (RS256 against
+# their published keys), and the HTTPS client that fetches those keys and asks Facebook's Graph.
+jsonwebtoken = { version = "12", default-features = false, features = ["aws_lc_rs"] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
 
 [dev-dependencies]
 http-body-util = "0.1.5"
+rsa = "0.9"
 tokio = { version = "1.54.2", features = ["process", "time", "test-util"] }
 tower = { version = "0.5.3", features = ["util"] }
 
@@ -46,6 +57,11 @@ opt-level = 3
 [profile.dev.package.hmac]
 opt-level = 3
 [profile.dev.package.digest]
+opt-level = 3
+# The tests generate RSA keys (their own provider): seconds each without optimisation.
+[profile.dev.package.rsa]
+opt-level = 3
+[profile.dev.package.num-bigint-dig]
 opt-level = 3
 # The PBKDF2 loop is generic, so it is compiled in this crate: optimise it too (the tests log in
 # often, each login doing Django's full count of rounds).

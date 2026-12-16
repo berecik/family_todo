@@ -56,6 +56,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   int dco_decode_box_autoadd_i_32(dynamic raw);
 
   @protected
+  InvitationOffer dco_decode_box_autoadd_invitation_offer(dynamic raw);
+
+  @protected
   int dco_decode_box_autoadd_u_32(dynamic raw);
 
   @protected
@@ -65,13 +68,37 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Family dco_decode_family(dynamic raw);
 
   @protected
+  FamilyPeople dco_decode_family_people(dynamic raw);
+
+  @protected
   int dco_decode_i_32(dynamic raw);
 
   @protected
   PlatformInt64 dco_decode_i_64(dynamic raw);
 
   @protected
+  Invitation dco_decode_invitation(dynamic raw);
+
+  @protected
+  InvitationOffer dco_decode_invitation_offer(dynamic raw);
+
+  @protected
+  InvitationState dco_decode_invitation_state(dynamic raw);
+
+  @protected
+  Joined dco_decode_joined(dynamic raw);
+
+  @protected
+  List<String> dco_decode_list_String(dynamic raw);
+
+  @protected
   List<Family> dco_decode_list_family(dynamic raw);
+
+  @protected
+  List<InvitationState> dco_decode_list_invitation_state(dynamic raw);
+
+  @protected
+  List<Member> dco_decode_list_member(dynamic raw);
 
   @protected
   Uint8List dco_decode_list_prim_u_8_strict(dynamic raw);
@@ -83,10 +110,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<TodoList> dco_decode_list_todo_list(dynamic raw);
 
   @protected
+  Member dco_decode_member(dynamic raw);
+
+  @protected
   String? dco_decode_opt_String(dynamic raw);
 
   @protected
   int? dco_decode_opt_box_autoadd_i_32(dynamic raw);
+
+  @protected
+  InvitationOffer? dco_decode_opt_box_autoadd_invitation_offer(dynamic raw);
 
   @protected
   int? dco_decode_opt_box_autoadd_u_32(dynamic raw);
@@ -99,6 +132,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SessionUser dco_decode_session_user(dynamic raw);
+
+  @protected
+  SignInConfig dco_decode_sign_in_config(dynamic raw);
+
+  @protected
+  SignInNonce dco_decode_sign_in_nonce(dynamic raw);
 
   @protected
   Todo dco_decode_todo(dynamic raw);
@@ -146,6 +185,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   int sse_decode_box_autoadd_i_32(SseDeserializer deserializer);
 
   @protected
+  InvitationOffer sse_decode_box_autoadd_invitation_offer(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   int sse_decode_box_autoadd_u_32(SseDeserializer deserializer);
 
   @protected
@@ -155,13 +199,39 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Family sse_decode_family(SseDeserializer deserializer);
 
   @protected
+  FamilyPeople sse_decode_family_people(SseDeserializer deserializer);
+
+  @protected
   int sse_decode_i_32(SseDeserializer deserializer);
 
   @protected
   PlatformInt64 sse_decode_i_64(SseDeserializer deserializer);
 
   @protected
+  Invitation sse_decode_invitation(SseDeserializer deserializer);
+
+  @protected
+  InvitationOffer sse_decode_invitation_offer(SseDeserializer deserializer);
+
+  @protected
+  InvitationState sse_decode_invitation_state(SseDeserializer deserializer);
+
+  @protected
+  Joined sse_decode_joined(SseDeserializer deserializer);
+
+  @protected
+  List<String> sse_decode_list_String(SseDeserializer deserializer);
+
+  @protected
   List<Family> sse_decode_list_family(SseDeserializer deserializer);
+
+  @protected
+  List<InvitationState> sse_decode_list_invitation_state(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<Member> sse_decode_list_member(SseDeserializer deserializer);
 
   @protected
   Uint8List sse_decode_list_prim_u_8_strict(SseDeserializer deserializer);
@@ -173,10 +243,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<TodoList> sse_decode_list_todo_list(SseDeserializer deserializer);
 
   @protected
+  Member sse_decode_member(SseDeserializer deserializer);
+
+  @protected
   String? sse_decode_opt_String(SseDeserializer deserializer);
 
   @protected
   int? sse_decode_opt_box_autoadd_i_32(SseDeserializer deserializer);
+
+  @protected
+  InvitationOffer? sse_decode_opt_box_autoadd_invitation_offer(
+    SseDeserializer deserializer,
+  );
 
   @protected
   int? sse_decode_opt_box_autoadd_u_32(SseDeserializer deserializer);
@@ -189,6 +267,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SessionUser sse_decode_session_user(SseDeserializer deserializer);
+
+  @protected
+  SignInConfig sse_decode_sign_in_config(SseDeserializer deserializer);
+
+  @protected
+  SignInNonce sse_decode_sign_in_nonce(SseDeserializer deserializer);
 
   @protected
   Todo sse_decode_todo(SseDeserializer deserializer);
@@ -239,6 +323,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_box_autoadd_i_32(int self, SseSerializer serializer);
 
   @protected
+  void sse_encode_box_autoadd_invitation_offer(
+    InvitationOffer self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_u_32(int self, SseSerializer serializer);
 
   @protected
@@ -248,13 +338,46 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_family(Family self, SseSerializer serializer);
 
   @protected
+  void sse_encode_family_people(FamilyPeople self, SseSerializer serializer);
+
+  @protected
   void sse_encode_i_32(int self, SseSerializer serializer);
 
   @protected
   void sse_encode_i_64(PlatformInt64 self, SseSerializer serializer);
 
   @protected
+  void sse_encode_invitation(Invitation self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_invitation_offer(
+    InvitationOffer self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_invitation_state(
+    InvitationState self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_joined(Joined self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_String(List<String> self, SseSerializer serializer);
+
+  @protected
   void sse_encode_list_family(List<Family> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_invitation_state(
+    List<InvitationState> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_member(List<Member> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_prim_u_8_strict(
@@ -269,10 +392,19 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_list_todo_list(List<TodoList> self, SseSerializer serializer);
 
   @protected
+  void sse_encode_member(Member self, SseSerializer serializer);
+
+  @protected
   void sse_encode_opt_String(String? self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_box_autoadd_i_32(int? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_invitation_offer(
+    InvitationOffer? self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_opt_box_autoadd_u_32(int? self, SseSerializer serializer);
@@ -285,6 +417,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_session_user(SessionUser self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_sign_in_config(SignInConfig self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_sign_in_nonce(SignInNonce self, SseSerializer serializer);
 
   @protected
   void sse_encode_todo(Todo self, SseSerializer serializer);
