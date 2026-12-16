@@ -145,9 +145,11 @@ The lists and todos endpoints of the first version are gone.
 - **The handshake** compares the schema hash of the generated crate: the service and the fronts
   are built from the same `models_rs/`.
 - **A front tells "session over" from "offline"** by the close code its connection ended with
-  (`RemoteStore::closed_with`): 4401 is the first; another code (idle, over a limit) is about the
-  connection only. A connection that ended without a close frame, or did not open (a browser
-  cannot see why a WebSocket did not open), makes it ask `GET /me`: a 401 is "session over".
+  (`RemoteStore::closed_with`): 4401 is the first; another code (1003, 1008, 1009: a frame the
+  service would not read) is about the connection only. A connection that ended without a close
+  frame (the network; also an idle connection, which the bridge's `serve` 0.5.1 ends with its
+  `closing` message and no close frame), or did not open (a browser cannot see why a WebSocket
+  did not open), makes it ask `GET /me`: a 401 is "session over".
 
 ## Order of delivery
 
