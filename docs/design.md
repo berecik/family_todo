@@ -103,9 +103,10 @@ Django migration: one rule for Django, the Rust service and a script).
   its slot before the password is verified; only failures whose password was verified count.
   Password hashing is bounded: one PBKDF2 run per CPU at a time (a run keeps its permit until it
   ends, also when its client hangs up) and a short queue, beyond which a login is answered 503.
-- Expired tokens are refused by the service and deleted by Django (`purge_expired_tokens`). A small in-memory limiter in the first version, not
-  enough for several service instances nor against guessing spread over many addresses. Behind a
-  proxy the client address comes from a configured header only (`TRUSTED_PROXY_HEADER`).
+  The limiter is small and in memory: not enough for several service instances nor against
+  guessing spread over many addresses. Behind a proxy the client address comes from a configured
+  header only (`TRUSTED_PROXY_HEADER`).
+- Expired tokens are refused by the service and deleted by Django (`purge_expired_tokens`).
 - Passwords, tokens, their hashes and fingerprints are never logged.
 
 ## Who may do what (the policy, in the Rust layer)
@@ -152,8 +153,9 @@ The lists and todos endpoints of the first version are gone.
 - **The handshake** compares the schema hash of the generated crate: the service and the fronts
   are built from the same `models_rs/`.
 - **A front tells "session over" from "offline"** by the close code its connection ended with
-  (`RemoteStore::closed_with`): 4401 is the first; another code (1003, 1008, 1009: a frame the
-  service would not read) is about the connection only. A connection that ended without a close
+  (`RemoteStore::closed_with`): 4401 is the first; another code (1003, 1009: a frame the
+  service would not read; 1008: over the rate, and the frame has no request id) is about the
+  connection only. A connection that ended without a close
   frame (the network; also an idle connection, which the bridge's `serve` 0.5.1 ends with its
   `closing` message and no close frame), or did not open (a browser cannot see why a WebSocket
   did not open), makes it ask `GET /me`: a 401 is "session over".
