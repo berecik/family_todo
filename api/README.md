@@ -5,7 +5,9 @@ families' data. It is written with axum on the models generated from the Django 
 (`../models_rs`, by [django_orm_bridge](https://github.com/berecik/django_orm_bridge)) on
 `SeaOrmStore`: the models are served through the bridge's data API ([The data API](#the-data-api)),
 and the endpoints use their Django-style interface (`Invitation::objects(&store).filter(..)`). It defines no
-table and never writes a password or creates a user: Django does that. The design is
+table and never writes a usable password; it creates a user in one case only, the first sign-in
+of a provider's identity ([below](#sign-in-with-google-apple-and-facebook)): everything else of a
+user is Django's. The design is
 [../docs/design.md](../docs/design.md).
 
 At start it checks that the database has exactly the Django migrations the models were generated
@@ -50,7 +52,8 @@ you are not in, with the same queries as for a missing id), `method_not_allowed`
 `invalid_body` (422: also for unknown fields), `provider_not_configured`
 and `invitation_refused` (422: a link that is unknown, used, revoked or expired, always the same
 answer), `rate_limited` (429, with
-`Retry-After`), `invalid_json` (400), `busy` and `timeout` (503; every request is answered within
+`Retry-After`), `too_many_connections` (429: the upgrade of `GET /ws` over a user's
+[limit](#the-limits-of-the-data-api)), `invalid_json` (400), `busy` and `timeout` (503; every request is answered within
 30 s), `internal` (500). Every answer has an `x-request-id` header; the same id is in the error
 body and on the service's log lines for that request, so a report can be matched to the log.
 Rows are in the models' JSON form (the keys are Django's `attname`s, such as `family_id`).
