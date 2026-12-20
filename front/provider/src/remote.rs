@@ -15,8 +15,9 @@
 //!
 //! **A connection that ends.** A `RemoteStore` does not reconnect. When a call finds the
 //! connection gone, the close frame says why (`RemoteStore::closed_with`): the service's 4401 is
-//! an ended session, which ends here; another code (a frame the service would not read: 1003,
-//! 1008, 1009) is not about the session. A connection that ended without one (the network; an
+//! an ended session, which ends here; another code (1003, 1009: a frame the service would not
+//! read; 1008: over the rate, and the frame has no request id) is not about the session. A
+//! connection that ended without one (the network; an
 //! idle connection too, which `serve` 0.5.1 ends with no close frame) leaves the store to ask the
 //! service the way every request is answered (`GET /me`): a 401 ends the session here. Otherwise
 //! a read is asked again on a new connection, and a write is reported, never repeated (it may
@@ -320,12 +321,12 @@ impl<T: Transport, C: Connect> AppStore<T, C> {
                         .store(held.generation, Ordering::SeqCst);
                     return Err(session_over());
                 }
-                // closed on purpose for another reason (a frame it would not read: 1003, 1008,
-                // 1009): the session is not in question
+                // closed on purpose for another reason (1003, 1009: a frame it would not read;
+                // 1008: over the rate, and the frame has no request id): the session is not in
+                // question
                 Some(_) => Ok(()),
                 // no close frame (the network, a timeout, an idle close of `serve`): was it the
-                // session? (A 401 ends it
-                // here, and is this call's error.)
+                // session? (A 401 ends it here, and is this call's error.)
                 None => Box::pin(self.who(&held)).await.map(|_| ()),
             };
             if write {

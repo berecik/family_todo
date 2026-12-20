@@ -1,6 +1,7 @@
 //! Invitations: `POST`/`GET /families/{id}/invitations` and
 //! `DELETE /families/{id}/invitations/{invitation_id}` for an organiser of the family, and
-//! `POST /invitations/accept` for whoever holds a link and is signed in.
+//! `POST /invitations/preview` and `POST /invitations/accept` for whoever holds a link and is
+//! signed in.
 //!
 //! The link is the authorisation (docs/product-design.md, call 2): its token is 32 random bytes,
 //! in the email only. The database keeps its SHA-256, and no answer of this API carries either.

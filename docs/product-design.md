@@ -134,7 +134,7 @@ Built as above, with these calls taken where the design left room (say if one is
   invitation's transaction; Django's `send_outbox` renders the one template and sends. The link's
   token is in that row, in clear, until the mail is sent (then emptied): the price of rendering
   in Django without a second channel between the services.
-- **`is_open(now)` is not generated**: bridge 0.4 translates no member with a parameter and no
+- **`is_open(now)` is not generated**: bridge 0.5.1, as 0.4, translates no member with a parameter and no
   date comparison. `is_pending` is the `@shared` member; `is_open` is one line on it in Python
   and one in Rust (`models_rs/src/custom/`), compared by `make demo-check` and the API's tests.
 - **The API's own endpoints, not the generated data API** (`serve(store, policy)` is bridge 0.5):

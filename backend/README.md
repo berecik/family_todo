@@ -1,7 +1,7 @@
 # backend: the Django layer
 
 Django owns the users and every table of Family Todo, and the migrations. The Rust service
-(`api/`, later) reads the same database through models generated from these ones by
+(`api/`) reads the same database through models generated from these ones by
 [django-orm-bridge](https://github.com/berecik/django_orm_bridge); the design is in
 [../docs/design.md](../docs/design.md).
 
@@ -10,9 +10,9 @@ Django owns the users and every table of Family Todo, and the migrations. The Ru
 | Path | Content |
 | --- | --- |
 | `family_todo/` | project: settings (environment driven), urls, wsgi |
-| `families/` | `Family`, `Membership`; commands `create_family`, `seed_demo` |
+| `families/` | `Family`, `Membership`, `Invitation` (its email's template, its admin pages); commands `create_family`, `seed_demo` |
 | `todos/` | `TodoList`, `Todo`, with the bridge members |
-| `accounts/` | `AuthToken`; the signal that revokes tokens; command `purge_expired_tokens` |
+| `accounts/` | `AuthToken`; the signal that revokes tokens; command `purge_expired_tokens`; the outbox `OutgoingEmail` and its command `send_outbox` |
 | `tests/` | pytest-django tests against the throw-away PostgreSQL |
 
 ## Commands
@@ -44,7 +44,8 @@ real environment): it prints what is still open, such as `ALLOWED_HOSTS`.
 
 ## Users
 
-Users are created and changed only in Django:
+Users are created and changed only in Django (the one exception: the Rust service creates the
+user of a provider's identity at its first sign-in, [below](#sign-in-providers)):
 
 - **Admin** (`/admin/`): users with their memberships, families with members and lists, lists
   with todos. Tokens are read-only; the action "Revoke selected tokens" deletes them.
@@ -79,7 +80,7 @@ runs only with `DEBUG` on, and keeps the password of demo users that exist alrea
 | `todos.Todo` | `list`, `title`, `done`, `due`, `assigned_to`, `created_by`, `created`, `updated` | `label` (shared): title, with "✓ " when done; `is_assigned` (shared) |
 | `accounts.AuthToken` | `user`, `token_hash` (unique), `password_fingerprint`, `created`, `expires`, `last_used` | |
 | `families.Invitation` | `family`, `email`, `role`, `invited_by`, `token_hash` (unique, secret), `created`, `expires` (7 days, a database default), `accepted_by`, `accepted_at`, `revoked_at` | `is_pending` (shared): neither accepted nor revoked. `is_open(now)` is a plain method on it (bridge 0.5.1 translates no member with a parameter; the Rust line is in `models_rs/src/custom/families/invitation.rs`) |
-| `accounts.OutgoingEmail` | `kind`, `to`, `invitation`, `token` (secret, emptied when sent), `created`, `sent_at`, `attempts`, `last_error` | |
+| `accounts.OutgoingEmail` | `kind`, `to`, `invitation`, `token` (secret, emptied when sent), `created`, `sent_at`, `attempts`, `retry_at`, `last_error` | |
 
 The models derive from django_orm_bridge's `SharedModel` (an abstract model without fields).
 `AuthToken` marks `token_hash` and `password_fingerprint` secret (`ORM_BRIDGE_SECRET_FIELDS`), as
