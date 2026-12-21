@@ -11,15 +11,24 @@ use django_orm_bridge::StoreError;
 pub const NOT_ALLOWED: &str =
     "This can't be done here: it is not in one of your families, or not yours to change.";
 
+/// A write that met another one (a deadlock, a unique constraint): done again, it may pass.
+pub const CONFLICT: &str = "Someone changed this at the same time. Please try again.";
+
+/// A write that names something that is gone.
+pub const FOREIGN_KEY: &str =
+    "This refers to something that is no longer there. Please refresh and try again.";
+
 /// What the service refused in words written for people (Django's validation messages), the
 /// policy's refusals in a sentence of their own, and the texts of 0.5's provider where the
 /// default says less.
 pub fn message(error: &StoreError) -> Option<String> {
     match error {
         StoreError::Refused(words) if a_policy_refusal(words) => Some(NOT_ALLOWED.to_owned()),
-        StoreError::Refused(words)
-        | StoreError::Conflict(words)
-        | StoreError::ForeignKey(words) => Some(words.clone()),
+        StoreError::Refused(words) => Some(words.clone()),
+        // the library's text for these names requests and constraints: it stays in the error's
+        // `detail`, for the log
+        StoreError::Conflict(_) => Some(CONFLICT.to_owned()),
+        StoreError::ForeignKey(_) => Some(FOREIGN_KEY.to_owned()),
         StoreError::DoesNotExist { .. } => {
             Some("This is no longer here. It may have been deleted on another device.".to_owned())
         }
@@ -74,5 +83,33 @@ mod tests {
         let sentence = "That is not allowed: ask an organiser.";
         let error = StoreError::Refused(sentence.to_owned());
         assert_eq!(message(&error).as_deref(), Some(sentence));
+    }
+
+    /// Review of Task 20 (Minor 1): the library's technical sentences for a conflict and a
+    /// foreign key are not for people; they stay in the error's `detail`, for the log.
+    #[test]
+    fn a_conflict_and_a_foreign_key_are_said_for_people() {
+        let technical = "request 17: the database refused the write as a conflict, a unique \
+                         constraint or a deadlock to retry (the server's message is left out)";
+        for error in [
+            StoreError::Conflict(technical.to_owned()),
+            StoreError::ForeignKey(technical.to_owned()),
+        ] {
+            let shown = crate::ProviderError::from(error);
+            assert!(!shown.message.contains("request 17"), "{}", shown.message);
+            assert!(!shown.message.contains("database"), "{}", shown.message);
+            assert_eq!(
+                shown.detail.as_deref().map(|d| d.contains("request 17")),
+                Some(true)
+            );
+        }
+        assert_eq!(
+            message(&StoreError::Conflict("x".to_owned())).as_deref(),
+            Some(CONFLICT)
+        );
+        assert_eq!(
+            message(&StoreError::ForeignKey("x".to_owned())).as_deref(),
+            Some(FOREIGN_KEY)
+        );
     }
 }
