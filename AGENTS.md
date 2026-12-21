@@ -46,7 +46,7 @@ Instructions for coding agents working in this repository.
   an id that is no longer the link that waits (another link was opened since); a link that
   waits is forgotten when its session ends (logout, a refused token, another sign-in), and only
   a link opened while nobody was signed in is kept through that first sign-in
-  (`front/provider/src/inner.rs`; never keep a link's token in a front).
+  (`front/provider/src/account.rs`; never keep a link's token in a front).
 - **Password login is staff's** (`PASSWORD_LOGIN=staff`, the API's default): a member is refused
   with the answer and the work of a wrong password. `PASSWORD_LOGIN=all` exists for the demo, the
   tests and `make run-api`, and the API takes it only with `DEBUG=1`. Never set either in a
@@ -128,17 +128,31 @@ Instructions for coding agents working in this repository.
   (`COMMENT ON DATABASE`); keep it that way. Never `make destroy-database-of-every-checkout` or
   `docker compose down -v` without the user's word: the container is shared by every checkout.
 - Read `docs/design.md` before changing behaviour.
-- **The fronts write nothing about the data twice** (`front/`): what the app does with the data is
-  written once in `front/provider/src/app.rs`, against the generated models and a `Store`; the web
-  and mobile apps call the provider through their one layer (`front/web/src/hooks.tsx`,
-  `front/mobile/lib/state.dart`) and never declare a model, compute a decorated member's value, or
-  make a request (the providers' sign-in SDKs are the one exception: `front/web/src/signin/sdk.ts`,
-  `front/mobile/lib/signin.dart`; what they give goes straight to the provider crate). Their types are generated (`front/web/src/wasm/`, `front/mobile/lib/src/rust/`,
-  `front/provider/src/frb_generated.rs`): never edit them; after changing the provider's API run
-  `make front-mobile-bindings`. A field added to a model shown by the fronts is added to its view in
-  `front/provider/src/views.rs` (a test fails until it is).
-- **A session's answers stay in that session** (`front/provider/src/remote.rs`): the store is the
-  bridge's `RemoteStore` on one connection per session, dropped the moment the token changes;
-  anything that awaits the service works on the `Held` it took at its start and checks `still()`
-  after every await, so nothing of one user reaches the next one. A write is never sent twice.
-  The provider keeps no rows: do not add a cache there without the rule above.
+- **The fronts write nothing about the data twice** (`front/`). The provider crate
+  (`front/provider/`) is django_orm_bridge's generated provider: `src/generated/` (`Data`,
+  `DataSession`, a view and the inputs per front model, `ProviderError`) is written by
+  `make front-provider` from the same description as `models_rs/` (never edit it; `--check` in
+  `make bridge-check` fails on a drift), and `src/custom/` is Family Todo's: how it reaches the
+  service (`connect.rs`), its error texts (`messages.rs`), its own functions (`app.rs`:
+  `Account`, the title rule of typed text, adding and renaming a todo). What the app does with
+  the data beyond a model's operations is written once in `front/provider/src/app.rs`, against
+  the generated models and a `Store`. The web and mobile apps call the provider through their
+  one layer (`front/web/src/hooks.tsx`, `front/mobile/lib/state.dart`) and never declare a
+  model, compute a decorated member's value (the title rule too: `Data::todo_title` asks the
+  generated members), or make a request (the providers' sign-in SDKs are the one exception:
+  `front/web/src/signin/sdk.ts`, `front/mobile/lib/signin.dart`; what they give goes straight to
+  the provider crate). Their types are generated (`front/web/src/generated/`,
+  `front/web/src/wasm/`, `front/mobile/lib/generated/`, `front/mobile/lib/src/rust/`,
+  `front/provider/src/frb_generated.rs`): never edit them; after a model changed run
+  `make bridge front-bindings` (generate, then flutter_rust_bridge's codegen, then wasm-pack, in
+  that order), after an own function changed `make front-mobile-bindings front-wasm`. A field of a
+  model is in its view by itself: no view is written by hand.
+- **A session's answers stay in that session.** The data is the bridge's `SessionStore` under
+  the generated `Data`: a call belongs to the session it was made in (`data.session()`, taken
+  when the call is made), and is `Superseded` once another has begun. What is not data
+  (`front/provider/src/account.rs`: sign-in, who am I, invitations, leaving) keeps the same rule:
+  it takes the `Data` and the `DataSession` of the call, sends only the token the session was
+  begun with (`Account::begin`, right after `start(token)`), and checks after every await that
+  the session is still the provider's and the one begun, so nothing of one user reaches the next
+  one. A write is never sent twice. The provider keeps no rows: do not add a cache there without
+  the rule above.

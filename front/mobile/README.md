@@ -2,7 +2,7 @@
 
 Family Todo on iOS and Android. The data comes from the Rust provider (`../provider`) through
 [flutter_rust_bridge](https://github.com/fzyzcjy/flutter_rust_bridge): `lib/src/rust/` is
-generated from the Rust types (`make front-mobile-bindings`), never written by hand, and the app
+generated from the Rust types (`make front-bindings`; `make front-mobile-bindings` for the bindings alone), never written by hand, and the app
 declares no model and makes no request of its own.
 
 - `lib/state.dart`: the one state layer (Flutter's own notifiers): the session, the writes, and
