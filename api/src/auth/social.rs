@@ -96,7 +96,6 @@ async fn create(state: &AppState, identity: &Identity) -> Result<i32, StoreError
         .create(user::New {
             id: None,
             password: unusable_password(),
-            last_login: None,
             is_superuser: Some(false),
             // Not from the provider's data: a name nobody else can have taken or can predict.
             username: format!("{}_{}", identity.provider.as_str(), token::random_hex(8)),

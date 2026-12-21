@@ -254,7 +254,8 @@ impl django_orm_bridge::BridgeModel for Model {
         )
         .max_length(254),
         django_orm_bridge::FieldMeta::new("role", "role", django_orm_bridge::FieldKind::Text, false)
-        .max_length(10),
+        .max_length(10)
+        .choices(&[("\"parent\"", "Parent"), ("\"child\"", "Child")]),
         django_orm_bridge::FieldMeta::new(
             "invited_by_id",
             "invited_by_id",
@@ -343,6 +344,9 @@ impl django_orm_bridge::BridgeModel for Model {
             .target_relations(|| <crate::generated::accounts::outgoing_email::Model as django_orm_bridge::BridgeModel>::RELATIONS),
     ];
     const EXPRESSIONS: &'static [django_orm_bridge::ExpressionMeta] = &[];
+    const SHARED: &'static [django_orm_bridge::SharedMeta] = &[
+        django_orm_bridge::SharedMeta::new("is_pending", django_orm_bridge::FieldKind::Bool, false),
+    ];
     const ORDERING: django_orm_bridge::DefaultOrdering = django_orm_bridge::DefaultOrdering::Keys(&[django_orm_bridge::OrderMeta::new("created", true), django_orm_bridge::OrderMeta::new("id", true)]);
     #[cfg(feature = "seaorm")]
     const SEA_ORM: Option<django_orm_bridge::SeaOrmOps<Self>> = Some(django_orm_bridge::SeaOrmOps::of());
@@ -402,7 +406,8 @@ impl Model {
 }
 
 /// A row of families.Invitation to insert (`Model::objects(&store).create(new)`): the fields without a
-/// default plain, the others `Option` (None: not given, left out of the JSON form).
+/// default plain, the others `Option` (None: not given, left out of the JSON form). Written as a
+/// struct, or with `New::new(<required fields>)` and `with_<field>`.
 #[derive(Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct New {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -417,14 +422,94 @@ pub struct New {
     pub token_hash: String,
     #[serde(default, skip_serializing_if = "Option::is_none", with = "django_orm_bridge::serde_datetime::option")]
     pub created: Option<django_orm_bridge::types::DateTime>,
-    #[serde(with = "django_orm_bridge::serde_datetime")]
-    pub expires: django_orm_bridge::types::DateTime,
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "django_orm_bridge::serde_datetime::option")]
+    pub expires: Option<django_orm_bridge::types::DateTime>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub accepted_by_id: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none", with = "django_orm_bridge::serde_datetime::option")]
     pub accepted_at: Option<django_orm_bridge::types::DateTime>,
     #[serde(default, skip_serializing_if = "Option::is_none", with = "django_orm_bridge::serde_datetime::option")]
     pub revoked_at: Option<django_orm_bridge::types::DateTime>,
+}
+
+impl New {
+    /// A row of families.Invitation to insert, from its required fields (those without a default, in the
+    /// model's order); every other field is not given (`None`) until a `with_<field>` gives it.
+    /// A default that has no exact Rust form (a function of the project, say) is applied by no
+    /// store: give such a field, or the insert fails where its column is NOT NULL.
+    /// `New` has no `Default`: a required field has none.
+    #[allow(clippy::self_named_constructors)]
+    pub fn new(family_id: i64, email: String, token_hash: String) -> New {
+        New {
+            id: None,
+            family_id,
+            email,
+            role: None,
+            invited_by_id: None,
+            token_hash,
+            created: None,
+            expires: None,
+            accepted_by_id: None,
+            accepted_at: None,
+            revoked_at: None,
+        }
+    }
+
+    /// The same row with `id` given.
+    #[must_use]
+    pub fn with_id(mut self, value: i64) -> New {
+        self.id = Some(value);
+        self
+    }
+
+    /// The same row with `role` given.
+    #[must_use]
+    pub fn with_role(mut self, value: String) -> New {
+        self.role = Some(value);
+        self
+    }
+
+    /// The same row with `invited_by_id` given.
+    #[must_use]
+    pub fn with_invited_by_id(mut self, value: i32) -> New {
+        self.invited_by_id = Some(value);
+        self
+    }
+
+    /// The same row with `created` given.
+    #[must_use]
+    pub fn with_created(mut self, value: django_orm_bridge::types::DateTime) -> New {
+        self.created = Some(value);
+        self
+    }
+
+    /// The same row with `expires` given.
+    #[must_use]
+    pub fn with_expires(mut self, value: django_orm_bridge::types::DateTime) -> New {
+        self.expires = Some(value);
+        self
+    }
+
+    /// The same row with `accepted_by_id` given.
+    #[must_use]
+    pub fn with_accepted_by_id(mut self, value: i32) -> New {
+        self.accepted_by_id = Some(value);
+        self
+    }
+
+    /// The same row with `accepted_at` given.
+    #[must_use]
+    pub fn with_accepted_at(mut self, value: django_orm_bridge::types::DateTime) -> New {
+        self.accepted_at = Some(value);
+        self
+    }
+
+    /// The same row with `revoked_at` given.
+    #[must_use]
+    pub fn with_revoked_at(mut self, value: django_orm_bridge::types::DateTime) -> New {
+        self.revoked_at = Some(value);
+        self
+    }
 }
 
 /// The fields of families.Invitation to change (`queryset.update(changes)`): None leaves a field as it is;
@@ -699,7 +784,7 @@ impl django_orm_bridge::SeaOrmModel for Model {
             invited_by_id: new.invited_by_id.map_or(sea_orm::ActiveValue::NotSet, |v| sea_orm::ActiveValue::Set(Some(v))),
             token_hash: sea_orm::ActiveValue::Set(Some(new.token_hash)),
             created: new.created.map_or(sea_orm::ActiveValue::NotSet, sea_orm::ActiveValue::Set),
-            expires: sea_orm::ActiveValue::Set(new.expires),
+            expires: new.expires.map_or(sea_orm::ActiveValue::NotSet, sea_orm::ActiveValue::Set),
             accepted_by_id: new.accepted_by_id.map_or(sea_orm::ActiveValue::NotSet, |v| sea_orm::ActiveValue::Set(Some(v))),
             accepted_at: new.accepted_at.map_or(sea_orm::ActiveValue::NotSet, |v| sea_orm::ActiveValue::Set(Some(v))),
             revoked_at: new.revoked_at.map_or(sea_orm::ActiveValue::NotSet, |v| sea_orm::ActiveValue::Set(Some(v))),

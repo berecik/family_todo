@@ -4,16 +4,16 @@
 use std::net::SocketAddr;
 use std::process::ExitCode;
 
-use family_todo_api::{AppState, Config, app, connect};
-use tracing_subscriber::EnvFilter;
+use family_todo_api::{AppState, Config, app, connect, log_filter};
 
 #[tokio::main]
 async fn main() -> ExitCode {
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| EnvFilter::new("family_todo_api=info,tower_http=info")),
-        )
+    use tracing_subscriber::layer::SubscriberExt;
+    use tracing_subscriber::util::SubscriberInitExt;
+    use tracing_subscriber::{Layer, fmt};
+    let asked = std::env::var("RUST_LOG").ok();
+    tracing_subscriber::registry()
+        .with(fmt::layer().with_filter(log_filter(asked.as_deref())))
         .init();
 
     let config = match Config::from_env() {
@@ -36,7 +36,13 @@ async fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let bind = config.bind;
+    let state = AppState::new(store, config);
+    // a policy the models cannot be served under stops the service here, not each connection
+    if let Err(error) = state.data.check_served(&family_todo_models::remote::Models) {
+        tracing::error!(%error, "refusing to start: the data API's policy");
+        return ExitCode::FAILURE;
+    }
+    let bind = state.config.bind;
     let listener = match tokio::net::TcpListener::bind(bind).await {
         Ok(listener) => listener,
         Err(error) => {
@@ -45,8 +51,7 @@ async fn main() -> ExitCode {
         }
     };
     tracing::info!(%bind, "listening");
-    let service =
-        app(AppState::new(store, config)).into_make_service_with_connect_info::<SocketAddr>();
+    let service = app(state).into_make_service_with_connect_info::<SocketAddr>();
     if let Err(error) = axum::serve(listener, service)
         .with_graceful_shutdown(shutdown())
         .await

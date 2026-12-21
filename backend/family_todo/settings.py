@@ -119,11 +119,12 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 ORM_BRIDGE = {
     "INCLUDE": ["auth.User", "families", "todos", "accounts"],
     "EXCLUDE": ["account", "socialaccount"],
-    "EXCLUDE_FIELDS": ["auth.User.groups", "auth.User.user_permissions"],
+    # `last_login` too (a plain field, nullable): the Rust service never reads it, so no struct has
+    # it and no row of the data API carries it. Django keeps writing it. (A policy's `hidden` is
+    # for a field the service needs and some callers must not see.)
+    "EXCLUDE_FIELDS": ["auth.User.groups", "auth.User.user_permissions", "auth.User.last_login"],
     # What the data API shows of a user to the members of their families is the id and the names:
-    # everything else of auth.User stays in the service, as its password does. (`last_login` is
-    # nullable, which a secret field cannot be: it is the one column beyond the names that a
-    # co-member's row carries.)
+    # everything else of auth.User stays in the service, as its password does.
     "SECRET_FIELDS": [
         "auth.User.email",
         "auth.User.is_staff",
@@ -135,6 +136,18 @@ ORM_BRIDGE = {
         "accounts.AuthToken.token_hash": "a" * 64,
         "accounts.AuthToken.password_fingerprint": "b" * 64,
         "families.Invitation.token_hash": "c" * 64,
+    },
+    # What a generated front gets (django_orm_bridge 0.6): a view of each of these models, with
+    # their `@shared` members computed from the row (the title rule, `todos/titles.py`; `label`,
+    # `is_assigned`, `is_pending`), and of the `@expression` members `open_count` (a request each
+    # time lists are listed: the policy names it). It changes neither models_rs/ nor its schema hash.
+    "FRONT": {
+        "auth.User": {},
+        "families.Family": {},
+        "families.Membership": {},
+        "families.Invitation": {},
+        "todos.TodoList": {"expressions": ["open_count"]},
+        "todos.Todo": {},
     },
 }
 

@@ -24,7 +24,8 @@ use serde_json::Value;
 const MEMBERS: &[(&str, &[&str])] = &[
     ("families.Invitation", &["is_pending"]),
     ("families.Membership", &["is_organiser"]),
-    ("todos.Todo", &["label", "is_assigned"]),
+    ("todos.Todo", &["cleaned_title", "title_problem", "label", "is_assigned"]),
+    ("todos.TodoList", &["cleaned_title", "title_problem"]),
 ];
 
 /// A Rust value as the parity file writes the Python one.
@@ -127,8 +128,20 @@ async fn rust_value(
             let row = models::todos::todo::Entity::find_by_id(key).one(db).await?;
             let row = row.ok_or_else(|| format!("todos.Todo pk {pk}: no such row"))?;
             match member {
+                "cleaned_title" => vec![("", models::todos::todo::Generated(&row).cleaned_title().py())],
+                "title_problem" => vec![("", models::todos::todo::Generated(&row).title_problem().py())],
                 "label" => vec![("", models::todos::todo::Generated(&row).label().py())],
                 "is_assigned" => vec![("", models::todos::todo::Generated(&row).is_assigned().py())],
+                _ => unreachable!("the table lists the members"),
+            }
+        }
+        "todos.TodoList" => {
+            let key = serde_json::from_value::<i64>(pk.clone())?;
+            let row = models::todos::todo_list::Entity::find_by_id(key).one(db).await?;
+            let row = row.ok_or_else(|| format!("todos.TodoList pk {pk}: no such row"))?;
+            match member {
+                "cleaned_title" => vec![("", models::todos::todo_list::Generated(&row).cleaned_title().py())],
+                "title_problem" => vec![("", models::todos::todo_list::Generated(&row).title_problem().py())],
                 _ => unreachable!("the table lists the members"),
             }
         }
@@ -151,7 +164,7 @@ async fn parity() -> Result<(), Box<dyn std::error::Error>> {
     }
     let entries: Vec<Value> = serde_json::from_str(&std::fs::read_to_string(&path).map_err(|e| format!("BRIDGE_PARITY_FILE={path}: {e}"))?)
         .map_err(|e| format!("BRIDGE_PARITY_FILE={path}: {e}"))?;
-    let db = Database::connect(std::env::var("DATABASE_URL")?).await?;
+    let db = Database::connect(std::env::var("DATABASE_URL")?).await.map_err(|_| "DATABASE_URL: the database cannot be reached (the address is not printed)")?;
     let (mut compared, mut raised, mut differ) = (0, 0, Vec::new());
     let mut on_stores = 0;
     for entry in &entries {

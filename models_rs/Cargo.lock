@@ -395,9 +395,9 @@ dependencies = [
 
 [[package]]
 name = "django_orm_bridge"
-version = "0.5.1"
+version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2c55947f0ae6ddd2a4fbb8aef2abb8a147c7ae745712d59cb095013104bf752e"
+checksum = "5701da631cb68ad6b68c1a3bce0439bbeac9fb3cdf54abd44745c30a2893785f"
 dependencies = [
  "chrono",
  "futures-timer",
@@ -406,6 +406,7 @@ dependencies = [
  "geozero",
  "ipnetwork",
  "js-sys",
+ "regex-lite",
  "rust_decimal",
  "sea-orm",
  "serde",
@@ -416,6 +417,7 @@ dependencies = [
  "uuid",
  "wasm-bindgen",
  "web-sys",
+ "web-time",
 ]
 
 [[package]]
@@ -1434,6 +1436,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "regex-lite"
+version = "0.1.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cab834c73d247e67f4fae452806d17d3c7501756d98c8808d7c9c7aa7d18f973"
+
+[[package]]
 name = "ring"
 version = "0.17.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2447,6 +2455,16 @@ name = "web-sys"
 version = "0.3.107"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d7d179596ff5ec0f6de4db64d54011bde6289cc49603d3a6e4ce3f329207ab88"
+dependencies = [
+ "js-sys",
+ "wasm-bindgen",
+]
+
+[[package]]
+name = "web-time"
+version = "1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5a6580f308b1fad9207618087a65c04e7a10bc77e02c8e84e9b00dd4b12fa0bb"
 dependencies = [
  "js-sys",
  "wasm-bindgen",

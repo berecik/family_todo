@@ -76,6 +76,10 @@ bridge_generated:
     - uv run python manage.py migrate --no-input
     - uv run python manage.py orm_bridge export --output ../contract/models.json --check
     - uv run python manage.py orm_bridge generate --target rust --out ../models_rs --check
+    # the fronts' generated code (`make front-provider`): the provider's src/generated/, the Dart
+    # and the TypeScript over it
+    - uv run python manage.py orm_bridge generate --target dart --provider ../front/provider --out ../front/mobile/lib/generated --check
+    - uv run python manage.py orm_bridge generate --target typescript --provider ../front/provider --out ../front/web/src/generated --wasm-module ../wasm/family_todo_front --check
     # rows for the crate's serde and parity tests: the demo data, with a password made up here
     - DEMO_PASSWORD="ci-$(head -c 18 /dev/urandom | base64 | tr -d '/+=')" uv run python manage.py seed_demo
     - uv run python manage.py orm_bridge parity --out "$CI_PROJECT_DIR/parity.json" --rows "$CI_PROJECT_DIR/rows.json"
@@ -179,7 +183,9 @@ front_provider:
   - command -v wasm-pack || cargo install wasm-pack --locked --version 0.13.1
   - export PATH="$CARGO_HOME/bin:$PATH"
 
-# The web app: the provider as WebAssembly with its generated types, then types, unit tests, build.
+# The web app: the provider as WebAssembly with its generated types (`npm run wasm`: the page's
+# build, and the nodejs build the unit tests run the real provider on, rows in memory of
+# front/fixture.json), then types, unit tests, build.
 front_web:
   stage: test
   image: rust:1.96-trixie
@@ -243,7 +249,7 @@ front_web_e2e:
     expire_in: 1 week
 
 # The Flutter app: analysis and widget tests (they run on the Dart VM, against a stand-in that
-# implements the generated provider interface). NOT covered here, because the runner is a Linux
+# implements the generated `Data` and `DataSession`: test/stand_in.dart). NOT covered here, because the runner is a Linux
 # container without a macOS host or an emulator: the iOS and Android builds of the app with the
 # Rust provider, the integration test on a device (`make front-mobile-e2e`), and that the
 # committed bindings are what the codegen writes (`make front-mobile-bindings`).

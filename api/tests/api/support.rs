@@ -17,6 +17,7 @@ use axum::body::Body;
 use axum::extract::ConnectInfo;
 use axum::http::{HeaderMap, Method, Request, StatusCode, header};
 use django_orm_bridge::remote::RemoteStore;
+use django_orm_bridge::remote::protocol::PROTOCOL;
 use django_orm_bridge::remote::transport::Transport;
 use family_todo_api::config::RateLimit;
 use family_todo_api::{AppState, Config, app};
@@ -312,7 +313,7 @@ pub type DataSocket = django_orm_bridge::remote::tokio::WebSocket<
     tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
 >;
 
-/// A welcomed connection of the data API, spoken by hand (protocol 1, docs of the bridge).
+/// A welcomed connection of the data API, spoken by hand (the protocol of the bridge, `PROTOCOL`).
 pub struct Raw {
     pub socket: DataSocket,
     next: u64,
@@ -640,7 +641,8 @@ impl TestApp {
     pub async fn raw(&self, token: &str) -> Raw {
         let bearer = format!("Bearer {token}");
         let mut socket = self.upgrade(&[("Authorization", &bearer)]).await.unwrap();
-        let hello = json!({"hello": {"protocol": 1, "schema": family_todo_models::remote::SCHEMA}});
+        let hello =
+            json!({"hello": {"protocol": PROTOCOL, "schema": family_todo_models::remote::SCHEMA}});
         socket.send(hello.to_string()).await.unwrap();
         let welcome: Value = serde_json::from_str(&socket.recv().await.unwrap().unwrap()).unwrap();
         assert!(welcome.get("welcome").is_some(), "{welcome}");

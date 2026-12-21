@@ -114,6 +114,14 @@ impl TodoLike for Model {
 /// against [`TodoLike`], or written natively. `impl TodoShared for <type> {}` gives them to an
 /// implementation of the interface, which may override any of them (`Model`'s is in the custom file).
 pub trait TodoShared: TodoLike {
+    fn cleaned_title(&self) -> String {
+        django_orm_bridge::__private::py_strip(self.title()).to_string()
+    }
+
+    fn title_problem(&self) -> Option<String> {
+        if django_orm_bridge::pattern::search("\\A[\\x{9}-\\x{d}\\x{1c}-\\x{20}\\x{85}\\x{a0}\\x{1680}\\x{2000}-\\x{200a}\\x{2028}\\x{2029}\\x{202f}\\x{205f}\\x{3000}]|[\\x{9}-\\x{d}\\x{1c}-\\x{20}\\x{85}\\x{a0}\\x{1680}\\x{2000}-\\x{200a}\\x{2028}\\x{2029}\\x{202f}\\x{205f}\\x{3000}]\\z", self.title()) { Some("title: no space at its ends".to_string()) } else if !django_orm_bridge::pattern::search("[^\\x{9}-\\x{d}\\x{1c}-\\x{20}\\x{85}\\x{a0}\\x{1680}\\x{2000}-\\x{200a}\\x{2028}\\x{2029}\\x{202f}\\x{205f}\\x{3000}\\x{ad}\\x{34f}\\x{61c}\\x{180e}\\x{200b}-\\x{200f}\\x{202a}-\\x{202e}\\x{2060}-\\x{2064}\\x{2066}-\\x{206f}\\x{feff}]", self.title()) || (self.title().chars().count() as i64) > 200i64 { Some(format!("title: 1 to {} characters, not counting spaces at the ends", 200i64)) } else if self.title().contains("\u{0}") || django_orm_bridge::pattern::search("[\\x{1}-\\x{1f}\\x{7f}-\\x{9f}]", self.title()) { Some("title: control characters are not allowed".to_string()) } else { None }
+    }
+
     fn label(&self) -> String {
         if self.done() { format!("✓ {}", self.title()) } else { self.title().to_string() }
     }
@@ -177,6 +185,14 @@ impl<T: TodoLike> TodoLike for Generated<'_, T> {
 impl<T: TodoShared> TodoShared for Generated<'_, T> {}
 
 impl<T: TodoShared> Generated<'_, T> {
+    pub fn cleaned_title(&self) -> String {
+        <Self as TodoShared>::cleaned_title(self)
+    }
+
+    pub fn title_problem(&self) -> Option<String> {
+        <Self as TodoShared>::title_problem(self)
+    }
+
     pub fn label(&self) -> String {
         <Self as TodoShared>::label(self)
     }
@@ -281,6 +297,24 @@ impl django_orm_bridge::BridgeModel for Model {
             .on_delete(django_orm_bridge::OnDelete::SetNull),
     ];
     const EXPRESSIONS: &'static [django_orm_bridge::ExpressionMeta] = &[];
+    const SHARED: &'static [django_orm_bridge::SharedMeta] = &[
+        django_orm_bridge::SharedMeta::new(
+            "cleaned_title",
+            django_orm_bridge::FieldKind::Text,
+            false,
+        ),
+        django_orm_bridge::SharedMeta::new(
+            "title_problem",
+            django_orm_bridge::FieldKind::Text,
+            true,
+        ),
+        django_orm_bridge::SharedMeta::new("label", django_orm_bridge::FieldKind::Text, false),
+        django_orm_bridge::SharedMeta::new(
+            "is_assigned",
+            django_orm_bridge::FieldKind::Bool,
+            false,
+        ),
+    ];
     const ORDERING: django_orm_bridge::DefaultOrdering = django_orm_bridge::DefaultOrdering::Keys(&[django_orm_bridge::OrderMeta::new("done", false), django_orm_bridge::OrderMeta::new("due", false), django_orm_bridge::OrderMeta::new("created", false), django_orm_bridge::OrderMeta::new("id", false)]);
     #[cfg(feature = "seaorm")]
     const SEA_ORM: Option<django_orm_bridge::SeaOrmOps<Self>> = Some(django_orm_bridge::SeaOrmOps::of());
@@ -337,7 +371,8 @@ impl Model {
 }
 
 /// A row of todos.Todo to insert (`Model::objects(&store).create(new)`): the fields without a
-/// default plain, the others `Option` (None: not given, left out of the JSON form).
+/// default plain, the others `Option` (None: not given, left out of the JSON form). Written as a
+/// struct, or with `New::new(<required fields>)` and `with_<field>`.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct New {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -356,6 +391,77 @@ pub struct New {
     pub created: Option<django_orm_bridge::types::DateTime>,
     #[serde(default, skip_serializing_if = "Option::is_none", with = "django_orm_bridge::serde_datetime::option")]
     pub updated: Option<django_orm_bridge::types::DateTime>,
+}
+
+impl New {
+    /// A row of todos.Todo to insert, from its required fields (those without a default, in the
+    /// model's order); every other field is not given (`None`) until a `with_<field>` gives it.
+    /// A default that has no exact Rust form (a function of the project, say) is applied by no
+    /// store: give such a field, or the insert fails where its column is NOT NULL.
+    /// `New` has no `Default`: a required field has none.
+    #[allow(clippy::self_named_constructors)]
+    pub fn new(list_id: i64, title: String) -> New {
+        New {
+            id: None,
+            list_id,
+            title,
+            done: None,
+            due: None,
+            assigned_to_id: None,
+            created_by_id: None,
+            created: None,
+            updated: None,
+        }
+    }
+
+    /// The same row with `id` given.
+    #[must_use]
+    pub fn with_id(mut self, value: i64) -> New {
+        self.id = Some(value);
+        self
+    }
+
+    /// The same row with `done` given.
+    #[must_use]
+    pub fn with_done(mut self, value: bool) -> New {
+        self.done = Some(value);
+        self
+    }
+
+    /// The same row with `due` given.
+    #[must_use]
+    pub fn with_due(mut self, value: django_orm_bridge::types::Date) -> New {
+        self.due = Some(value);
+        self
+    }
+
+    /// The same row with `assigned_to_id` given.
+    #[must_use]
+    pub fn with_assigned_to_id(mut self, value: i32) -> New {
+        self.assigned_to_id = Some(value);
+        self
+    }
+
+    /// The same row with `created_by_id` given.
+    #[must_use]
+    pub fn with_created_by_id(mut self, value: i32) -> New {
+        self.created_by_id = Some(value);
+        self
+    }
+
+    /// The same row with `created` given.
+    #[must_use]
+    pub fn with_created(mut self, value: django_orm_bridge::types::DateTime) -> New {
+        self.created = Some(value);
+        self
+    }
+
+    /// The same row with `updated` given.
+    #[must_use]
+    pub fn with_updated(mut self, value: django_orm_bridge::types::DateTime) -> New {
+        self.updated = Some(value);
+        self
+    }
 }
 
 /// The fields of todos.Todo to change (`queryset.update(changes)`): None leaves a field as it is;
@@ -416,6 +522,23 @@ mod changes_serde {
 
     pub fn created_by_id_de<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Option<i32>>, D::Error> {
         <Option<i32> as serde::Deserialize>::deserialize(d).map(Some)
+    }
+}
+
+/// The `@shared` members of todos.Todo asked of a row before it is inserted (what a front's
+/// form holds): those that read only fields a `New` must give, with the same generated bodies
+/// as the stored row's.
+impl New {
+    fn title(&self) -> &str {
+        &self.title
+    }
+
+    pub fn cleaned_title(&self) -> String {
+        django_orm_bridge::__private::py_strip(self.title()).to_string()
+    }
+
+    pub fn title_problem(&self) -> Option<String> {
+        if django_orm_bridge::pattern::search("\\A[\\x{9}-\\x{d}\\x{1c}-\\x{20}\\x{85}\\x{a0}\\x{1680}\\x{2000}-\\x{200a}\\x{2028}\\x{2029}\\x{202f}\\x{205f}\\x{3000}]|[\\x{9}-\\x{d}\\x{1c}-\\x{20}\\x{85}\\x{a0}\\x{1680}\\x{2000}-\\x{200a}\\x{2028}\\x{2029}\\x{202f}\\x{205f}\\x{3000}]\\z", self.title()) { Some("title: no space at its ends".to_string()) } else if !django_orm_bridge::pattern::search("[^\\x{9}-\\x{d}\\x{1c}-\\x{20}\\x{85}\\x{a0}\\x{1680}\\x{2000}-\\x{200a}\\x{2028}\\x{2029}\\x{202f}\\x{205f}\\x{3000}\\x{ad}\\x{34f}\\x{61c}\\x{180e}\\x{200b}-\\x{200f}\\x{202a}-\\x{202e}\\x{2060}-\\x{2064}\\x{2066}-\\x{206f}\\x{feff}]", self.title()) || (self.title().chars().count() as i64) > 200i64 { Some(format!("title: 1 to {} characters, not counting spaces at the ends", 200i64)) } else if self.title().contains("\u{0}") || django_orm_bridge::pattern::search("[\\x{1}-\\x{1f}\\x{7f}-\\x{9f}]", self.title()) { Some("title: control characters are not allowed".to_string()) } else { None }
     }
 }
 

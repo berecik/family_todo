@@ -11,7 +11,7 @@ use crate::support::{TestDb, manage};
 #[tokio::test]
 async fn refuses_a_database_with_a_missing_migration() {
     let db = TestDb::migrated().await;
-    // Django unapplies the last migration of todos
+    // Django unapplies the last two migrations of todos
     manage(&db.name, &["migrate", "todos", "0004", "--no-input"], &[]).await;
 
     match connect(&db.url()).await {
@@ -19,7 +19,13 @@ async fn refuses_a_database_with_a_missing_migration() {
             missing,
             unexpected,
         })) => {
-            assert_eq!(missing, ["todos.0005_unassign_when_a_membership_ends"]);
+            assert_eq!(
+                missing,
+                [
+                    "todos.0005_unassign_when_a_membership_ends",
+                    "todos.0006_space_at_an_end_by_z"
+                ]
+            );
             assert!(unexpected.is_empty());
         }
         Err(other) => panic!("unexpected error: {other}"),
@@ -86,13 +92,47 @@ async fn the_constants_repeated_by_hand_are_djangos() {
     );
 }
 
-/// The title rule is Django's (`backend/todos/titles.py`); `clean_title` in the generated
-/// crate's custom file repeats it by hand for the fronts. Both, and the database's constraints,
-/// on the same titles: every code point up to U+3100 (and the byte order mark) alone, at an
-/// end and inside a word, and the cases of the review.
+/// The title rule is Django's (`backend/todos/titles.py`), and the Rust's is generated from it:
+/// the `@shared` members `cleaned_title` and `title_problem` of `Todo` and `TodoList`, which the
+/// fronts ask of what is typed. The generated members, Django's and the database's constraints,
+/// on the same titles: every code point up to U+3100 (and the byte order mark) alone, at an end
+/// and inside a word, and the cases of the review (some 50 000 titles).
 #[tokio::test]
-async fn the_title_rule_repeated_by_hand_is_djangos() {
-    use family_todo_models::todos::todo::custom::clean_title;
+async fn the_title_rule_is_djangos() {
+    use family_todo_models::todos::todo::TodoShared;
+    use family_todo_models::todos::todo_list::TodoListShared;
+
+    // a row of each model with this title: what a front makes of what is typed
+    let now = chrono::Utc::now().fixed_offset();
+    let todo = |title: &str| family_todo_models::todos::todo::Model {
+        id: 0,
+        list_id: 0,
+        title: title.to_owned(),
+        done: false,
+        due: None,
+        assigned_to_id: None,
+        created_by_id: None,
+        created: now,
+        updated: now,
+    };
+    let list = |title: &str| family_todo_models::todos::todo_list::Model {
+        id: 0,
+        family_id: 0,
+        title: title.to_owned(),
+        created_by_id: None,
+        created: now,
+    };
+    // what was typed, as the generated members of both models answer: the title stored, or why not
+    let generated = |typed: &str| -> Result<String, String> {
+        let cleaned = todo(typed).cleaned_title();
+        assert_eq!(list(typed).cleaned_title(), cleaned, "{typed:?}");
+        let problem = todo(&cleaned).title_problem();
+        assert_eq!(list(&cleaned).title_problem(), problem, "{typed:?}");
+        match problem {
+            None => Ok(cleaned),
+            Some(why) => Err(why),
+        }
+    };
 
     let db = TestDb::migrated().await;
     let ranges = [(1u32, 0x3100u32), (0xfeff, 0xfeff)];
@@ -153,14 +193,15 @@ async fn the_title_rule_repeated_by_hand_is_djangos() {
     }
     probes.extend(titles);
     assert_eq!(probes.len(), django.len());
+    assert!(probes.len() > 49_000, "{} titles", probes.len());
     let mut refused = 0;
     for (typed, answer) in probes.iter().zip(django) {
         let (cleaned, problem) = (answer[0].as_str().unwrap(), answer[1].as_str());
-        match clean_title(typed) {
+        match generated(typed) {
             Ok(title) => assert_eq!((title.as_str(), None), (cleaned, problem), "{typed:?}"),
             Err(why) => {
                 refused += 1;
-                assert_eq!(Some(why.to_string().as_str()), problem, "{typed:?}");
+                assert_eq!(Some(why.as_str()), problem, "{typed:?}");
             }
         }
     }
@@ -172,7 +213,7 @@ async fn the_title_rule_repeated_by_hand_is_djangos() {
         .iter()
         .zip(made.values[0]["stored"].as_array().unwrap())
     {
-        let unchanged = clean_title(typed).is_ok_and(|title| title == *typed);
+        let unchanged = generated(typed).is_ok_and(|title| title == *typed);
         assert_eq!(
             taken.as_bool(),
             Some(unchanged),

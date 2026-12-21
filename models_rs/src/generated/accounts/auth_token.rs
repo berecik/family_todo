@@ -164,6 +164,7 @@ impl django_orm_bridge::BridgeModel for Model {
             .on_delete(django_orm_bridge::OnDelete::Cascade),
     ];
     const EXPRESSIONS: &'static [django_orm_bridge::ExpressionMeta] = &[];
+    const SHARED: &'static [django_orm_bridge::SharedMeta] = &[];
     const ORDERING: django_orm_bridge::DefaultOrdering = django_orm_bridge::DefaultOrdering::Keys(&[]);
     #[cfg(feature = "seaorm")]
     const SEA_ORM: Option<django_orm_bridge::SeaOrmOps<Self>> = Some(django_orm_bridge::SeaOrmOps::of());
@@ -216,7 +217,8 @@ impl Model {
 }
 
 /// A row of accounts.AuthToken to insert (`Model::objects(&store).create(new)`): the fields without a
-/// default plain, the others `Option` (None: not given, left out of the JSON form).
+/// default plain, the others `Option` (None: not given, left out of the JSON form). Written as a
+/// struct, or with `New::new(<required fields>)` and `with_<field>`.
 #[derive(Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct New {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -232,6 +234,47 @@ pub struct New {
     pub expires: django_orm_bridge::types::DateTime,
     #[serde(default, skip_serializing_if = "Option::is_none", with = "django_orm_bridge::serde_datetime::option")]
     pub last_used: Option<django_orm_bridge::types::DateTime>,
+}
+
+impl New {
+    /// A row of accounts.AuthToken to insert, from its required fields (those without a default, in the
+    /// model's order); every other field is not given (`None`) until a `with_<field>` gives it.
+    /// A default that has no exact Rust form (a function of the project, say) is applied by no
+    /// store: give such a field, or the insert fails where its column is NOT NULL.
+    /// `New` has no `Default`: a required field has none.
+    #[allow(clippy::self_named_constructors)]
+    pub fn new(user_id: i32, token_hash: String, password_fingerprint: String, expires: django_orm_bridge::types::DateTime) -> New {
+        New {
+            id: None,
+            user_id,
+            token_hash,
+            password_fingerprint,
+            created: None,
+            expires,
+            last_used: None,
+        }
+    }
+
+    /// The same row with `id` given.
+    #[must_use]
+    pub fn with_id(mut self, value: i64) -> New {
+        self.id = Some(value);
+        self
+    }
+
+    /// The same row with `created` given.
+    #[must_use]
+    pub fn with_created(mut self, value: django_orm_bridge::types::DateTime) -> New {
+        self.created = Some(value);
+        self
+    }
+
+    /// The same row with `last_used` given.
+    #[must_use]
+    pub fn with_last_used(mut self, value: django_orm_bridge::types::DateTime) -> New {
+        self.last_used = Some(value);
+        self
+    }
 }
 
 /// The fields of accounts.AuthToken to change (`queryset.update(changes)`): None leaves a field as it is;

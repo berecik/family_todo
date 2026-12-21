@@ -1,6 +1,8 @@
 import { useState, type FormEvent } from "react";
 
-import { shown as visible, useActions, useFamilies, usePeople } from "../hooks";
+import { shown as visible } from "../account";
+import { useCall, useQuery, useWrite } from "../generated/hooks";
+import { Family } from "../generated/models";
 import type { InvitationState, Member, ProviderError } from "../provider";
 
 function memberName(member: Member): string {
@@ -9,7 +11,7 @@ function memberName(member: Member): string {
 }
 
 function InviteForm({ familyId }: { familyId: bigint }) {
-  const { invite } = useActions();
+  const { call } = useWrite();
   const [email, setEmail] = useState("");
   const [role, setRole] = useState("child");
   const [busy, setBusy] = useState(false);
@@ -22,7 +24,7 @@ function InviteForm({ familyId }: { familyId: bigint }) {
     setError(null);
     setSent(null);
     try {
-      await invite(familyId, email, role);
+      await call((session) => session.invite(familyId, email, role));
       setSent(email.trim());
       setEmail("");
     } catch (thrown) {
@@ -70,7 +72,7 @@ function InviteForm({ familyId }: { familyId: bigint }) {
 }
 
 function InvitationRow({ familyId, state }: { familyId: bigint; state: InvitationState }) {
-  const { revokeInvitation } = useActions();
+  const { call } = useWrite();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ProviderError | null>(null);
   const { invitation } = state;
@@ -79,7 +81,7 @@ function InvitationRow({ familyId, state }: { familyId: bigint; state: Invitatio
     setBusy(true);
     setError(null);
     try {
-      await revokeInvitation(familyId, invitation.id);
+      await call((session) => session.revokeInvitation(familyId, invitation.id));
     } catch (thrown) {
       setError(visible(thrown));
     } finally {
@@ -113,7 +115,7 @@ function InvitationRow({ familyId, state }: { familyId: bigint; state: Invitatio
 
 /** Leaving is the person's own to do, asked twice; the service refuses a family's last organiser. */
 function Leave({ familyId, name }: { familyId: bigint; name: string }) {
-  const { leaveFamily } = useActions();
+  const { call } = useWrite();
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ProviderError | null>(null);
@@ -122,7 +124,7 @@ function Leave({ familyId, name }: { familyId: bigint; name: string }) {
     setBusy(true);
     setError(null);
     try {
-      await leaveFamily(familyId);
+      await call((session) => session.leaveFamily(familyId));
       window.location.hash = "#/";
     } catch (thrown) {
       setError(visible(thrown));
@@ -161,9 +163,9 @@ function Leave({ familyId, name }: { familyId: bigint; name: string }) {
 
 /** A family's members, and for an organiser its invitations: invite by email, revoke. */
 export function People({ familyId }: { familyId: bigint }) {
-  const people = usePeople(familyId);
-  const families = useFamilies();
-  const family = families.data?.find((f) => f.id === familyId);
+  const people = useCall((session) => session.people(familyId), `people/${familyId}`);
+  const families = useQuery(Family.objects);
+  const family = families.rows?.find((f) => f.id === familyId);
   return (
     <main className="page">
       <a className="back" href="#/">
@@ -176,13 +178,13 @@ export function People({ familyId }: { familyId: bigint }) {
       <div role="alert" className="alert-slot">
         {people.error && <p className="notice notice--error">{people.error.message}</p>}
       </div>
-      {people.data && (
+      {people.value && (
         <>
           <h2 className="section" id="members">
             Members
           </h2>
           <ul className="stack" aria-labelledby="members">
-            {people.data.members.map((member) => (
+            {people.value.members.map((member) => (
               <li key={member.id} className="card row">
                 <span className="row__title">{memberName(member)}</span>
                 <span className="chip">{member.role}</span>
@@ -192,14 +194,14 @@ export function People({ familyId }: { familyId: bigint }) {
           <h2 className="section" id="invitations">
             Invitations
           </h2>
-          {people.data.can_invite ? (
+          {people.value.can_invite ? (
             <>
               <InviteForm familyId={familyId} />
-              {people.data.invitations.length === 0 ? (
+              {people.value.invitations.length === 0 ? (
                 <p className="quiet card">No invitations yet.</p>
               ) : (
                 <ul className="stack" aria-labelledby="invitations">
-                  {people.data.invitations.map((state) => (
+                  {people.value.invitations.map((state) => (
                     <InvitationRow key={String(state.invitation.id)} familyId={familyId} state={state} />
                   ))}
                 </ul>

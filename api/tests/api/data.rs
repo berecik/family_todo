@@ -11,6 +11,9 @@ use std::time::Duration;
 use axum::http::{Method, StatusCode};
 use chrono::{NaiveDate, TimeDelta, Utc};
 use django_orm_bridge::remote::RemoteStore;
+use django_orm_bridge::remote::close;
+use django_orm_bridge::remote::protocol::{DATA_SUBPROTOCOL, PROTOCOL, token_subprotocol};
+use django_orm_bridge::remote::transport::Transport;
 use django_orm_bridge::{Store, StoreError};
 use family_todo_api::auth::token;
 use family_todo_models::accounts::{auth_token, outgoing_email};
@@ -95,16 +98,24 @@ async fn the_upgrade_needs_a_token_as_every_route_does() {
         vec![("Authorization", format!("Bearer {unknown}"))],
         vec![("Authorization", "Bearer short".to_owned())],
         vec![("Authorization", format!("Basic {anna}"))],
-        vec![(
-            "Sec-WebSocket-Protocol",
-            format!("family-todo.data.v1, family-todo.token.{unknown}"),
-        )],
-        vec![(
-            "Sec-WebSocket-Protocol",
-            "family-todo.data.v1, family-todo.token.short".to_owned(),
-        )],
-        // the token is never taken from the address
+        // the header wins: a page's good token is not read beside one the service refuses
+        vec![
+            ("Authorization", format!("Bearer {unknown}")),
+            (
+                "Sec-WebSocket-Protocol",
+                format!("{DATA_SUBPROTOCOL}, {}", token_subprotocol(&anna)),
+            ),
+        ],
+        vec![
+            ("Authorization", format!("Basic {anna}")),
+            (
+                "Sec-WebSocket-Protocol",
+                format!("{DATA_SUBPROTOCOL}, {}", token_subprotocol(&anna)),
+            ),
+        ],
+        // the token is never taken from the address, nor from a header of another name
         vec![("X-Token", anna.clone())],
+        vec![("Sec-WebSocket-Protocol", DATA_SUBPROTOCOL.to_owned())],
     ] {
         let headers: Vec<(&str, &str)> = headers.iter().map(|(k, v)| (*k, v.as_str())).collect();
         let refused = app.upgrade(&headers).await.err().unwrap();
@@ -122,27 +133,30 @@ async fn the_upgrade_needs_a_token_as_every_route_does() {
 }
 
 /// What a browser does, which sets no header on a WebSocket: the token is offered as a
-/// subprotocol beside the data API's; the service takes the data API's and never echoes the token.
+/// subprotocol beside the data API's (the library's contract: `TOKEN_SUBPROTOCOL_PREFIX` and the
+/// token in base64url); the service selects the data API's and never echoes the token.
 #[tokio::test]
 async fn a_browser_gives_the_token_as_a_subprotocol_and_it_is_never_echoed() {
     use tokio_tungstenite::tungstenite::client::IntoClientRequest;
     let app = TestApp::start().await;
     let anna = app.token("anna").await;
+    let entry = token_subprotocol(&anna);
     let mut request = app.ws_url().await.into_client_request().unwrap();
     request.headers_mut().insert(
         "Sec-WebSocket-Protocol",
-        format!("family-todo.data.v1, family-todo.token.{anna}")
-            .parse()
-            .unwrap(),
+        format!("{DATA_SUBPROTOCOL}, {entry}").parse().unwrap(),
     );
     let (stream, response) = tokio_tungstenite::connect_async(request).await.unwrap();
     assert_eq!(response.status(), StatusCode::SWITCHING_PROTOCOLS);
     assert_eq!(
         response.headers()["Sec-WebSocket-Protocol"],
-        "family-todo.data.v1"
+        DATA_SUBPROTOCOL
     );
     let all = format!("{:?}", response.headers());
-    assert!(!all.contains(&anna), "the token is in the answer: {all}");
+    assert!(
+        !all.contains(&anna) && !all.contains(&entry),
+        "the token is in the answer: {all}"
+    );
     // and the connection is anna's
     let transport = django_orm_bridge::remote::tokio::WebSocket::from_stream(stream);
     let (store, driver) = RemoteStore::connect(transport, family_todo_models::remote::SCHEMA)
@@ -150,6 +164,46 @@ async fn a_browser_gives_the_token_as_a_subprotocol_and_it_is_never_echoed() {
         .unwrap();
     tokio::spawn(driver);
     assert_eq!(list_titles(&store).await, ["Chores", "Groceries"]);
+}
+
+/// A page reads no HTTP status of a WebSocket that did not open, so a token it offers that the
+/// service refuses is answered by accepting the upgrade and closing it at once with 4401,
+/// before anything of it is read: nothing is served on it.
+#[tokio::test]
+async fn a_browsers_refused_token_is_an_accepted_upgrade_closed_with_4401() {
+    let app = TestApp::start().await;
+    let unknown = token::new_token();
+    for entry in [
+        token_subprotocol(&unknown),
+        // reads as a token's entry, and is no token of the service
+        token_subprotocol("short"),
+        // a token's entry that does not read (not base64url)
+        "orm-bridge.token.!".to_owned(),
+    ] {
+        let url = app.ws_url().await;
+        let mut socket = django_orm_bridge::remote::tokio::connect_with_protocols(
+            &url,
+            [],
+            [DATA_SUBPROTOCOL, entry.as_str()],
+        )
+        .await
+        .unwrap_or_else(|e| panic!("{entry}: {e}"));
+        assert_eq!(socket.protocol(), Some(DATA_SUBPROTOCOL));
+        // closed before its hello is read: no welcome, the close frame alone
+        let hello =
+            json!({"hello": {"protocol": PROTOCOL, "schema": family_todo_models::remote::SCHEMA}});
+        let _ = socket.send(hello.to_string()).await;
+        assert!(
+            matches!(socket.recv().await, Ok(None) | Err(_)),
+            "{entry}: something was answered"
+        );
+        let closed = socket.closed_with().expect("a close frame");
+        assert_eq!(
+            (closed.close_code(), closed.close_reason()),
+            (Some(close::SESSION_ENDED), Some("not signed in")),
+            "{entry}"
+        );
+    }
 }
 
 #[tokio::test]
@@ -296,11 +350,10 @@ async fn families_and_members_come_through_the_store_without_secrets() {
         )
         .await
         .unwrap();
+    // the id and the names: the rest is secret, and `last_login` is left out at export
+    // (`ORM_BRIDGE["EXCLUDE_FIELDS"]`: no struct has it)
     let keys: Vec<&String> = row["row"].as_object().unwrap().keys().collect();
-    assert_eq!(
-        keys,
-        ["first_name", "id", "last_login", "last_name", "username"]
-    );
+    assert_eq!(keys, ["first_name", "id", "last_name", "username"]);
     // every user ben may read: himself and the members of his families; carl and dora are not
     let everybody = user::Model::objects(&store)
         .values_list(user::fields::USERNAME)
@@ -386,12 +439,16 @@ async fn create_a_list() {
             .create(new_list(smiths, &title))
             .await
             .unwrap_err();
-        assert!(
-            matches!(refused, StoreError::Backend(_)),
-            "{title:?}: {refused:?}"
-        );
-        // and nothing of the database's words reaches the client
-        assert!(!refused.to_string().contains("constraint"), "{refused}");
+        // a check constraint's refusal is `constraint`; a title over the column's length is
+        // refused by the column itself, `backend`
+        let expected = if title.chars().count() > 200 {
+            matches!(refused, StoreError::Backend(_))
+        } else {
+            matches!(refused, StoreError::Constraint(_))
+        };
+        assert!(expected, "{title:?}: {refused:?}");
+        // and nothing of the database's words reaches the client: not the constraint's name
+        assert!(!refused.to_string().contains("todolist_"), "{refused}");
     }
     let mut raw = app.raw(&ben_token).await;
     for (new, why) in [
@@ -545,9 +602,10 @@ async fn create_a_todo() {
         );
     }
     // What a title and a due date may be is the database's rule (Django's constraints): each of
-    // these is refused there, as `backend`, with the request's number and none of its words.
-    // (The first API said `validation_failed` or `invalid_body` for them; one kind per case here
-    // too.) A no-break space at an end is a space, and a zero-width title shows nothing.
+    // these is refused there, as `constraint` (a check constraint; over the column's length, by
+    // the column: `backend`), with the request's number and none of its words. (The first API said `validation_failed` or `invalid_body` for them; one
+    // kind per case here too.) A no-break space at an end is a space, and a zero-width title shows
+    // nothing.
     for (title, due) in [
         ("", None),
         (" x", None),
@@ -565,11 +623,20 @@ async fn create_a_todo() {
             })
             .await
             .unwrap_err();
-        let StoreError::Backend(text) = &refused else {
+        // over the column's length: the column refuses it, `backend`
+        if title.chars().count() > 200 {
+            assert!(matches!(refused, StoreError::Backend(_)), "{refused:?}");
+            continue;
+        }
+        let StoreError::Constraint(text) = &refused else {
             panic!("{title:?} {due:?}: {refused:?}");
         };
         assert!(
-            text.starts_with("request ") && text.ends_with("failed on the server"),
+            text.starts_with("request ")
+                && text.ends_with(
+                    "the database refused the write by a check constraint \
+                     (the server's message is left out)"
+                ),
             "{title:?} {due:?}: {text}"
         );
     }
@@ -762,7 +829,7 @@ async fn change_a_todo() {
         )
         .await
         .unwrap_err();
-    assert!(matches!(blank, StoreError::Backend(_)), "{blank:?}");
+    assert!(matches!(blank, StoreError::Constraint(_)), "{blank:?}");
     // an update that would move the todo into another family's list: undone and refused
     let moved = store
         .update::<todo::Model>(
@@ -1553,16 +1620,20 @@ async fn the_connection_of_an_ended_session_is_closed_with_the_code_4401() {
         .insert("Authorization", format!("Bearer {anna}").parse().unwrap());
     let (mut stream, _) = tokio_tungstenite::connect_async(request).await.unwrap();
     use futures_util::{SinkExt, StreamExt};
-    let hello = json!({"hello": {"protocol": 1, "schema": family_todo_models::remote::SCHEMA}});
+    let hello =
+        json!({"hello": {"protocol": PROTOCOL, "schema": family_todo_models::remote::SCHEMA}});
     stream.send(Message::text(hello.to_string())).await.unwrap();
     assert!(stream.next().await.unwrap().unwrap().is_text());
     expire(&app, &anna).await;
     let ask = json!({"id": 1, "op": "count", "model": "todos.Todo", "query": {}});
     stream.send(Message::text(ask.to_string())).await.unwrap();
+    // the request is not carried out: the library's last word, then the close frame
+    let said = stream.next().await.unwrap().unwrap();
+    assert_eq!(said.to_text().unwrap(), r#"{"closing":"session ended"}"#);
     match stream.next().await.unwrap().unwrap() {
         Message::Close(Some(frame)) => {
             assert_eq!(u16::from(frame.code), 4401);
-            assert_eq!(frame.reason.as_str(), "the session has ended");
+            assert_eq!(frame.reason.as_str(), "session ended");
         }
         other => panic!("not a close: {other:?}"),
     }
@@ -1584,16 +1655,15 @@ async fn a_front_learns_from_the_close_code_that_its_session_ended() {
         .unwrap_err();
     assert!(matches!(refused, StoreError::Unavailable(_)), "{refused:?}");
     let closed = store.closed_with().expect("the close frame");
-    assert_eq!(
-        closed.close_code(),
-        Some(family_todo_api::data::SESSION_ENDED)
-    );
-    assert_eq!(closed.close_reason(), Some("the session has ended"));
+    assert_eq!(closed.close_code(), Some(close::SESSION_ENDED));
+    assert_eq!(closed.close_reason(), Some("session ended"));
 }
 
 /// A frame the service will not read ends the connection with a close frame that says why, not
 /// with a reset: 1003 for a binary frame, 1009 for a message over the limit (one a little over:
-/// `serve`'s own refusal; one over twice the limit: the WebSocket's), 1008 as before.
+/// `serve`'s own refusal; one over twice the limit: the WebSocket's, refused at the frame's
+/// header by the library's axum transport, which then ends without reading the rest: the
+/// peer still sending may meet a reset before it reads the close frame).
 #[tokio::test]
 async fn a_frame_the_service_will_not_read_is_answered_with_a_close_code() {
     use futures_util::{SinkExt, StreamExt};
@@ -1618,10 +1688,12 @@ async fn a_frame_the_service_will_not_read_is_answered_with_a_close_code() {
             .headers_mut()
             .insert("Authorization", format!("Bearer {anna}").parse().unwrap());
         let (mut stream, _) = tokio_tungstenite::connect_async(request).await.unwrap();
-        let hello = json!({"hello": {"protocol": 1, "schema": family_todo_models::remote::SCHEMA}});
+        let hello =
+            json!({"hello": {"protocol": PROTOCOL, "schema": family_todo_models::remote::SCHEMA}});
         stream.send(Message::text(hello.to_string())).await.unwrap();
         assert!(stream.next().await.unwrap().unwrap().is_text());
-        stream.send(frame).await.unwrap();
+        let far_over = matches!(&frame, Message::Text(text) if text.len() > 2 * limit);
+        let sent = stream.send(frame).await;
         let closed = loop {
             match tokio::time::timeout(Duration::from_secs(30), stream.next())
                 .await
@@ -1629,10 +1701,15 @@ async fn a_frame_the_service_will_not_read_is_answered_with_a_close_code() {
             {
                 Some(Ok(Message::Close(frame))) => break frame,
                 Some(Ok(Message::Text(_))) => continue, // serve's `closing` message
+                // a frame far over the limit: the service ended while it was still being sent
+                Some(Err(_)) | None if far_over => break None,
                 other => panic!("{code}: not a close frame: {other:?}"),
             }
         };
-        assert_eq!(closed.map(|f| u16::from(f.code)), Some(code));
+        match closed {
+            Some(frame) => assert_eq!(u16::from(frame.code), code),
+            None => assert!(far_over && sent.is_err(), "{code}: no close frame"),
+        }
     }
 }
 
@@ -1640,7 +1717,7 @@ async fn a_frame_the_service_will_not_read_is_answered_with_a_close_code() {
 /// ended session is, with the code 4401.
 #[tokio::test]
 async fn an_idle_connection_is_closed_when_its_token_expires() {
-    use futures_util::StreamExt;
+    use futures_util::{SinkExt, StreamExt};
     use tokio_tungstenite::tungstenite::Message;
     use tokio_tungstenite::tungstenite::client::IntoClientRequest;
     let app = TestApp::start().await;
@@ -1660,11 +1737,25 @@ async fn an_idle_connection_is_closed_when_its_token_expires() {
         .headers_mut()
         .insert("Authorization", format!("Bearer {anna}").parse().unwrap());
     let (mut stream, _) = tokio_tungstenite::connect_async(request).await.unwrap();
-    let closed = tokio::time::timeout(Duration::from_secs(90), stream.next())
-        .await
-        .expect("the server did not close the connection");
+    // a front says hello and is welcomed; then it asks nothing
+    let hello =
+        json!({"hello": {"protocol": PROTOCOL, "schema": family_todo_models::remote::SCHEMA}});
+    stream.send(Message::text(hello.to_string())).await.unwrap();
+    assert!(stream.next().await.unwrap().unwrap().is_text());
+    let closed = loop {
+        let next = tokio::time::timeout(Duration::from_secs(90), stream.next())
+            .await
+            .expect("the server did not close the connection");
+        match next {
+            Some(Ok(Message::Text(_))) => continue, // serve's `closing` message
+            other => break other,
+        }
+    };
     match closed {
-        Some(Ok(Message::Close(Some(frame)))) => assert_eq!(u16::from(frame.code), 4401),
+        Some(Ok(Message::Close(Some(frame)))) => {
+            assert_eq!(u16::from(frame.code), close::SESSION_ENDED);
+            assert_eq!(frame.reason.as_str(), "session ended");
+        }
         other => panic!("not the close of an ended session: {other:?}"),
     }
 }

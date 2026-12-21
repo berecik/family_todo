@@ -13,16 +13,17 @@ from . import titles
 
 def clean_title(instance) -> None:
     """`clean()` of a model with a title: trimmed, and refused in words when it cannot be one
-    (`titles.py`: the rule the database keeps for every writer)."""
-    instance.title = titles.clean(instance.title or "")
-    why = titles.problem(instance.title)
+    (`titles.py`: the members the fronts ask, the rule the database keeps for every writer)."""
+    instance.title = instance.title or ""
+    instance.title = instance.cleaned_title
+    why = instance.title_problem
     if why:
         raise ValidationError({"title": why})
 
 
-class TodoList(SharedModel):
+class TodoList(titles.Titled, SharedModel):
     family = models.ForeignKey("families.Family", on_delete=models.CASCADE, related_name="lists")
-    title = models.CharField(max_length=200)
+    title = models.CharField(max_length=titles.MAX_LENGTH)
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
     )
@@ -42,9 +43,9 @@ class TodoList(SharedModel):
     def open_count(self) -> int: ...
 
 
-class Todo(SharedModel):
+class Todo(titles.Titled, SharedModel):
     list = models.ForeignKey(TodoList, on_delete=models.CASCADE, related_name="todos")
-    title = models.CharField(max_length=200)
+    title = models.CharField(max_length=titles.MAX_LENGTH)
     done = models.BooleanField(default=False)
     due = models.DateField(null=True, blank=True)
     assigned_to = models.ForeignKey(

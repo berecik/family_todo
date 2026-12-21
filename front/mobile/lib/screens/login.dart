@@ -1,8 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../src/rust/error.dart';
+import '../account.dart';
+import '../src/rust/generated/error.dart';
 import '../src/rust/views.dart';
-import '../state.dart';
 import '../theme.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -29,7 +29,7 @@ class _LoginScreenState extends State<LoginScreen> {
     super.didChangeDependencies();
     if (_asked) return;
     _asked = true;
-    AppScope.of(context).signInConfig().then((config) {
+    AccountScope.of(context).signInConfig().then((config) {
       if (!mounted) return;
       setState(() {
         _config = config;
@@ -39,7 +39,7 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   /// The providers to offer: configured at the service, and possible on this device.
-  List<SignInProvider> _offered(AppState state) {
+  List<SignInProvider> _offered(Account state) {
     final config = _config;
     if (config == null) return const [];
     return [
@@ -58,7 +58,7 @@ class _LoginScreenState extends State<LoginScreen> {
       _error = null;
     });
     try {
-      await AppScope.of(context).signInWith(which, config);
+      await AccountScope.of(context).signInWith(which, config);
       if (mounted) setState(() => _busy = false);
     } on ProviderError catch (error) {
       if (!mounted) return;
@@ -83,7 +83,7 @@ class _LoginScreenState extends State<LoginScreen> {
       _error = null;
     });
     try {
-      await AppScope.of(context).login(_username.text, _password.text);
+      await AccountScope.of(context).login(_username.text, _password.text);
     } on ProviderError catch (error) {
       if (!mounted) return;
       setState(() {
@@ -95,7 +95,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final state = AppScope.of(context);
+    final state = AccountScope.of(context);
     final shown = _error ?? state.notice;
     final offered = _offered(state);
     final config = _config;

@@ -2,11 +2,13 @@
 
 Family Todo on iOS and Android. The data comes from the Rust provider (`../provider`) through
 [flutter_rust_bridge](https://github.com/fzyzcjy/flutter_rust_bridge): `lib/src/rust/` is
-generated from the Rust types (`make front-mobile-bindings`), never written by hand, and the app
+generated from the Rust types (`make front-bindings`; `make front-mobile-bindings` for the bindings alone), never written by hand, and the app
 declares no model and makes no request of its own.
 
-- `lib/state.dart`: the one state layer (Flutter's own notifiers): the session, the writes, and
-  `ReadBuilder` for the reads.
+- `lib/generated/`: the notifiers the screens read and write through (`QueryListing`, `Call`,
+  `DataState.writes`), generated with the query builders (`make front-provider`).
+- `lib/account.dart`: who is signed in, over the generated session: the kept token, the
+  sign-in, the invitation link's question; `Reading` holds a generated notifier for a widget.
 - `lib/screens/`: sign-in, the lists, the todos of a list, a family's members and invitations.
 - `lib/signin.dart`: the providers' sign-in SDKs behind one interface (`google_sign_in`,
   `sign_in_with_apple`); the widget tests give fakes of it.

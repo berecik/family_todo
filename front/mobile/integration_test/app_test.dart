@@ -3,9 +3,9 @@
 // API_URL, DEMO_USER and DEMO_PASSWORD as --dart-define.
 import 'package:family_todo/app.dart';
 import 'package:family_todo/config.dart';
+import 'package:family_todo/account.dart';
 import 'package:family_todo/src/rust/frb_generated.dart';
-import 'package:family_todo/src/rust/provider.dart';
-import 'package:family_todo/state.dart';
+import 'package:family_todo/src/rust/generated/data.dart';
 import 'package:family_todo/token_store.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
@@ -47,8 +47,7 @@ void main() {
     const tokens = SecureTokenStore();
     await tokens.clear();
 
-    final provider = await Provider.open(baseUrl: apiUrl());
-    final state = AppState(provider, tokens);
+    final state = Account(DataState(Data.connect(baseUrl: apiUrl())), tokens);
     await tester.pumpWidget(FamilyTodoApp(state: state));
     await state.start();
     await pumpUntil(tester, find.text('Sign in'));
@@ -119,7 +118,7 @@ void main() {
 
     // A second start of the app: the token from the platform's secure storage, the data from
     // the service again.
-    final again = AppState(await Provider.open(baseUrl: apiUrl()), tokens);
+    final again = Account(DataState(Data.connect(baseUrl: apiUrl())), tokens);
     await tester.pumpWidget(FamilyTodoApp(key: UniqueKey(), state: again));
     await again.start();
     await pumpUntil(tester, find.text('Groceries'));

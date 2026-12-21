@@ -136,7 +136,8 @@ impl django_orm_bridge::BridgeModel for Model {
             false,
         ),
         django_orm_bridge::FieldMeta::new("role", "role", django_orm_bridge::FieldKind::Text, false)
-        .max_length(10),
+        .max_length(10)
+        .choices(&[("\"parent\"", "Parent"), ("\"child\"", "Child")]),
     ];
     const RELATIONS: &'static [django_orm_bridge::RelationMeta] = &[
         django_orm_bridge::RelationMeta::new(
@@ -161,6 +162,13 @@ impl django_orm_bridge::BridgeModel for Model {
             .on_delete(django_orm_bridge::OnDelete::Cascade),
     ];
     const EXPRESSIONS: &'static [django_orm_bridge::ExpressionMeta] = &[];
+    const SHARED: &'static [django_orm_bridge::SharedMeta] = &[
+        django_orm_bridge::SharedMeta::new(
+            "is_organiser",
+            django_orm_bridge::FieldKind::Bool,
+            false,
+        ),
+    ];
     const ORDERING: django_orm_bridge::DefaultOrdering = django_orm_bridge::DefaultOrdering::Keys(&[]);
     #[cfg(feature = "seaorm")]
     const SEA_ORM: Option<django_orm_bridge::SeaOrmOps<Self>> = Some(django_orm_bridge::SeaOrmOps::of());
@@ -211,7 +219,8 @@ impl Model {
 }
 
 /// A row of families.Membership to insert (`Model::objects(&store).create(new)`): the fields without a
-/// default plain, the others `Option` (None: not given, left out of the JSON form).
+/// default plain, the others `Option` (None: not given, left out of the JSON form). Written as a
+/// struct, or with `New::new(<required fields>)` and `with_<field>`.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct New {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -219,6 +228,30 @@ pub struct New {
     pub family_id: i64,
     pub user_id: i32,
     pub role: String,
+}
+
+impl New {
+    /// A row of families.Membership to insert, from its required fields (those without a default, in the
+    /// model's order); every other field is not given (`None`) until a `with_<field>` gives it.
+    /// A default that has no exact Rust form (a function of the project, say) is applied by no
+    /// store: give such a field, or the insert fails where its column is NOT NULL.
+    /// `New` has no `Default`: a required field has none.
+    #[allow(clippy::self_named_constructors)]
+    pub fn new(family_id: i64, user_id: i32, role: String) -> New {
+        New {
+            id: None,
+            family_id,
+            user_id,
+            role,
+        }
+    }
+
+    /// The same row with `id` given.
+    #[must_use]
+    pub fn with_id(mut self, value: i64) -> New {
+        self.id = Some(value);
+        self
+    }
 }
 
 /// The fields of families.Membership to change (`queryset.update(changes)`): None leaves a field as it is;
@@ -234,6 +267,19 @@ pub struct Changes {
     pub user_id: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub role: Option<String>,
+}
+
+/// The `@shared` members of families.Membership asked of a row before it is inserted (what a front's
+/// form holds): those that read only fields a `New` must give, with the same generated bodies
+/// as the stored row's.
+impl New {
+    fn role(&self) -> &str {
+        &self.role
+    }
+
+    pub fn is_organiser(&self) -> bool {
+        self.role() == "parent"
+    }
 }
 
 // With the `seaorm` feature: the entity's relations, and the writes and deletes as Django does them.

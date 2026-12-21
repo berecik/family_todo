@@ -60,9 +60,13 @@ pub struct AppState {
     /// `MAX_QUEUED_LOGINS_PER_PERMIT` places per hashing permit for logins waiting or hashing.
     pub login_queue: Arc<Semaphore>,
     /// What a caller of the data API may do (`policy::data`), built once.
-    pub data: Arc<django_orm_bridge::remote::Policy<policy::Session>>,
-    /// The data connections each user has open (`DATA_CONNECTIONS_PER_USER` caps them).
-    pub data_connections: Arc<data::Connections>,
+    pub data: Arc<django_orm_bridge::remote::Policy<policy::Member>>,
+    /// The data connections each user has open (the bridge's `Connections`:
+    /// `DATA_CONNECTIONS_PER_USER` caps them). A clone counts the same connections.
+    pub data_connections: django_orm_bridge::remote::Connections<i32>,
+    /// The contract of the data API's upgrade (the library's), with the refusals of pages
+    /// under way. A clone counts the same refusals.
+    pub data_upgrade: django_orm_bridge::remote::axum::DataUpgrade,
 }
 
 impl AppState {
@@ -85,6 +89,7 @@ impl AppState {
         fetch: Arc<dyn auth::identity::Fetch>,
     ) -> AppState {
         let cpus = std::thread::available_parallelism().map_or(2, |n| n.get());
+        let connections_per_user = config.data.connections_per_user;
         AppState {
             store: Arc::new(store),
             limiter: Arc::new(auth::limiter::LoginLimiter::new(config.login_limit)),
@@ -99,7 +104,8 @@ impl AppState {
             hashing: Arc::new(Semaphore::new(cpus)),
             login_queue: Arc::new(Semaphore::new(cpus * MAX_QUEUED_LOGINS_PER_PERMIT)),
             data: Arc::new(policy::data()),
-            data_connections: Arc::default(),
+            data_connections: django_orm_bridge::remote::Connections::new(connections_per_user),
+            data_upgrade: django_orm_bridge::remote::axum::DataUpgrade::new(),
         }
     }
 }
@@ -212,13 +218,36 @@ fn cors(config: &Config) -> Option<CorsLayer> {
     )
 }
 
+/// Why the service does not start. **Nothing of the driver's error is kept**: for an address it
+/// cannot parse its text is the whole address, password and all, and this error is logged. What
+/// went wrong is told by the kind of the driver's error alone, as the bridge's `rust-api`
+/// scaffold does.
 #[derive(Debug, thiserror::Error)]
 pub enum StartupError {
-    #[error("cannot connect to the database: {0}")]
-    Connect(sea_orm::DbErr),
-    /// The database's applied Django migrations are not the ones `models_rs` was generated from.
-    #[error("{0}")]
+    #[error(
+        "DATABASE_URL cannot be parsed: a postgres:// address, the user and the password \
+         percent-encoded"
+    )]
+    Unparsable,
+    #[error(
+        "the database cannot be reached: the host, the port, the user and the password of \
+         DATABASE_URL (a blank or a % in the password is percent-encoded too)"
+    )]
+    Unreachable,
+    /// The database's applied Django migrations are not the ones `models_rs` was generated from
+    /// (or could not be read: then the driver's text is left out too).
+    #[error("{}", schema_text(.0))]
     Schema(django_orm_bridge::BridgeError),
+}
+
+/// What is said of the schema check: its own text (migration names), never the driver's.
+fn schema_text(error: &django_orm_bridge::BridgeError) -> String {
+    match error {
+        django_orm_bridge::BridgeError::Db(_) => {
+            "the database's applied migrations could not be read".to_owned()
+        }
+        other => other.to_string(),
+    }
 }
 
 /// Connects to `database_url` and refuses a database whose applied Django migrations are not
@@ -237,7 +266,10 @@ pub async fn connect_counted(
     options.sqlx_logging(false);
     let mut db = sea_orm::Database::connect(options)
         .await
-        .map_err(StartupError::Connect)?;
+        .map_err(|error| match error {
+            sea_orm::DbErr::Conn(sea_orm::RuntimeErr::Internal(_)) => StartupError::Unparsable,
+            _ => StartupError::Unreachable,
+        })?;
     django_orm_bridge::ensure_schema(&db, &family_todo_models::SCHEMA_VERSION)
         .await
         .map_err(StartupError::Schema)?;
@@ -249,9 +281,95 @@ pub async fn connect_counted(
     Ok((SeaOrmStore::new(db), statements))
 }
 
+/// The service's log levels: `RUST_LOG` when given (`env`), else `family_todo_api=info,
+/// tower_http=info`. **Whatever is asked, the WebSocket library (`tungstenite`,
+/// `tokio_tungstenite`, and every module of theirs) logs at most `debug`**: at `trace` it logs
+/// whole frames, the rows and titles of the data API. The cap is a filter of its own beside
+/// `RUST_LOG`'s, so no directive of `RUST_LOG` (`tungstenite::protocol=trace`) lifts it, and it
+/// enables nothing by itself: the library is silent unless `RUST_LOG` names it.
+pub fn log_filter<S>(env: Option<&str>) -> impl tracing_subscriber::layer::Filter<S> + use<S>
+where
+    S: tracing::Subscriber + for<'a> tracing_subscriber::registry::LookupSpan<'a>,
+{
+    use tracing_subscriber::EnvFilter;
+    use tracing_subscriber::filter::{FilterExt, filter_fn};
+    let asked = env
+        .and_then(|text| EnvFilter::try_new(text).ok())
+        .unwrap_or_else(|| EnvFilter::new("family_todo_api=info,tower_http=info"));
+    let capped = filter_fn(|meta| {
+        let target = meta.target();
+        let websocket = ["tungstenite", "tokio_tungstenite"].iter().any(|library| {
+            target
+                .strip_prefix(library)
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with("::"))
+        });
+        !websocket || *meta.level() <= tracing::Level::DEBUG
+    });
+    asked.and(capped)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Review of Task 18 (M3) and of Task 19 (M1): at `trace` the WebSocket library logs whole
+    /// frames (rows, titles): whatever `RUST_LOG` asks, tungstenite and tokio_tungstenite (every
+    /// module) log at most `debug`, and by default not at all.
+    #[test]
+    fn the_websocket_library_never_logs_frames() {
+        use tracing::Level;
+        use tracing_subscriber::layer::SubscriberExt;
+        use tracing_subscriber::{Layer, fmt};
+        // `enabled!` takes a constant target: one per case
+        let enabled = |target: &str, level: Level| match (target, level) {
+            ("tokio_tungstenite", Level::TRACE) => {
+                tracing::enabled!(target: "tokio_tungstenite", Level::TRACE)
+            }
+            ("tokio_tungstenite", _) => {
+                tracing::enabled!(target: "tokio_tungstenite", Level::DEBUG)
+            }
+            ("tungstenite::protocol", Level::TRACE) => {
+                tracing::enabled!(target: "tungstenite::protocol", Level::TRACE)
+            }
+            ("tungstenite::protocol", _) => {
+                tracing::enabled!(target: "tungstenite::protocol", Level::DEBUG)
+            }
+            (_, Level::TRACE) => tracing::enabled!(target: "family_todo_api", Level::TRACE),
+            _ => tracing::enabled!(target: "family_todo_api", Level::INFO),
+        };
+        let websocket = ["tungstenite::protocol", "tokio_tungstenite"];
+        // (what RUST_LOG asks, whether the library logs at debug)
+        for (asked, debug) in [
+            (Some("trace"), true),
+            (Some("tungstenite=trace,tokio_tungstenite=trace"), true),
+            (
+                Some("tungstenite::protocol=trace,tokio_tungstenite=trace"),
+                true,
+            ),
+            (Some("family_todo_api=warn"), false),
+            (None, false),
+        ] {
+            let layer = fmt::layer()
+                .with_writer(std::io::sink)
+                .with_filter(log_filter(asked));
+            let subscriber = tracing_subscriber::registry().with(layer);
+            tracing::subscriber::with_default(subscriber, || {
+                for target in websocket {
+                    assert!(
+                        !enabled(target, Level::TRACE),
+                        "{asked:?}: {target} at trace"
+                    );
+                    assert_eq!(enabled(target, Level::DEBUG), debug, "{asked:?}: {target}");
+                }
+                if asked == Some("trace") {
+                    assert!(enabled("family_todo_api", Level::TRACE));
+                }
+                if asked.is_none() {
+                    assert!(enabled("family_todo_api", Level::INFO));
+                }
+            });
+        }
+    }
 
     /// Review, Minor 10: an upgrade sent with `?token=...` is refused, and its token is not in
     /// the request's log line either.

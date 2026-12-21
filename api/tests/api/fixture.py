@@ -212,13 +212,11 @@ for op in json.loads(os.environ["FIXTURE_SPEC"]):
     elif kind == "titles":  # Django's title rule on what was typed: the title stored, or why not
         from django.db import transaction
 
-        from todos import titles
-
         todo_list = TodoList.objects.create(family=Family.objects.create(name="titles"), title="Titles")
         answers = []
-        for typed in title_probes(op):
-            cleaned = titles.clean(typed)
-            answers.append([cleaned, titles.problem(cleaned)])
+        for typed in title_probes(op):  # the members (`todos/titles.py`, `Titled`), as clean() asks them
+            cleaned = Todo(title=typed).cleaned_title
+            answers.append([cleaned, Todo(title=cleaned).title_problem])
         stored = []
         for typed in op["stored"]:  # and whether the database takes it as it is
             try:

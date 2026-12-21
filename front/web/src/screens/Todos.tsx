@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 
-import { shown as visible, useActions, useLists, useTodos } from "../hooks";
-import type { ProviderError, Todo } from "../provider";
+import { shown as visible } from "../account";
+import { useQuery, useWrite } from "../generated/hooks";
+import { Todo, TodoList } from "../generated/models";
+import type { ProviderError, TodoView } from "../provider";
 import { openText } from "./Lists";
 
 /** A due date (Django's `2026-12-24`) as this reader's locale writes a day. */
@@ -27,8 +29,8 @@ interface Gate {
   write(work: () => Promise<unknown>): Promise<boolean>;
 }
 
-function TodoRow({ todo, gate }: { todo: Todo; gate: Gate }) {
-  const { setTodoDone, renameTodo, deleteTodo } = useActions();
+function TodoRow({ todo, gate }: { todo: TodoView; gate: Gate }) {
+  const { update, remove, call } = useWrite();
   const [draft, setDraft] = useState<string | null>(null);
   const renameButton = useRef<HTMLButtonElement>(null);
   const wasEditing = useRef(false);
@@ -42,7 +44,7 @@ function TodoRow({ todo, gate }: { todo: Todo; gate: Gate }) {
   if (draft !== null) {
     const rename = async (event: FormEvent) => {
       event.preventDefault();
-      if (await gate.write(() => renameTodo(todo.id, draft))) setDraft(null);
+      if (await gate.write(() => call((session) => session.renameTodo(todo.id, draft)))) setDraft(null);
     };
     return (
       <li className="card row">
@@ -74,7 +76,7 @@ function TodoRow({ todo, gate }: { todo: Todo; gate: Gate }) {
           aria-label={todo.title}
           checked={todo.done}
           disabled={gate.writing}
-          onChange={() => void gate.write(() => setTodoDone(todo.id, !todo.done))}
+          onChange={() => void gate.write(() => update(Todo, todo.id, { done: !todo.done }))}
         />
         {/* the text is Django's `label` member, from the generated code */}
         <span className="row__title" aria-hidden="true">
@@ -98,7 +100,7 @@ function TodoRow({ todo, gate }: { todo: Todo; gate: Gate }) {
         className="button button--quiet button--danger"
         aria-label={`Delete ${todo.title}`}
         disabled={gate.writing}
-        onClick={() => void gate.write(() => deleteTodo(todo.id))}
+        onClick={() => void gate.write(() => remove(Todo, todo.id))}
       >
         Delete
       </button>
@@ -107,13 +109,13 @@ function TodoRow({ todo, gate }: { todo: Todo; gate: Gate }) {
 }
 
 export function Todos({ familyId, listId }: { familyId: bigint; listId: bigint }) {
-  const lists = useLists(familyId);
-  const todos = useTodos(listId);
-  const { addTodo } = useActions();
+  const lists = useQuery(TodoList.objects.filter(TodoList.fields.FAMILY_ID.exact(familyId)));
+  const todos = useQuery(Todo.objects.filter(Todo.fields.LIST_ID.exact(listId)));
+  const { call } = useWrite();
   const [title, setTitle] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ProviderError | null>(null);
-  const list = lists.data?.find((l) => l.id === listId);
+  const list = lists.rows?.find((l) => l.id === listId);
 
   // The rows' gate. `redrawn` is set when a write is done and cleared when its result (the
   // todos read again) is on the screen; the rows open SETTLE_MS after that.
@@ -126,7 +128,7 @@ export function Todos({ familyId, listId }: { familyId: bigint; listId: bigint }
       redrawn.current = true;
       settledAt.current = performance.now() + SETTLE_MS;
     }
-  }, [todos.data, todos.error]);
+  }, [todos.rows, todos.error]);
   const gate: Gate = {
     writing,
     open: () => !acting.current && redrawn.current && performance.now() >= settledAt.current,
@@ -155,7 +157,7 @@ export function Todos({ familyId, listId }: { familyId: bigint; listId: bigint }
     setBusy(true);
     setError(null);
     try {
-      await addTodo(listId, title);
+      await call((session) => session.addTodo(listId, title));
       setTitle("");
     } catch (thrown) {
       setError(visible(thrown));
@@ -187,10 +189,10 @@ export function Todos({ familyId, listId }: { familyId: bigint; listId: bigint }
       <div role="alert" className="alert-slot">
         {shown && <p className="notice notice--error">{shown.message}</p>}
       </div>
-      {todos.data?.length === 0 && <p className="quiet card">Nothing here yet. Add the first todo above.</p>}
+      {todos.rows?.length === 0 && <p className="quiet card">Nothing here yet. Add the first todo above.</p>}
       <ul className="stack" aria-label="Todos" aria-busy={writing}>
         {/* keyed by the todo: a row that moves keeps its own state and focus */}
-        {todos.data?.map((todo) => (
+        {todos.rows?.map((todo) => (
           <TodoRow key={String(todo.id)} todo={todo} gate={gate} />
         ))}
       </ul>

@@ -14,18 +14,37 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-use crate::error::{ErrorKind, ProviderError};
+use crate::generated::error::{ErrorKind, ProviderError};
 use crate::http::{Api, Failure, FailureKind, Method, Transport};
 use crate::views::{InvitationOffer, SessionUser, SignInConfig};
 
-/// What a login gives: the token, to keep in the platform's secure storage and to give back to
-/// `resume` at the next start, when it expires (Django's text), and who logged in.
+/// What a login or a sign-in gives: the token, to keep in the platform's secure storage, and when
+/// it expires (Django's text). Nobody is signed in by it yet: the front starts the session with
+/// the token (`start(token)` of its data root) and then asks the session's `welcome`.
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(target_arch = "wasm32", derive(tsify::Tsify))]
 #[cfg_attr(target_arch = "wasm32", tsify(into_wasm_abi))]
-pub struct Session {
+pub struct SignedIn {
     pub token: String,
     pub expires: String,
+}
+
+/// Never prints the token.
+impl fmt::Debug for SignedIn {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SignedIn")
+            .field("token", &"<redacted>")
+            .field("expires", &self.expires)
+            .finish()
+    }
+}
+
+/// A session welcomed (`DataSession::welcome`): who is signed in, and what the invitation link
+/// that waited for this sign-in offers.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(target_arch = "wasm32", derive(tsify::Tsify))]
+#[cfg_attr(target_arch = "wasm32", tsify(into_wasm_abi))]
+pub struct Session {
     pub user: SessionUser,
     /// What the invitation link that waited for this sign-in offers: ask the person its
     /// `question`, then `accept_invitation` or `decline_invitation`. Nobody has joined yet.
@@ -34,41 +53,55 @@ pub struct Session {
     pub invitation_error: Option<String>,
 }
 
-/// Never prints the token.
-impl fmt::Debug for Session {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Session")
-            .field("token", &"<redacted>")
-            .field("expires", &self.expires)
-            .field("user", &self.user)
-            .field("offer", &self.offer)
-            .field("invitation_error", &self.invitation_error)
-            .finish()
+/// A failed request as the fronts see it.
+pub fn failed(failure: Failure) -> ProviderError {
+    match failure.kind {
+        FailureKind::Unreachable | FailureKind::Busy => {
+            ProviderError::new(ErrorKind::Unavailable, failure.message)
+        }
+        // the service no longer takes the session's token: the session is over
+        FailureKind::Unauthorized => ProviderError::session_end(failure.message),
+        FailureKind::InvalidCredentials => {
+            ProviderError::app(crate::account::INVALID_CREDENTIALS, failure.message)
+        }
+        FailureKind::SignInRefused => {
+            ProviderError::app(crate::account::SIGN_IN_REFUSED, failure.message)
+        }
+        FailureKind::RateLimited => {
+            let error = ProviderError::new(ErrorKind::RateLimited, failure.message);
+            match failure.retry_after_secs {
+                Some(secs) => ProviderError {
+                    retry_after_secs: Some(secs.max(1)),
+                    ..error.with_message(format!(
+                        "Too many attempts. Try again in {}.",
+                        wait_text(secs)
+                    ))
+                },
+                None => error.with_message("Too many attempts. Try again in a few minutes."),
+            }
+        }
+        FailureKind::NotFound => ProviderError::new(ErrorKind::NotFound, failure.message)
+            .with_message("This is no longer here. It may have been deleted on another device."),
+        // the service's own words, written for people
+        FailureKind::Refused | FailureKind::Forbidden => {
+            ProviderError::new(ErrorKind::Refused, failure.message.clone())
+                .with_message(failure.message)
+        }
+        FailureKind::Unexpected => ProviderError::new(ErrorKind::Internal, failure.message),
     }
 }
 
-/// A failed request as the fronts see it.
-pub fn failed(failure: Failure) -> ProviderError {
-    let kind = match failure.kind {
-        FailureKind::Unreachable | FailureKind::Busy => ErrorKind::Unavailable,
-        FailureKind::Unauthorized => ErrorKind::Unauthorized,
-        FailureKind::InvalidCredentials => ErrorKind::InvalidCredentials,
-        FailureKind::SignInRefused => ErrorKind::SignInRefused,
-        FailureKind::RateLimited => ErrorKind::RateLimited,
-        FailureKind::NotFound => ErrorKind::NotFound,
-        FailureKind::Refused | FailureKind::Forbidden => {
-            return ProviderError::refused(failure.message);
-        }
-        FailureKind::Unexpected => ErrorKind::Internal,
-    };
-    ProviderError::new(kind, failure.message).retry_after(failure.retry_after_secs)
+/// How long to wait, in words.
+fn wait_text(secs: u32) -> String {
+    match secs {
+        0..=1 => "a second".to_owned(),
+        2..=89 => format!("{secs} seconds"),
+        _ => format!("{} minutes", secs.div_ceil(60)),
+    }
 }
 
 /// The token and its expiry of a login's or a sign-in's answer.
-fn signed(
-    answer: Option<serde_json::Value>,
-    path: &str,
-) -> Result<(String, String), ProviderError> {
+fn signed(answer: Option<serde_json::Value>, path: &str) -> Result<SignedIn, ProviderError> {
     let text = |key| {
         answer
             .as_ref()
@@ -82,7 +115,10 @@ fn signed(
                 )
             })
     };
-    Ok((text("token")?, text("expires")?))
+    Ok(SignedIn {
+        token: text("token")?,
+        expires: text("expires")?,
+    })
 }
 
 /// `POST /auth/login`: the token and its expiry. The password goes into the request and
@@ -91,7 +127,7 @@ pub async fn login<T: Transport>(
     api: &Api<T>,
     username: &str,
     password: &str,
-) -> Result<(String, String), ProviderError> {
+) -> Result<SignedIn, ProviderError> {
     let body = json!({"username": username, "password": password});
     let answer = api
         .call_as(None, Method::Post, "/auth/login", Some(body))
@@ -108,7 +144,7 @@ pub async fn sign_in_with<T: Transport>(
     provider: &str,
     token: &str,
     nonce: Option<&str>,
-) -> Result<(String, String), ProviderError> {
+) -> Result<SignedIn, ProviderError> {
     let body = match nonce {
         Some(nonce) => json!({"provider": provider, "id_token": token, "nonce": nonce}),
         None => json!({"provider": provider, "access_token": token}),

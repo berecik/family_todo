@@ -17,8 +17,11 @@ def test_orm_bridge_export_lists_the_members(db, tmp_path):
     def members(app: str, name: str) -> dict[str, tuple[str, str]]:
         return {m["name"]: (m["kind"], m["returns"]) for m in models[(app, name)]["members"]}
 
-    assert members("todos", "Todo") == {"label": ("shared", "str"), "is_assigned": ("shared", "bool")}
-    assert members("todos", "TodoList") == {"open_count": ("expression", "int")}
+    # the title rule (`todos/titles.py`, `Titled`): members of both models with a title, generated
+    # into the Rust the service and the fronts run
+    title_rule = {"cleaned_title": ("shared", "str"), "title_problem": ("shared", "str | None")}
+    assert members("todos", "Todo") == {**title_rule, "label": ("shared", "str"), "is_assigned": ("shared", "bool")}
+    assert members("todos", "TodoList") == {**title_rule, "open_count": ("expression", "int")}
 
 
 @pytest.fixture
@@ -73,6 +76,9 @@ def test_only_the_users_of_auth_are_exported(description):
         "todos.TodoList",
     ]
     assert sorted(r["name"] for r in description["auth.User"]["left_out"]) == ["groups", "user_permissions"]
+    # `last_login`: the service never reads it, so no struct has it and no row carries it
+    assert [f["name"] for f in description["auth.User"]["excluded"]] == ["last_login"]
+    assert "last_login" not in {f["name"] for f in description["auth.User"]["fields"]}
 
 
 def test_the_smoke_test_has_samples_for_the_token_hashes(description):
@@ -105,3 +111,18 @@ def test_token_hashes_must_be_64_characters(user):
             " VALUES (%s, 'short', %s, now())",
             [user.pk, "b" * 64],
         )
+
+
+def test_the_fronts_models_are_named(db, tmp_path):
+    """`ORM_BRIDGE["FRONT"]`: the models a generated front gets a view of, and `open_count`, the
+    one `@expression` member a view of a list holds."""
+    output = tmp_path / "models.json"
+    call_command("orm_bridge", "export", "--output", str(output))
+    assert json.loads(output.read_text())["front"] == {
+        "auth.User": {"expressions": []},
+        "families.Family": {"expressions": []},
+        "families.Invitation": {"expressions": []},
+        "families.Membership": {"expressions": []},
+        "todos.Todo": {"expressions": []},
+        "todos.TodoList": {"expressions": ["open_count"]},
+    }

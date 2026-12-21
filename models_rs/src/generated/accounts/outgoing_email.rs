@@ -135,7 +135,8 @@ impl django_orm_bridge::BridgeModel for Model {
         )
         .generated(),
         django_orm_bridge::FieldMeta::new("kind", "kind", django_orm_bridge::FieldKind::Text, false)
-        .max_length(20),
+        .max_length(20)
+        .choices(&[("\"invitation\"", "Invitation")]),
         django_orm_bridge::FieldMeta::new("to", "to", django_orm_bridge::FieldKind::Text, false)
         .max_length(254),
         django_orm_bridge::FieldMeta::new(
@@ -198,6 +199,7 @@ impl django_orm_bridge::BridgeModel for Model {
             .on_delete(django_orm_bridge::OnDelete::Cascade),
     ];
     const EXPRESSIONS: &'static [django_orm_bridge::ExpressionMeta] = &[];
+    const SHARED: &'static [django_orm_bridge::SharedMeta] = &[];
     const ORDERING: django_orm_bridge::DefaultOrdering = django_orm_bridge::DefaultOrdering::Keys(&[django_orm_bridge::OrderMeta::new("created", false), django_orm_bridge::OrderMeta::new("id", false)]);
     #[cfg(feature = "seaorm")]
     const SEA_ORM: Option<django_orm_bridge::SeaOrmOps<Self>> = Some(django_orm_bridge::SeaOrmOps::of());
@@ -253,7 +255,8 @@ impl Model {
 }
 
 /// A row of accounts.OutgoingEmail to insert (`Model::objects(&store).create(new)`): the fields without a
-/// default plain, the others `Option` (None: not given, left out of the JSON form).
+/// default plain, the others `Option` (None: not given, left out of the JSON form). Written as a
+/// struct, or with `New::new(<required fields>)` and `with_<field>`.
 #[derive(Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct New {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -262,8 +265,8 @@ pub struct New {
     pub to: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub invitation_id: Option<i64>,
-    #[serde(skip_serializing_if = "django_orm_bridge::__private::secret_hidden")]
-    pub token: String,
+    #[serde(default, skip_serializing_if = "django_orm_bridge::__private::secret_absent")]
+    pub token: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none", with = "django_orm_bridge::serde_datetime::option")]
     pub created: Option<django_orm_bridge::types::DateTime>,
     #[serde(default, skip_serializing_if = "Option::is_none", with = "django_orm_bridge::serde_datetime::option")]
@@ -272,7 +275,87 @@ pub struct New {
     pub attempts: Option<i16>,
     #[serde(default, skip_serializing_if = "Option::is_none", with = "django_orm_bridge::serde_datetime::option")]
     pub retry_at: Option<django_orm_bridge::types::DateTime>,
-    pub last_error: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_error: Option<String>,
+}
+
+impl New {
+    /// A row of accounts.OutgoingEmail to insert, from its required fields (those without a default, in the
+    /// model's order); every other field is not given (`None`) until a `with_<field>` gives it.
+    /// A default that has no exact Rust form (a function of the project, say) is applied by no
+    /// store: give such a field, or the insert fails where its column is NOT NULL.
+    /// `New` has no `Default`: a required field has none.
+    #[allow(clippy::self_named_constructors)]
+    pub fn new(kind: String, to: String) -> New {
+        New {
+            id: None,
+            kind,
+            to,
+            invitation_id: None,
+            token: None,
+            created: None,
+            sent_at: None,
+            attempts: None,
+            retry_at: None,
+            last_error: None,
+        }
+    }
+
+    /// The same row with `id` given.
+    #[must_use]
+    pub fn with_id(mut self, value: i64) -> New {
+        self.id = Some(value);
+        self
+    }
+
+    /// The same row with `invitation_id` given.
+    #[must_use]
+    pub fn with_invitation_id(mut self, value: i64) -> New {
+        self.invitation_id = Some(value);
+        self
+    }
+
+    /// The same row with `token` given.
+    #[must_use]
+    pub fn with_token(mut self, value: String) -> New {
+        self.token = Some(value);
+        self
+    }
+
+    /// The same row with `created` given.
+    #[must_use]
+    pub fn with_created(mut self, value: django_orm_bridge::types::DateTime) -> New {
+        self.created = Some(value);
+        self
+    }
+
+    /// The same row with `sent_at` given.
+    #[must_use]
+    pub fn with_sent_at(mut self, value: django_orm_bridge::types::DateTime) -> New {
+        self.sent_at = Some(value);
+        self
+    }
+
+    /// The same row with `attempts` given.
+    #[must_use]
+    pub fn with_attempts(mut self, value: i16) -> New {
+        self.attempts = Some(value);
+        self
+    }
+
+    /// The same row with `retry_at` given.
+    #[must_use]
+    pub fn with_retry_at(mut self, value: django_orm_bridge::types::DateTime) -> New {
+        self.retry_at = Some(value);
+        self
+    }
+
+    /// The same row with `last_error` given.
+    #[must_use]
+    pub fn with_last_error(mut self, value: String) -> New {
+        self.last_error = Some(value);
+        self
+    }
 }
 
 /// The fields of accounts.OutgoingEmail to change (`queryset.update(changes)`): None leaves a field as it is;
@@ -309,7 +392,7 @@ impl std::fmt::Debug for New {
             .field("kind", &self.kind)
             .field("to", &self.to)
             .field("invitation_id", &self.invitation_id)
-            .field("token", &django_orm_bridge::__private::SecretDebug)
+            .field("token", &self.token.as_ref().map(|_| django_orm_bridge::__private::SecretDebug))
             .field("created", &self.created)
             .field("sent_at", &self.sent_at)
             .field("attempts", &self.attempts)
@@ -497,12 +580,12 @@ impl django_orm_bridge::SeaOrmModel for Model {
             kind: sea_orm::ActiveValue::Set(new.kind),
             to: sea_orm::ActiveValue::Set(new.to),
             invitation_id: new.invitation_id.map_or(sea_orm::ActiveValue::NotSet, |v| sea_orm::ActiveValue::Set(Some(v))),
-            token: sea_orm::ActiveValue::Set(Some(new.token)),
+            token: new.token.map_or(sea_orm::ActiveValue::NotSet, |v| sea_orm::ActiveValue::Set(Some(v))),
             created: new.created.map_or(sea_orm::ActiveValue::NotSet, sea_orm::ActiveValue::Set),
             sent_at: new.sent_at.map_or(sea_orm::ActiveValue::NotSet, |v| sea_orm::ActiveValue::Set(Some(v))),
             attempts: new.attempts.map_or(sea_orm::ActiveValue::NotSet, sea_orm::ActiveValue::Set),
             retry_at: new.retry_at.map_or(sea_orm::ActiveValue::NotSet, |v| sea_orm::ActiveValue::Set(Some(v))),
-            last_error: sea_orm::ActiveValue::Set(new.last_error),
+            last_error: new.last_error.map_or(sea_orm::ActiveValue::NotSet, sea_orm::ActiveValue::Set),
         }
     }
 

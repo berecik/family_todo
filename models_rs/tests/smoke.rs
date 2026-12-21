@@ -14,7 +14,7 @@ use sea_orm::{ActiveValue::Set, Database, TransactionTrait};
 
 #[tokio::test]
 async fn every_model_inserts_reads_updates_and_deletes() -> Result<(), Box<dyn std::error::Error>> {
-    let connection = Database::connect(std::env::var("DATABASE_URL")?).await?;
+    let connection = Database::connect(std::env::var("DATABASE_URL")?).await.map_err(|_| "DATABASE_URL: the database cannot be reached (the address is not printed)")?;
     django_orm_bridge::ensure_schema(&connection, &family_todo_models::SCHEMA_VERSION).await?;
     let db = connection.begin().await?;
     // Django's foreign keys are deferred to the commit, which never comes: check them at once
@@ -25,21 +25,19 @@ async fn every_model_inserts_reads_updates_and_deletes() -> Result<(), Box<dyn s
     // auth.User
     let auth_user_values = models::auth::user::ActiveModel {
         password: Set(Some("2".to_string())),
-        last_login: Set(Some(django_orm_bridge::types::DateTime::parse_from_rfc3339("2000-01-04T00:00:00+00:00").unwrap())),
-        is_superuser: Set(Some(false)),
-        username: Set("5".to_string()),
-        first_name: Set("6".to_string()),
-        last_name: Set("7".to_string()),
-        email: Set(Some("8".to_string())),
-        is_staff: Set(Some(true)),
-        is_active: Set(Some(false)),
-        date_joined: Set(Some(django_orm_bridge::types::DateTime::parse_from_rfc3339("2000-01-12T00:00:00+00:00").unwrap())),
+        is_superuser: Set(Some(true)),
+        username: Set("4".to_string()),
+        first_name: Set("5".to_string()),
+        last_name: Set("6".to_string()),
+        email: Set(Some("7".to_string())),
+        is_staff: Set(Some(false)),
+        is_active: Set(Some(true)),
+        date_joined: Set(Some(django_orm_bridge::types::DateTime::parse_from_rfc3339("2000-01-11T00:00:00+00:00").unwrap())),
         ..Default::default()
     };
     let auth_user = auth_user_values.clone().insert(&db).await?;
     let found = models::auth::user::Entity::find_by_id(auth_user.id).one(&db).await?.expect("auth.User: the row reads back");
     assert_eq!(&found.password, auth_user_values.password.as_ref(), "auth.User.password");
-    assert_eq!(&found.last_login, auth_user_values.last_login.as_ref(), "auth.User.last_login");
     assert_eq!(&found.is_superuser, auth_user_values.is_superuser.as_ref(), "auth.User.is_superuser");
     assert_eq!(&found.username, auth_user_values.username.as_ref(), "auth.User.username");
     assert_eq!(&found.first_name, auth_user_values.first_name.as_ref(), "auth.User.first_name");

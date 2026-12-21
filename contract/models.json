@@ -1,5 +1,27 @@
 {
-  "format": 2,
+  "format": 3,
+  "front": {
+    "auth.User": {
+      "expressions": []
+    },
+    "families.Family": {
+      "expressions": []
+    },
+    "families.Invitation": {
+      "expressions": []
+    },
+    "families.Membership": {
+      "expressions": []
+    },
+    "todos.Todo": {
+      "expressions": []
+    },
+    "todos.TodoList": {
+      "expressions": [
+        "open_count"
+      ]
+    }
+  },
   "models": [
     {
       "app": "accounts",
@@ -13,12 +35,15 @@
           "name": "token_hashes_are_64_characters"
         }
       ],
+      "excluded": [],
       "fields": [
         {
           "auto_now": false,
           "auto_now_add": false,
+          "choices": null,
           "class": "django.db.models.BigAutoField",
           "column": "id",
+          "db_default": false,
           "db_type": "bigint",
           "default": {
             "kind": "none"
@@ -35,8 +60,10 @@
         {
           "auto_now": false,
           "auto_now_add": false,
+          "choices": null,
           "class": "django.db.models.ForeignKey",
           "column": "user_id",
+          "db_default": false,
           "db_type": "integer",
           "default": {
             "kind": "none"
@@ -53,8 +80,10 @@
         {
           "auto_now": false,
           "auto_now_add": false,
+          "choices": null,
           "class": "django.db.models.CharField",
           "column": "token_hash",
+          "db_default": false,
           "db_type": "varchar(64)",
           "default": {
             "kind": "none"
@@ -74,8 +103,10 @@
         {
           "auto_now": false,
           "auto_now_add": false,
+          "choices": null,
           "class": "django.db.models.CharField",
           "column": "password_fingerprint",
+          "db_default": false,
           "db_type": "varchar(64)",
           "default": {
             "kind": "none"
@@ -95,8 +126,10 @@
         {
           "auto_now": false,
           "auto_now_add": true,
+          "choices": null,
           "class": "django.db.models.DateTimeField",
           "column": "created",
+          "db_default": true,
           "db_type": "timestamp with time zone",
           "default": {
             "kind": "none"
@@ -113,8 +146,10 @@
         {
           "auto_now": false,
           "auto_now_add": false,
+          "choices": null,
           "class": "django.db.models.DateTimeField",
           "column": "expires",
+          "db_default": false,
           "db_type": "timestamp with time zone",
           "default": {
             "kind": "none"
@@ -131,8 +166,10 @@
         {
           "auto_now": false,
           "auto_now_add": false,
+          "choices": null,
           "class": "django.db.models.DateTimeField",
           "column": "last_used",
+          "db_default": false,
           "db_type": "timestamp with time zone",
           "default": {
             "kind": "none"
@@ -178,12 +215,15 @@
       "app": "accounts",
       "auto_created": false,
       "check_constraints": [],
+      "excluded": [],
       "fields": [
         {
           "auto_now": false,
           "auto_now_add": false,
+          "choices": null,
           "class": "django.db.models.BigAutoField",
           "column": "id",
+          "db_default": false,
           "db_type": "bigint",
           "default": {
             "kind": "none"
@@ -200,8 +240,17 @@
         {
           "auto_now": false,
           "auto_now_add": false,
+          "choices": {
+            "values": [
+              [
+                "invitation",
+                "Invitation"
+              ]
+            ]
+          },
           "class": "django.db.models.CharField",
           "column": "kind",
+          "db_default": false,
           "db_type": "varchar(20)",
           "default": {
             "kind": "none"
@@ -218,8 +267,10 @@
         {
           "auto_now": false,
           "auto_now_add": false,
+          "choices": null,
           "class": "django.db.models.EmailField",
           "column": "to",
+          "db_default": false,
           "db_type": "varchar(254)",
           "default": {
             "kind": "none"
@@ -236,8 +287,10 @@
         {
           "auto_now": false,
           "auto_now_add": false,
+          "choices": null,
           "class": "django.db.models.ForeignKey",
           "column": "invitation_id",
+          "db_default": false,
           "db_type": "bigint",
           "default": {
             "kind": "none"
@@ -254,8 +307,10 @@
         {
           "auto_now": false,
           "auto_now_add": false,
+          "choices": null,
           "class": "django.db.models.CharField",
           "column": "token",
+          "db_default": true,
           "db_type": "varchar(43)",
           "default": {
             "kind": "none"
@@ -272,8 +327,10 @@
         {
           "auto_now": false,
           "auto_now_add": true,
+          "choices": null,
           "class": "django.db.models.DateTimeField",
           "column": "created",
+          "db_default": true,
           "db_type": "timestamp with time zone",
           "default": {
             "kind": "none"
@@ -290,8 +347,10 @@
         {
           "auto_now": false,
           "auto_now_add": false,
+          "choices": null,
           "class": "django.db.models.DateTimeField",
           "column": "sent_at",
+          "db_default": false,
           "db_type": "timestamp with time zone",
           "default": {
             "kind": "none"
@@ -308,8 +367,10 @@
         {
           "auto_now": false,
           "auto_now_add": false,
+          "choices": null,
           "class": "django.db.models.PositiveSmallIntegerField",
           "column": "attempts",
+          "db_default": true,
           "db_type": "smallint",
           "default": {
             "kind": "constant",
@@ -327,8 +388,10 @@
         {
           "auto_now": false,
           "auto_now_add": false,
+          "choices": null,
           "class": "django.db.models.DateTimeField",
           "column": "retry_at",
+          "db_default": false,
           "db_type": "timestamp with time zone",
           "default": {
             "kind": "none"
@@ -345,8 +408,10 @@
         {
           "auto_now": false,
           "auto_now_add": false,
+          "choices": null,
           "class": "django.db.models.CharField",
           "column": "last_error",
+          "db_default": true,
           "db_type": "varchar(100)",
           "default": {
             "kind": "none"
@@ -401,12 +466,20 @@
       "app": "auth",
       "auto_created": false,
       "check_constraints": [],
+      "excluded": [
+        {
+          "column": "last_login",
+          "name": "last_login"
+        }
+      ],
       "fields": [
         {
           "auto_now": false,
           "auto_now_add": false,
+          "choices": null,
           "class": "django.db.models.AutoField",
           "column": "id",
+          "db_default": false,
           "db_type": "integer",
           "default": {
             "kind": "none"
@@ -423,8 +496,10 @@
         {
           "auto_now": false,
           "auto_now_add": false,
+          "choices": null,
           "class": "django.db.models.CharField",
           "column": "password",
+          "db_default": false,
           "db_type": "varchar(128)",
           "default": {
             "kind": "none"
@@ -441,26 +516,10 @@
         {
           "auto_now": false,
           "auto_now_add": false,
-          "class": "django.db.models.DateTimeField",
-          "column": "last_login",
-          "db_type": "timestamp with time zone",
-          "default": {
-            "kind": "none"
-          },
-          "max_length": null,
-          "name": "last_login",
-          "null": true,
-          "pk": false,
-          "sample": null,
-          "secret": false,
-          "target_class": null,
-          "unique": false
-        },
-        {
-          "auto_now": false,
-          "auto_now_add": false,
+          "choices": null,
           "class": "django.db.models.BooleanField",
           "column": "is_superuser",
+          "db_default": false,
           "db_type": "boolean",
           "default": {
             "kind": "constant",
@@ -478,8 +537,10 @@
         {
           "auto_now": false,
           "auto_now_add": false,
+          "choices": null,
           "class": "django.db.models.CharField",
           "column": "username",
+          "db_default": false,
           "db_type": "varchar(150)",
           "default": {
             "kind": "none"
@@ -496,8 +557,10 @@
         {
           "auto_now": false,
           "auto_now_add": false,
+          "choices": null,
           "class": "django.db.models.CharField",
           "column": "first_name",
+          "db_default": false,
           "db_type": "varchar(150)",
           "default": {
             "kind": "none"
@@ -514,8 +577,10 @@
         {
           "auto_now": false,
           "auto_now_add": false,
+          "choices": null,
           "class": "django.db.models.CharField",
           "column": "last_name",
+          "db_default": false,
           "db_type": "varchar(150)",
           "default": {
             "kind": "none"
@@ -532,8 +597,10 @@
         {
           "auto_now": false,
           "auto_now_add": false,
+          "choices": null,
           "class": "django.db.models.EmailField",
           "column": "email",
+          "db_default": false,
           "db_type": "varchar(254)",
           "default": {
             "kind": "none"
@@ -550,8 +617,10 @@
         {
           "auto_now": false,
           "auto_now_add": false,
+          "choices": null,
           "class": "django.db.models.BooleanField",
           "column": "is_staff",
+          "db_default": false,
           "db_type": "boolean",
           "default": {
             "kind": "constant",
@@ -569,8 +638,10 @@
         {
           "auto_now": false,
           "auto_now_add": false,
+          "choices": null,
           "class": "django.db.models.BooleanField",
           "column": "is_active",
+          "db_default": false,
           "db_type": "boolean",
           "default": {
             "kind": "constant",
@@ -588,8 +659,10 @@
         {
           "auto_now": false,
           "auto_now_add": false,
+          "choices": null,
           "class": "django.db.models.DateTimeField",
           "column": "date_joined",
+          "db_default": false,
           "db_type": "timestamp with time zone",
           "default": {
             "kind": "callable",
@@ -610,13 +683,15 @@
           "column": null,
           "kind": "many_to_many",
           "name": "groups",
-          "to": "auth.Group"
+          "to": "auth.Group",
+          "to_field": null
         },
         {
           "column": null,
           "kind": "many_to_many",
           "name": "user_permissions",
-          "to": "auth.Permission"
+          "to": "auth.Permission",
+          "to_field": null
         }
       ],
       "managed": true,
@@ -656,12 +731,15 @@
       "app": "families",
       "auto_created": false,
       "check_constraints": [],
+      "excluded": [],
       "fields": [
         {
           "auto_now": false,
           "auto_now_add": false,
+          "choices": null,
           "class": "django.db.models.BigAutoField",
           "column": "id",
+          "db_default": false,
           "db_type": "bigint",
           "default": {
             "kind": "none"
@@ -678,8 +756,10 @@
         {
           "auto_now": false,
           "auto_now_add": false,
+          "choices": null,
           "class": "django.db.models.CharField",
           "column": "name",
+          "db_default": false,
           "db_type": "varchar(100)",
           "default": {
             "kind": "none"
@@ -748,12 +828,15 @@
           "name": "invitation_token_hash_is_64_characters"
         }
       ],
+      "excluded": [],
       "fields": [
         {
           "auto_now": false,
           "auto_now_add": false,
+          "choices": null,
           "class": "django.db.models.BigAutoField",
           "column": "id",
+          "db_default": false,
           "db_type": "bigint",
           "default": {
             "kind": "none"
@@ -770,8 +853,10 @@
         {
           "auto_now": false,
           "auto_now_add": false,
+          "choices": null,
           "class": "django.db.models.ForeignKey",
           "column": "family_id",
+          "db_default": false,
           "db_type": "bigint",
           "default": {
             "kind": "none"
@@ -788,8 +873,10 @@
         {
           "auto_now": false,
           "auto_now_add": false,
+          "choices": null,
           "class": "django.db.models.EmailField",
           "column": "email",
+          "db_default": false,
           "db_type": "varchar(254)",
           "default": {
             "kind": "none"
@@ -806,8 +893,21 @@
         {
           "auto_now": false,
           "auto_now_add": false,
+          "choices": {
+            "values": [
+              [
+                "parent",
+                "Parent"
+              ],
+              [
+                "child",
+                "Child"
+              ]
+            ]
+          },
           "class": "django.db.models.CharField",
           "column": "role",
+          "db_default": false,
           "db_type": "varchar(10)",
           "default": {
             "kind": "constant",
@@ -825,8 +925,10 @@
         {
           "auto_now": false,
           "auto_now_add": false,
+          "choices": null,
           "class": "django.db.models.ForeignKey",
           "column": "invited_by_id",
+          "db_default": false,
           "db_type": "integer",
           "default": {
             "kind": "none"
@@ -843,8 +945,10 @@
         {
           "auto_now": false,
           "auto_now_add": false,
+          "choices": null,
           "class": "django.db.models.CharField",
           "column": "token_hash",
+          "db_default": false,
           "db_type": "varchar(64)",
           "default": {
             "kind": "none"
@@ -864,8 +968,10 @@
         {
           "auto_now": false,
           "auto_now_add": true,
+          "choices": null,
           "class": "django.db.models.DateTimeField",
           "column": "created",
+          "db_default": true,
           "db_type": "timestamp with time zone",
           "default": {
             "kind": "none"
@@ -882,8 +988,10 @@
         {
           "auto_now": false,
           "auto_now_add": false,
+          "choices": null,
           "class": "django.db.models.DateTimeField",
           "column": "expires",
+          "db_default": true,
           "db_type": "timestamp with time zone",
           "default": {
             "kind": "none"
@@ -900,8 +1008,10 @@
         {
           "auto_now": false,
           "auto_now_add": false,
+          "choices": null,
           "class": "django.db.models.ForeignKey",
           "column": "accepted_by_id",
+          "db_default": false,
           "db_type": "integer",
           "default": {
             "kind": "none"
@@ -918,8 +1028,10 @@
         {
           "auto_now": false,
           "auto_now_add": false,
+          "choices": null,
           "class": "django.db.models.DateTimeField",
           "column": "accepted_at",
+          "db_default": false,
           "db_type": "timestamp with time zone",
           "default": {
             "kind": "none"
@@ -936,8 +1048,10 @@
         {
           "auto_now": false,
           "auto_now_add": false,
+          "choices": null,
           "class": "django.db.models.DateTimeField",
           "column": "revoked_at",
+          "db_default": false,
           "db_type": "timestamp with time zone",
           "default": {
             "kind": "none"
@@ -960,8 +1074,11 @@
           "database": "none",
           "kind": "shared",
           "name": "is_pending",
+          "nullable": false,
+          "params": false,
           "returns": "bool",
           "rust": "generated",
+          "takes_store": false,
           "tree": {
             "args": [
               {
@@ -994,7 +1111,8 @@
             "fn": "and",
             "op": "bool",
             "type": "bool"
-          }
+          },
+          "value": "bool"
         }
       ],
       "name": "Invitation",
@@ -1062,12 +1180,15 @@
       "app": "families",
       "auto_created": false,
       "check_constraints": [],
+      "excluded": [],
       "fields": [
         {
           "auto_now": false,
           "auto_now_add": false,
+          "choices": null,
           "class": "django.db.models.BigAutoField",
           "column": "id",
+          "db_default": false,
           "db_type": "bigint",
           "default": {
             "kind": "none"
@@ -1084,8 +1205,10 @@
         {
           "auto_now": false,
           "auto_now_add": false,
+          "choices": null,
           "class": "django.db.models.ForeignKey",
           "column": "family_id",
+          "db_default": false,
           "db_type": "bigint",
           "default": {
             "kind": "none"
@@ -1102,8 +1225,10 @@
         {
           "auto_now": false,
           "auto_now_add": false,
+          "choices": null,
           "class": "django.db.models.ForeignKey",
           "column": "user_id",
+          "db_default": false,
           "db_type": "integer",
           "default": {
             "kind": "none"
@@ -1120,8 +1245,21 @@
         {
           "auto_now": false,
           "auto_now_add": false,
+          "choices": {
+            "values": [
+              [
+                "parent",
+                "Parent"
+              ],
+              [
+                "child",
+                "Child"
+              ]
+            ]
+          },
           "class": "django.db.models.CharField",
           "column": "role",
+          "db_default": false,
           "db_type": "varchar(10)",
           "default": {
             "kind": "none"
@@ -1144,8 +1282,11 @@
           "database": "none",
           "kind": "shared",
           "name": "is_organiser",
+          "nullable": false,
+          "params": false,
           "returns": "bool",
           "rust": "generated",
+          "takes_store": false,
           "tree": {
             "fn": "==",
             "l": {
@@ -1161,7 +1302,8 @@
               "value": "parent"
             },
             "type": "bool"
-          }
+          },
+          "value": "bool"
         }
       ],
       "name": "Membership",
@@ -1227,12 +1369,15 @@
           "name": "todo_due_is_a_date_django_reads"
         }
       ],
+      "excluded": [],
       "fields": [
         {
           "auto_now": false,
           "auto_now_add": false,
+          "choices": null,
           "class": "django.db.models.BigAutoField",
           "column": "id",
+          "db_default": false,
           "db_type": "bigint",
           "default": {
             "kind": "none"
@@ -1249,8 +1394,10 @@
         {
           "auto_now": false,
           "auto_now_add": false,
+          "choices": null,
           "class": "django.db.models.ForeignKey",
           "column": "list_id",
+          "db_default": false,
           "db_type": "bigint",
           "default": {
             "kind": "none"
@@ -1267,8 +1414,10 @@
         {
           "auto_now": false,
           "auto_now_add": false,
+          "choices": null,
           "class": "django.db.models.CharField",
           "column": "title",
+          "db_default": false,
           "db_type": "varchar(200)",
           "default": {
             "kind": "none"
@@ -1285,8 +1434,10 @@
         {
           "auto_now": false,
           "auto_now_add": false,
+          "choices": null,
           "class": "django.db.models.BooleanField",
           "column": "done",
+          "db_default": false,
           "db_type": "boolean",
           "default": {
             "kind": "constant",
@@ -1304,8 +1455,10 @@
         {
           "auto_now": false,
           "auto_now_add": false,
+          "choices": null,
           "class": "django.db.models.DateField",
           "column": "due",
+          "db_default": false,
           "db_type": "date",
           "default": {
             "kind": "none"
@@ -1322,8 +1475,10 @@
         {
           "auto_now": false,
           "auto_now_add": false,
+          "choices": null,
           "class": "django.db.models.ForeignKey",
           "column": "assigned_to_id",
+          "db_default": false,
           "db_type": "integer",
           "default": {
             "kind": "none"
@@ -1340,8 +1495,10 @@
         {
           "auto_now": false,
           "auto_now_add": false,
+          "choices": null,
           "class": "django.db.models.ForeignKey",
           "column": "created_by_id",
+          "db_default": false,
           "db_type": "integer",
           "default": {
             "kind": "none"
@@ -1358,8 +1515,10 @@
         {
           "auto_now": false,
           "auto_now_add": true,
+          "choices": null,
           "class": "django.db.models.DateTimeField",
           "column": "created",
+          "db_default": true,
           "db_type": "timestamp with time zone",
           "default": {
             "kind": "none"
@@ -1376,8 +1535,10 @@
         {
           "auto_now": true,
           "auto_now_add": false,
+          "choices": null,
           "class": "django.db.models.DateTimeField",
           "column": "updated",
+          "db_default": true,
           "db_type": "timestamp with time zone",
           "default": {
             "kind": "none"
@@ -1399,9 +1560,188 @@
         {
           "database": "none",
           "kind": "shared",
-          "name": "label",
+          "name": "cleaned_title",
+          "nullable": false,
+          "params": false,
           "returns": "str",
           "rust": "generated",
+          "takes_store": false,
+          "tree": {
+            "args": [],
+            "fn": "strip",
+            "op": "call",
+            "type": "str",
+            "x": {
+              "class": "django.db.models.CharField",
+              "name": "title",
+              "op": "field",
+              "type": "str"
+            }
+          },
+          "value": "str"
+        },
+        {
+          "database": "none",
+          "kind": "shared",
+          "name": "title_problem",
+          "nullable": true,
+          "params": false,
+          "returns": "str | None",
+          "rust": "generated",
+          "takes_store": false,
+          "tree": {
+            "else": {
+              "else": {
+                "else": {
+                  "op": "lit",
+                  "type": {
+                    "optional": "str"
+                  },
+                  "value": null
+                },
+                "op": "if",
+                "test": {
+                  "args": [
+                    {
+                      "args": [
+                        {
+                          "op": "lit",
+                          "type": "str",
+                          "value": "\u0000"
+                        }
+                      ],
+                      "fn": "contains",
+                      "op": "call",
+                      "type": "bool",
+                      "x": {
+                        "class": "django.db.models.CharField",
+                        "name": "title",
+                        "op": "field",
+                        "type": "str"
+                      }
+                    },
+                    {
+                      "fn": "search",
+                      "op": "pattern",
+                      "pattern": "[\\u0001-\\u001f\\u007f-\\u009f]",
+                      "type": "bool",
+                      "x": {
+                        "class": "django.db.models.CharField",
+                        "name": "title",
+                        "op": "field",
+                        "type": "str"
+                      }
+                    }
+                  ],
+                  "fn": "or",
+                  "op": "bool",
+                  "type": "bool"
+                },
+                "then": {
+                  "op": "lit",
+                  "type": "str",
+                  "value": "title: control characters are not allowed"
+                },
+                "type": {
+                  "optional": "str"
+                }
+              },
+              "op": "if",
+              "test": {
+                "args": [
+                  {
+                    "op": "not",
+                    "type": "bool",
+                    "x": {
+                      "fn": "search",
+                      "op": "pattern",
+                      "pattern": "[^\\u0009-\\u000d\\u001c- \\u0085   -     　­͏؜᠎​-‏‪-‮⁠-⁤⁦-⁯﻿]",
+                      "type": "bool",
+                      "x": {
+                        "class": "django.db.models.CharField",
+                        "name": "title",
+                        "op": "field",
+                        "type": "str"
+                      }
+                    }
+                  },
+                  {
+                    "fn": ">",
+                    "l": {
+                      "args": [],
+                      "fn": "len",
+                      "op": "call",
+                      "type": "int",
+                      "x": {
+                        "class": "django.db.models.CharField",
+                        "name": "title",
+                        "op": "field",
+                        "type": "str"
+                      }
+                    },
+                    "op": "cmp",
+                    "r": {
+                      "op": "lit",
+                      "type": "int",
+                      "value": 200
+                    },
+                    "type": "bool"
+                  }
+                ],
+                "fn": "or",
+                "op": "bool",
+                "type": "bool"
+              },
+              "then": {
+                "op": "fmt",
+                "parts": [
+                  "title: 1 to ",
+                  {
+                    "op": "lit",
+                    "type": "int",
+                    "value": 200
+                  },
+                  " characters, not counting spaces at the ends"
+                ],
+                "type": "str"
+              },
+              "type": {
+                "optional": "str"
+              }
+            },
+            "op": "if",
+            "test": {
+              "fn": "search",
+              "op": "pattern",
+              "pattern": "^[\\u0009-\\u000d\\u001c- \\u0085   -     　]|[\\u0009-\\u000d\\u001c- \\u0085   -     　]\\Z",
+              "type": "bool",
+              "x": {
+                "class": "django.db.models.CharField",
+                "name": "title",
+                "op": "field",
+                "type": "str"
+              }
+            },
+            "then": {
+              "op": "lit",
+              "type": "str",
+              "value": "title: no space at its ends"
+            },
+            "type": {
+              "optional": "str"
+            }
+          },
+          "value": "str"
+        },
+        {
+          "database": "none",
+          "kind": "shared",
+          "name": "label",
+          "nullable": false,
+          "params": false,
+          "returns": "str",
+          "rust": "generated",
+          "takes_store": false,
           "tree": {
             "else": {
               "class": "django.db.models.CharField",
@@ -1430,14 +1770,18 @@
               "type": "str"
             },
             "type": "str"
-          }
+          },
+          "value": "str"
         },
         {
           "database": "none",
           "kind": "shared",
           "name": "is_assigned",
+          "nullable": false,
+          "params": false,
           "returns": "bool",
           "rust": "generated",
+          "takes_store": false,
           "tree": {
             "negate": true,
             "op": "is_none",
@@ -1450,7 +1794,8 @@
                 "optional": "int"
               }
             }
-          }
+          },
+          "value": "bool"
         }
       ],
       "name": "Todo",
@@ -1538,12 +1883,15 @@
           "name": "todolist_title_has_no_control_character"
         }
       ],
+      "excluded": [],
       "fields": [
         {
           "auto_now": false,
           "auto_now_add": false,
+          "choices": null,
           "class": "django.db.models.BigAutoField",
           "column": "id",
+          "db_default": false,
           "db_type": "bigint",
           "default": {
             "kind": "none"
@@ -1560,8 +1908,10 @@
         {
           "auto_now": false,
           "auto_now_add": false,
+          "choices": null,
           "class": "django.db.models.ForeignKey",
           "column": "family_id",
+          "db_default": false,
           "db_type": "bigint",
           "default": {
             "kind": "none"
@@ -1578,8 +1928,10 @@
         {
           "auto_now": false,
           "auto_now_add": false,
+          "choices": null,
           "class": "django.db.models.CharField",
           "column": "title",
+          "db_default": false,
           "db_type": "varchar(200)",
           "default": {
             "kind": "none"
@@ -1596,8 +1948,10 @@
         {
           "auto_now": false,
           "auto_now_add": false,
+          "choices": null,
           "class": "django.db.models.ForeignKey",
           "column": "created_by_id",
+          "db_default": false,
           "db_type": "integer",
           "default": {
             "kind": "none"
@@ -1614,8 +1968,10 @@
         {
           "auto_now": false,
           "auto_now_add": true,
+          "choices": null,
           "class": "django.db.models.DateTimeField",
           "column": "created",
+          "db_default": true,
           "db_type": "timestamp with time zone",
           "default": {
             "kind": "none"
@@ -1635,8 +1991,190 @@
       "many_to_many": [],
       "members": [
         {
+          "database": "none",
+          "kind": "shared",
+          "name": "cleaned_title",
+          "nullable": false,
+          "params": false,
+          "returns": "str",
+          "rust": "generated",
+          "takes_store": false,
+          "tree": {
+            "args": [],
+            "fn": "strip",
+            "op": "call",
+            "type": "str",
+            "x": {
+              "class": "django.db.models.CharField",
+              "name": "title",
+              "op": "field",
+              "type": "str"
+            }
+          },
+          "value": "str"
+        },
+        {
+          "database": "none",
+          "kind": "shared",
+          "name": "title_problem",
+          "nullable": true,
+          "params": false,
+          "returns": "str | None",
+          "rust": "generated",
+          "takes_store": false,
+          "tree": {
+            "else": {
+              "else": {
+                "else": {
+                  "op": "lit",
+                  "type": {
+                    "optional": "str"
+                  },
+                  "value": null
+                },
+                "op": "if",
+                "test": {
+                  "args": [
+                    {
+                      "args": [
+                        {
+                          "op": "lit",
+                          "type": "str",
+                          "value": "\u0000"
+                        }
+                      ],
+                      "fn": "contains",
+                      "op": "call",
+                      "type": "bool",
+                      "x": {
+                        "class": "django.db.models.CharField",
+                        "name": "title",
+                        "op": "field",
+                        "type": "str"
+                      }
+                    },
+                    {
+                      "fn": "search",
+                      "op": "pattern",
+                      "pattern": "[\\u0001-\\u001f\\u007f-\\u009f]",
+                      "type": "bool",
+                      "x": {
+                        "class": "django.db.models.CharField",
+                        "name": "title",
+                        "op": "field",
+                        "type": "str"
+                      }
+                    }
+                  ],
+                  "fn": "or",
+                  "op": "bool",
+                  "type": "bool"
+                },
+                "then": {
+                  "op": "lit",
+                  "type": "str",
+                  "value": "title: control characters are not allowed"
+                },
+                "type": {
+                  "optional": "str"
+                }
+              },
+              "op": "if",
+              "test": {
+                "args": [
+                  {
+                    "op": "not",
+                    "type": "bool",
+                    "x": {
+                      "fn": "search",
+                      "op": "pattern",
+                      "pattern": "[^\\u0009-\\u000d\\u001c- \\u0085   -     　­͏؜᠎​-‏‪-‮⁠-⁤⁦-⁯﻿]",
+                      "type": "bool",
+                      "x": {
+                        "class": "django.db.models.CharField",
+                        "name": "title",
+                        "op": "field",
+                        "type": "str"
+                      }
+                    }
+                  },
+                  {
+                    "fn": ">",
+                    "l": {
+                      "args": [],
+                      "fn": "len",
+                      "op": "call",
+                      "type": "int",
+                      "x": {
+                        "class": "django.db.models.CharField",
+                        "name": "title",
+                        "op": "field",
+                        "type": "str"
+                      }
+                    },
+                    "op": "cmp",
+                    "r": {
+                      "op": "lit",
+                      "type": "int",
+                      "value": 200
+                    },
+                    "type": "bool"
+                  }
+                ],
+                "fn": "or",
+                "op": "bool",
+                "type": "bool"
+              },
+              "then": {
+                "op": "fmt",
+                "parts": [
+                  "title: 1 to ",
+                  {
+                    "op": "lit",
+                    "type": "int",
+                    "value": 200
+                  },
+                  " characters, not counting spaces at the ends"
+                ],
+                "type": "str"
+              },
+              "type": {
+                "optional": "str"
+              }
+            },
+            "op": "if",
+            "test": {
+              "fn": "search",
+              "op": "pattern",
+              "pattern": "^[\\u0009-\\u000d\\u001c- \\u0085   -     　]|[\\u0009-\\u000d\\u001c- \\u0085   -     　]\\Z",
+              "type": "bool",
+              "x": {
+                "class": "django.db.models.CharField",
+                "name": "title",
+                "op": "field",
+                "type": "str"
+              }
+            },
+            "then": {
+              "op": "lit",
+              "type": "str",
+              "value": "title: no space at its ends"
+            },
+            "type": {
+              "optional": "str"
+            }
+          },
+          "value": "str"
+        },
+        {
           "kind": "expression",
           "name": "open_count",
+          "reads": [
+            "todos.Todo.done",
+            "todos.Todo.id",
+            "todos.Todo.list_id",
+            "todos.TodoList.id"
+          ],
           "returns": "int",
           "rust": "generated",
           "sql": "(SELECT COUNT(\"U1\".\"id\") FILTER (WHERE (NOT \"U1\".\"done\")) AS \"_v\" FROM \"todos_todolist\" \"U0\" LEFT OUTER JOIN \"todos_todo\" \"U1\" ON (\"U0\".\"id\" = \"U1\".\"list_id\") WHERE \"U0\".\"id\" = (\"todos_todolist\".\"id\") GROUP BY \"U0\".\"id\")"
@@ -1694,7 +2232,7 @@
     }
   ],
   "schema": {
-    "hash": "bf0c401be84d02c8aed654f81139e83eedda6b007b413b70498bd074eddfe734",
+    "hash": "e691a6c6b0f430726bf1769fa1de8944f5becc8a363fa76d1f61a71e3b438cd6",
     "migrations": {
       "accounts": [
         "0001_initial",
@@ -1726,7 +2264,8 @@
         "0002_db_defaults_and_plain_ordering",
         "0003_clean_titles",
         "0004_title_and_due_rules",
-        "0005_unassign_when_a_membership_ends"
+        "0005_unassign_when_a_membership_ends",
+        "0006_space_at_an_end_by_z"
       ]
     },
     "replaced": {}

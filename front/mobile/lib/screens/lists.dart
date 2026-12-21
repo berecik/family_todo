@@ -1,8 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../src/rust/error.dart';
+import '../account.dart';
+import '../generated/models.dart';
+import '../generated/scope.dart';
+import '../src/rust/generated/error.dart';
+import '../src/rust/generated/views.dart';
 import '../src/rust/views.dart';
-import '../state.dart';
 import '../theme.dart';
 import 'people.dart';
 import 'todos.dart';
@@ -24,15 +27,16 @@ class _ListsScreenState extends State<ListsScreen> {
   Future<void> _refresh() async {
     setState(() => _error = null);
     try {
-      await AppScope.of(context).refresh();
-    } on ProviderError catch (error) {
-      if (mounted) setState(() => _error = visible(error));
+      // a write of nothing: every read runs again (and the service is asked who is signed in)
+      await DataScope.read(context).writes.call((session) => session.me());
+    } catch (thrown) {
+      if (mounted) setState(() => _error = visible(thrown));
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final state = AppScope.of(context);
+    final state = AccountScope.of(context);
     final user = state.user;
     return Scaffold(
       appBar: AppBar(
@@ -61,10 +65,11 @@ class _ListsScreenState extends State<ListsScreen> {
       ),
       body: RefreshIndicator(
         onRefresh: _refresh,
-        child: ReadBuilder<List<Family>>(
-          read: (provider) => provider.families(),
-          builder: (context, families, error) {
-            final shown = _error ?? error;
+        child: Reading(
+          create: (data) => QueryListing(data, Family.objects),
+          builder: (context, listing) {
+            final families = listing.rows;
+            final shown = _error ?? listing.error;
             return ListView(
               physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.fromLTRB(16, 20, 16, 40),
@@ -110,7 +115,7 @@ class _ListsScreenState extends State<ListsScreen> {
                     ),
                   ),
                 ],
-                for (final family in families ?? const <Family>[])
+                for (final family in families ?? const <FamilyView>[])
                   _FamilyLists(key: ValueKey(family.id), family: family),
               ],
             );
@@ -137,7 +142,7 @@ class _OfferState extends State<_Offer> {
 
   @override
   Widget build(BuildContext context) {
-    final state = AppScope.of(context);
+    final state = AccountScope.of(context);
     return Sheet(
       padding: const EdgeInsets.all(16),
       child: Column(
@@ -180,14 +185,17 @@ class _OfferState extends State<_Offer> {
 class _FamilyLists extends StatelessWidget {
   const _FamilyLists({super.key, required this.family});
 
-  final Family family;
+  final FamilyView family;
 
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
-    return ReadBuilder<List<TodoList>>(
-      read: (provider) => provider.lists(familyId: family.id),
-      builder: (context, lists, error) => Column(
+    return Reading(
+      create: (data) => QueryListing(
+        data,
+        TodoList.objects.filter(TodoList.fields.familyId.exact(family.id)),
+      ),
+      builder: (context, listing) => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
@@ -221,12 +229,12 @@ class _FamilyLists extends StatelessWidget {
               ],
             ),
           ),
-          if (error != null) ErrorNotice(error.message),
-          if (lists != null && lists.isEmpty)
+          if (listing.error case final error?) ErrorNotice(error.message),
+          if (listing.rows case final lists? when lists.isEmpty)
             const Sheet(
               child: Text('No lists yet. A parent can add one in the admin.'),
             ),
-          for (final list in lists ?? const <TodoList>[])
+          for (final list in listing.rows ?? const <TodoListView>[])
             Padding(
               padding: const EdgeInsets.only(bottom: 10),
               child: Material(
@@ -261,7 +269,7 @@ class _FamilyLists extends StatelessWidget {
                           ),
                         ),
                         Pill(
-                          openText(list.openCount),
+                          openText(list.openCount.toInt()),
                           quiet: list.openCount == 0,
                         ),
                       ],

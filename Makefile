@@ -4,6 +4,7 @@
 BACKEND = cd backend && DEBUG=$${DEBUG:-1} uv run
 
 .PHONY: up down migrate test test-backend test-api clean-test-dbs run-backend run-api admin seed purge-tokens bridge bridge-check demo demo-reset demo-check destroy-database-of-every-checkout \
+	front-provider front-provider-check front-bindings \
 	front-wasm front-web front-web-build front-mobile front-mobile-bindings front-test front-provider-targets \
 	front-test-stack front-e2e front-mobile-e2e
 
@@ -71,10 +72,12 @@ bridge: migrate
 	$(BRIDGE) export --output ../contract/models.json
 	$(BRIDGE) generate --target rust --out ../models_rs --crate-name family-todo-models
 
-# Exit 1 when the committed files are not what the models give.
+# Exit 1 when the committed files are not what the models give (the fronts' too).
 bridge-check: migrate
 	$(BRIDGE) export --output ../contract/models.json --check
 	$(BRIDGE) generate --target rust --out ../models_rs --check
+	$(FRONT_DART) --check
+	$(FRONT_TS) --check
 
 # --- The front layer (front/): one Rust provider, the React app (WebAssembly), the Flutter app.
 # Needs Node, wasm-pack, Flutter and flutter_rust_bridge_codegen 2.11.1 (README, "The front layer").
@@ -84,7 +87,35 @@ MOBILE = cd front/mobile &&
 # migrated and seeded by Django, and the Rust service on it (front/scripts/with-stack.sh).
 STACK = front/scripts/with-stack.sh
 
-# The provider as WebAssembly, with its TypeScript types, into front/web/src/wasm/.
+# The fronts' generated code, from the same description as models_rs/ (after `make bridge`), in
+# the order flutter_rust_bridge needs: 1. the provider's src/generated/ (src/custom/ is created
+# once, then Family Todo's) with the Dart over it (front/mobile/lib/generated/), 2. the same
+# provider with the TypeScript over it (front/web/src/generated/, typed against the wasm-pack
+# build `npm run wasm` makes), 3. the bindings: flutter_rust_bridge_codegen reads the provider's
+# src/generated/data.rs and src/custom/app.rs and writes front/mobile/lib/src/rust/ and
+# front/provider/src/frb_generated.rs, 4. the WebAssembly build. All of it is committed but the
+# WebAssembly (front/web/src/wasm/), and `make front-provider-check` (in `bridge-check`) fails on
+# a drift of 1 and 2. Needs flutter_rust_bridge_codegen 2.11.1 with rustfmt, and wasm-pack.
+FRONT_DART = $(BRIDGE) generate --target dart --provider ../front/provider \
+	--out ../front/mobile/lib/generated
+FRONT_TS = $(BRIDGE) generate --target typescript --provider ../front/provider \
+	--out ../front/web/src/generated --wasm-module ../wasm/family_todo_front
+
+front-provider: migrate
+	$(FRONT_DART)
+	$(FRONT_TS)
+
+front-provider-check: migrate
+	$(FRONT_DART) --check
+	$(FRONT_TS) --check
+
+# 1 to 4, after a model, a listed member or an own function of the provider changed.
+front-bindings: front-provider
+	$(MAKE) front-mobile-bindings
+	$(MAKE) front-wasm
+
+# The provider as WebAssembly, with its TypeScript types: the page's build into
+# front/web/src/wasm/, and the nodejs build the unit tests run on into front/web/src/wasm-node/.
 front-wasm:
 	$(WEB) npm install && npm run wasm
 
@@ -100,7 +131,8 @@ front-web-build: front-wasm
 front-mobile:
 	$(MOBILE) flutter run $(if $(DEVICE),-d $(DEVICE)) $(if $(API_URL),--dart-define=API_URL=$(API_URL))
 
-# The Dart bindings and front/provider/src/frb_generated.rs, after the provider's API changed.
+# 3 alone: the Dart bindings and front/provider/src/frb_generated.rs, after an own function of the
+# provider (src/custom/app.rs) changed; after a model changed, `make front-bindings`.
 front-mobile-bindings:
 	$(MOBILE) flutter_rust_bridge_codegen generate
 

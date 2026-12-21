@@ -46,7 +46,7 @@ Instructions for coding agents working in this repository.
   an id that is no longer the link that waits (another link was opened since); a link that
   waits is forgotten when its session ends (logout, a refused token, another sign-in), and only
   a link opened while nobody was signed in is kept through that first sign-in
-  (`front/provider/src/inner.rs`; never keep a link's token in a front).
+  (`front/provider/src/account.rs`; never keep a link's token in a front).
 - **Password login is staff's** (`PASSWORD_LOGIN=staff`, the API's default): a member is refused
   with the answer and the work of a wrong password. `PASSWORD_LOGIN=all` exists for the demo, the
   tests and `make run-api`, and the API takes it only with `DEBUG=1`. Never set either in a
@@ -66,25 +66,36 @@ Instructions for coding agents working in this repository.
   member gets nothing by a query, an insert, an update that moves a row, a delete and a condition
   across a relation. Endpoints are for what is not data (they send mail, use a link once, sign in).
   Never put a token in a URL: it is on the upgrade request (header, or subprotocol in a browser).
-- **A connection of the data API checks its session before every request** (`Guarded` in
-  `api/src/data.rs`): keep it so. The caller of `serve` is fixed for a connection, so without it a
-  logout, a changed password or a family left would hold only for the next connection.
+  The upgrade is the library's contract with the fronts (django_orm_bridge's `new-layer rust-api`
+  scaffold): `DATA_SUBPROTOCOL`, the token from `Authorization: Bearer` or the
+  `TOKEN_SUBPROTOCOL_PREFIX` entry (base64url), the header winning; a page's refusals are an
+  accepted upgrade closed with 4401, 4429 or 1013. Keep it the library's: the generated fronts
+  speak exactly that.
+- **A connection of the data API checks its session before every request** (`data::Session`, the
+  bridge's `remote::Caller` given to `serve_with`, one statement): keep it so, or a logout, a
+  changed password or a family left would hold only for the next connection. A check that cannot
+  be made (the database) refuses that request `unavailable` and never ends the session.
 - **What a row may be is Django's to say**, because a front writes rows directly: a rule about a
   value is not put in a Rust handler or in a front alone. The title's rule is
-  `backend/todos/titles.py` (the constraints and `clean()` are made from it);
-  `models_rs/src/custom/todos/todo.rs` (`clean_title`) repeats it by hand for the fronts' words,
-  and `api/tests/api/schema.rs` fails when the two differ: change them together, and add a
-  migration for the constraints.
+  `backend/todos/titles.py`: its `@shared` members (`Titled`: `cleaned_title`, `title_problem`)
+  are generated into `models_rs/` for the service and the fronts, and the constraints and
+  `clean()` are made from the same patterns; `api/tests/api/schema.rs` runs the generated members
+  against Django's. Never write the rule again by hand in Rust or in a front: change it in Django,
+  `make bridge`, and add a migration for the constraints. A pattern ends with `\Z`, never `$`.
 - **A migration that adds a constraint cleans or names the rows first** (`todos.0003`): the Rust
   service does not start without the migrations, so one that fails with a bare `IntegrityError`
   blocks a deployment with nothing to act on.
-- **A rule about a CHANGE is not a condition of the policy.** The bridge checks an update rule on
-  the row before and after, so a condition such as "assigned to a member" would freeze every row
-  that does not meet it already. Such rules are `policy::Ruled` (the store the data API serves):
-  the new assignee is a member, a todo stays in its family. A row that breaks an invariant must
-  stay repairable through the data API.
-- **The data API's limits** (`DATA_*`, `api/src/config.rs`) are taken per frame, before anything
-  is asked of the database: a frame over the rate is never handed to `serve`.
+- **A rule about what a write may make of a todo is asked inside the write's unit**
+  (`policy::Ruled`, the store the data API serves): a todo stays in its family when it moves to
+  another list, and a NEW assignee is a member of its family, both read locked from the database
+  in the write's transaction. Not the policy's conditions: those are built from the check before
+  the request, and a list an admin moves or a member who leaves in between would let a todo
+  cross families or keep a stranger. The update rule is asked of the stored row and stays as
+  wide as the read rule, so a row that breaks an invariant stays repairable through the data
+  API. Do not wrap the store for any other rule.
+- **The data API's limits** (`DATA_*`, `api/src/config.rs`) are the bridge's: `Limits` for `serve`
+  (rate, idle) and `Connections` per user. `serve` takes the rate per frame before the caller or
+  the store is asked. Do not count frames or connections by hand.
 - **The service and both fronts are built from the same `models_rs/`**: the data API's handshake
   compares its schema hash. After `make bridge`, rebuild all three (`make front-wasm`, the mobile
   app); a deployment updates them together.
@@ -117,17 +128,34 @@ Instructions for coding agents working in this repository.
   (`COMMENT ON DATABASE`); keep it that way. Never `make destroy-database-of-every-checkout` or
   `docker compose down -v` without the user's word: the container is shared by every checkout.
 - Read `docs/design.md` before changing behaviour.
-- **The fronts write nothing about the data twice** (`front/`): what the app does with the data is
-  written once in `front/provider/src/app.rs`, against the generated models and a `Store`; the web
-  and mobile apps call the provider through their one layer (`front/web/src/hooks.tsx`,
-  `front/mobile/lib/state.dart`) and never declare a model, compute a decorated member's value, or
-  make a request (the providers' sign-in SDKs are the one exception: `front/web/src/signin/sdk.ts`,
-  `front/mobile/lib/signin.dart`; what they give goes straight to the provider crate). Their types are generated (`front/web/src/wasm/`, `front/mobile/lib/src/rust/`,
-  `front/provider/src/frb_generated.rs`): never edit them; after changing the provider's API run
-  `make front-mobile-bindings`. A field added to a model shown by the fronts is added to its view in
-  `front/provider/src/views.rs` (a test fails until it is).
-- **A session's answers stay in that session** (`front/provider/src/remote.rs`): the store is the
-  bridge's `RemoteStore` on one connection per session, dropped the moment the token changes;
-  anything that awaits the service works on the `Held` it took at its start and checks `still()`
-  after every await, so nothing of one user reaches the next one. A write is never sent twice.
-  The provider keeps no rows: do not add a cache there without the rule above.
+- **The fronts write nothing about the data twice** (`front/`). The provider crate
+  (`front/provider/`) is django_orm_bridge's generated provider: `src/generated/` (`Data`,
+  `DataSession`, a view and the inputs per front model, `ProviderError`) is written by
+  `make front-provider` from the same description as `models_rs/` (never edit it; `--check` in
+  `make bridge-check` fails on a drift), and `src/custom/` is Family Todo's: how it reaches the
+  service (`connect.rs`), its error texts (`messages.rs`), its own functions (`app.rs`:
+  `Data::connect`, the sign-in and the invitations, adding and renaming a todo with the title
+  rule). What the app does with the data beyond a model's operations is written once in
+  `front/provider/src/app.rs`, against the generated models and a `Store`. The web and mobile
+  apps read and write through the generated hooks and notifiers only (`front/web/src/generated/`,
+  `front/mobile/lib/generated/`; who is signed in: `front/web/src/account.tsx`,
+  `front/mobile/lib/account.dart`) and never declare a model, compute a decorated member's value
+  (the title rule too: the generated `@shared` members of a row to insert,
+  `Data::new_todo_title_problem`), or make a request (the providers' sign-in SDKs are the one exception:
+  `front/web/src/signin/sdk.ts`, `front/mobile/lib/signin.dart`; what they give goes straight to
+  the provider crate). Their types are generated (`front/web/src/generated/`,
+  `front/web/src/wasm/`, `front/mobile/lib/generated/`, `front/mobile/lib/src/rust/`,
+  `front/provider/src/frb_generated.rs`): never edit them; after a model changed run
+  `make bridge front-bindings` (generate, then flutter_rust_bridge's codegen, then wasm-pack, in
+  that order), after an own function changed `make front-mobile-bindings front-wasm`. A field of a
+  model is in its view by itself: no view is written by hand.
+- **A session's answers stay in that session.** The data is the bridge's `SessionStore` under
+  the generated `Data`: a call belongs to the session it was made in (`data.session()`, taken
+  when the call is made), and is `Superseded` once another has begun. What is not data
+  (`front/provider/src/account.rs`: sign-in, who am I, invitations, leaving) keeps the same rule:
+  an own function that is a session's is a method of `DataSession`, sends that session's token
+  (`DataSession::token`, never one a front gives) and wraps each request in
+  `DataSession::in_session`, so nothing of one user reaches the next one. Only the service's 401
+  for that token ends the session (`ProviderError::session_end`); a front starts a session with
+  `start(token)` and then `welcome()` on it. A write is never sent twice. The provider keeps no rows: do not add a cache there without
+  the rule above.

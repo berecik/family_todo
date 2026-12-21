@@ -1,120 +1,30 @@
-//! What the app does with the data, written once, against the generated models and whatever
-//! store is given: `MemoryStore` in the tests here, the service's data API behind
-//! [`crate::remote`] in the fronts. Nothing here knows a URL, and no value of a decorated member
-//! is computed here: each is read from the generated member.
+//! What the app does with the data beyond a model's own operations (which are generated:
+//! `crate::generated::data`), written once, against the generated models and whatever store is
+//! given: the session's store of the service, or rows in memory. Nothing here knows a URL, and
+//! no value of a decorated member is computed here: each is read from the generated member.
 
-use django_orm_bridge::{Store, StoreError};
+use django_orm_bridge::Store;
 use family_todo_models::auth::user;
 use family_todo_models::families::family::{self, FamilyLike};
 use family_todo_models::families::membership::MembershipShared;
 use family_todo_models::todos::todo;
-use family_todo_models::todos::todo_list::{self, TodoListLike};
 
-use crate::views::{Family, FamilyPeople, InvitationState, Member, Todo, TodoList};
+use crate::generated::error::{ErrorKind, ProviderError};
+use crate::views::{FamilyPeople, InvitationState, Member};
 
-/// The families the store shows, in `Family.Meta.ordering`. They are "mine" because the service
-/// gives a user only their own: a store that replaces today's must keep that scoping.
-pub async fn families<S: Store>(store: &S) -> Result<Vec<Family>, StoreError> {
-    family::Model::objects(store)
-        .to_vec()
-        .await?
-        .iter()
-        .map(Family::of)
-        .collect()
-}
-
-/// The lists of a family in `TodoList.Meta.ordering`, each with its `open_count`.
-pub async fn lists<S: Store>(store: &S, family_id: i64) -> Result<Vec<TodoList>, StoreError> {
-    let family = get::<family::Model, S>(store, family_id).await?;
-    let lists = family.lists(store).to_vec().await?;
-    let counts = todo_list::expressions::OPEN_COUNT
-        .values(store, lists.iter().map(|l| l.id).collect())
-        .await?;
-    lists
-        .iter()
-        .map(|list| {
-            let open_count = counts
-                .iter()
-                .find(|(pk, _)| *pk == list.id)
-                .map(|(_, count)| *count)
-                .ok_or_else(|| StoreError::NotCached {
-                    model: "todos.TodoList".to_owned(),
-                    what: format!("open_count of {}", list.id),
-                })?;
-            TodoList::of(list, open_count)
-        })
-        .collect()
-}
-
-/// The todos of a list in `Todo.Meta.ordering` (open first, then by due date).
-pub async fn todos<S: Store>(store: &S, list_id: i64) -> Result<Vec<Todo>, StoreError> {
-    let list = get::<todo_list::Model, S>(store, list_id).await?;
-    list.todos(store)
-        .to_vec()
-        .await?
-        .iter()
-        .map(Todo::of)
-        .collect()
-}
-
-/// A title as the database takes one, from what somebody typed: the spaces at its ends are
-/// left out; anything that would be refused is refused here, in words to show (the database
-/// refuses the same in no words). The rule is Django's (`backend/todos/titles.py`), as the
-/// generated crate's custom file repeats it: nothing of it is decided here.
-fn title(typed: &str) -> Result<String, StoreError> {
-    todo::custom::clean_title(typed).map_err(|why| StoreError::Refused(why.to_string()))
-}
-
-/// `Todo.objects.create(list=..., title=...)`: everything else is Django's default, and who
-/// created it is the service's to say.
-pub async fn add_todo<S: Store>(store: &S, list_id: i64, title: &str) -> Result<Todo, StoreError> {
-    let new = todo::New {
-        id: None,
-        list_id,
-        title: self::title(title)?,
-        done: None,
-        due: None,
-        assigned_to_id: None,
-        created_by_id: None,
-        created: None,
-        updated: None,
-    };
-    Todo::of(&todo::Model::objects(store).create(new).await?)
-}
-
-/// `todo.done = done; todo.save(update_fields=["done"])`.
-pub async fn set_todo_done<S: Store>(
-    store: &S,
-    todo_id: i64,
-    done: bool,
-) -> Result<Todo, StoreError> {
-    let changes = todo::Changes {
-        done: Some(done),
-        ..Default::default()
-    };
-    Todo::of(&store.update::<todo::Model>(todo_id, changes).await?)
-}
-
-/// `todo.title = title; todo.save(update_fields=["title"])`.
-pub async fn rename_todo<S: Store>(
-    store: &S,
-    todo_id: i64,
-    title: &str,
-) -> Result<Todo, StoreError> {
-    let changes = todo::Changes {
-        title: Some(self::title(title)?),
-        ..Default::default()
-    };
-    Todo::of(&store.update::<todo::Model>(todo_id, changes).await?)
-}
-
-/// `todo.delete()`. A todo that is gone already is `DoesNotExist`.
-pub async fn delete_todo<S: Store>(store: &S, todo_id: i64) -> Result<(), StoreError> {
-    get::<todo::Model, S>(store, todo_id)
-        .await?
-        .delete(store)
-        .await?;
-    Ok(())
+/// The title to store for what somebody typed into a todo of the list `list_id`, or its
+/// problem as a refusal in words to show, before anything is sent (the database refuses the
+/// same, in no words). Django's rule (`backend/todos/titles.py`) as the generated `@shared`
+/// members of a row to insert give it, asked as Django's `clean()` asks them: the cleaned title,
+/// then the problem of that; nothing of the rule is written here.
+pub fn title(list_id: i64, typed: &str) -> Result<String, ProviderError> {
+    let cleaned = todo::New::new(list_id, typed.to_owned()).cleaned_title();
+    match todo::New::new(list_id, cleaned.clone()).title_problem() {
+        None => Ok(cleaned),
+        Some(problem) => {
+            Err(ProviderError::new(ErrorKind::Refused, problem.clone()).with_message(problem))
+        }
+    }
 }
 
 /// The screen "Members and invitations" of a family: who is in it (`family.memberships`, each
@@ -127,7 +37,7 @@ pub async fn people<S: Store>(
     family_id: i64,
     me: i32,
     now: django_orm_bridge::types::DateTime,
-) -> Result<FamilyPeople, StoreError> {
+) -> Result<FamilyPeople, ProviderError> {
     let family = get::<family::Model, S>(store, family_id).await?;
     let memberships = family.memberships(store).to_vec().await?;
     let can_invite = memberships
@@ -168,7 +78,7 @@ pub async fn people<S: Store>(
             let by = row.accepted_by_id.and_then(user);
             InvitationState::of(row, now, by.map(|u| u.username.clone()))
         })
-        .collect::<Result<_, _>>()?;
+        .collect::<Result<_, ProviderError>>()?;
     Ok(FamilyPeople {
         members,
         can_invite,
@@ -180,13 +90,13 @@ pub async fn people<S: Store>(
 async fn get<M: django_orm_bridge::BridgeModel, S: Store>(
     store: &S,
     pk: M::Pk,
-) -> Result<M, StoreError> {
-    store
+) -> Result<M, ProviderError> {
+    Ok(store
         .get::<M>(pk)
         .await?
-        .ok_or_else(|| StoreError::DoesNotExist {
+        .ok_or_else(|| django_orm_bridge::StoreError::DoesNotExist {
             model: M::LABEL.to_owned(),
-        })
+        })?)
 }
 
 #[cfg(test)]
@@ -314,10 +224,7 @@ mod tests {
     #[tokio::test]
     async fn the_people_of_a_family_are_its_memberships_users_and_an_organisers_invitations() {
         let store = store();
-        let user = |id: i32, name: &str| {
-            json!({"id": id, "username": name, "first_name": name.to_uppercase(), "last_name": "",
-                   "last_login": null})
-        };
+        let user = |id: i32, name: &str| json!({"id": id, "username": name, "first_name": name.to_uppercase(), "last_name": ""});
         let users = [
             user(1, "mom"),
             user(2, "kid"),
@@ -387,10 +294,7 @@ mod tests {
         assert!(seen.invitations.is_empty());
         // a family the store does not show
         let error = people(&store, 99, 1, now).await.unwrap_err();
-        assert!(
-            matches!(error, StoreError::DoesNotExist { .. }),
-            "{error:?}"
-        );
+        assert_eq!(error.kind, ErrorKind::NotFound, "{error:?}");
     }
 
     /// `is_open` is asked at the time given: a pending invitation is open until it expires.
@@ -400,7 +304,7 @@ mod tests {
         store
             .load_json(
                 "auth.User",
-                [json!({"id": 4, "username": "zoo", "first_name": "", "last_name": "", "last_login": null})],
+                [json!({"id": 4, "username": "zoo", "first_name": "", "last_name": ""})],
             )
             .unwrap();
         store
@@ -440,117 +344,12 @@ mod tests {
         );
     }
 
-    #[tokio::test]
-    async fn families_come_by_name() {
-        let names: Vec<String> = families(&store())
-            .await
-            .unwrap()
-            .into_iter()
-            .map(|f| f.name)
-            .collect();
-        assert_eq!(names, ["Demo family", "Zoo"]);
-    }
-
-    #[tokio::test]
-    async fn lists_of_a_family_come_in_djangos_order_with_the_stores_open_count() {
-        let found = lists(&store(), 1).await.unwrap();
-        let shown: Vec<(&str, i64)> = found
-            .iter()
-            .map(|l| (l.title.as_str(), l.open_count))
-            .collect();
-        // the store's value (3), not a count of the rows held
-        assert_eq!(shown, [("Chores", 1), ("Groceries", 3)]);
-    }
-
-    #[tokio::test]
-    async fn a_list_without_a_cached_open_count_is_an_error_never_a_guess() {
-        let store = store();
-        store
-            .load_json("todos.TodoList", [list_json(13, 1, "New")])
-            .unwrap();
-        let error = lists(&store, 1).await.unwrap_err();
-        assert!(matches!(error, StoreError::NotCached { .. }), "{error:?}");
-    }
-
-    #[tokio::test]
-    async fn todos_come_in_djangos_order_with_the_generated_label() {
-        let found = todos(&store(), 10).await.unwrap();
-        let labels: Vec<&str> = found.iter().map(|t| t.label.as_str()).collect();
-        // Todo.Meta.ordering: done, due (NULLs last), created, id
-        assert_eq!(
-            labels,
-            [
-                "Due first",
-                "Due later",
-                "No date, older",
-                "✓ Done long ago"
-            ]
-        );
-    }
-
-    #[tokio::test]
-    async fn a_missing_family_or_list_does_not_exist() {
-        let store = store();
-        for error in [
-            lists(&store, 99).await.unwrap_err(),
-            todos(&store, 99).await.unwrap_err(),
-        ] {
-            assert!(
-                matches!(error, StoreError::DoesNotExist { .. }),
-                "{error:?}"
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn completing_and_renaming_change_the_row_and_its_label() {
-        let store = store();
-        let done = set_todo_done(&store, 103, true).await.unwrap();
-        assert_eq!((done.done, done.label.as_str()), (true, "✓ Due first"));
-        let renamed = rename_todo(&store, 103, "Eggs").await.unwrap();
-        assert_eq!(renamed.label, "✓ Eggs");
-        // a done todo sorts after the open ones (and, with a date, before the done one without)
-        let ids: Vec<i64> = todos(&store, 10)
-            .await
-            .unwrap()
-            .iter()
-            .map(|t| t.id)
-            .collect();
-        assert_eq!(ids, [102, 101, 103, 100]);
-        let reopened = set_todo_done(&store, 103, false).await.unwrap();
-        assert_eq!(reopened.label, "Eggs");
-    }
-
-    #[tokio::test]
-    async fn deleting_removes_the_todo_and_a_second_delete_does_not_exist() {
-        let store = store();
-        delete_todo(&store, 104).await.unwrap();
-        assert!(todos(&store, 11).await.unwrap().is_empty());
-        let error = delete_todo(&store, 104).await.unwrap_err();
-        assert!(
-            matches!(error, StoreError::DoesNotExist { .. }),
-            "{error:?}"
-        );
-    }
-
-    /// `add_todo` leaves the defaults to the store: the in-memory one has none and refuses, the
-    /// service applies Django's (proved through the service's data API in `provider_tests`).
-    #[tokio::test]
-    async fn adding_leaves_the_defaults_to_the_store() {
-        let error = add_todo(&store(), 10, "Milk").await.unwrap_err();
-        assert!(
-            matches!(&error, StoreError::Refused(text) if text.contains("default")),
-            "{error:?}"
-        );
-    }
-
-    /// A title is trimmed here and what the database would refuse is refused here, in words;
-    /// nothing is asked of the store.
-    #[tokio::test]
-    async fn a_title_is_trimmed_and_a_bad_one_refused_in_words_before_the_store_is_asked() {
-        let store = store();
-        let renamed = rename_todo(&store, 103, "  Eggs ").await.unwrap();
-        assert_eq!(renamed.title, "Eggs");
+    /// What somebody typed is asked of Django's rule through the generated members: trimmed,
+    /// and what the database would refuse refused here, in its words.
+    #[test]
+    fn a_title_is_the_generated_members_answer_to_what_was_typed() {
+        let title = |typed: &str| title(10, typed);
+        assert_eq!(title("  Eggs ").unwrap(), "Eggs");
         for (bad, words) in [
             ("", "title: 1 to 200 characters"),
             ("   ", "title: 1 to 200 characters"),
@@ -558,35 +357,21 @@ mod tests {
             ("a\u{0}b", "title: control characters"),
             ("a\nb", "title: control characters"),
         ] {
-            for error in [
-                rename_todo(&store, 103, bad).await.unwrap_err(),
-                add_todo(&store, 10, bad).await.unwrap_err(),
-            ] {
-                assert!(
-                    matches!(&error, StoreError::Refused(text) if text.starts_with(words)),
-                    "{bad:?}: {error:?}"
-                );
-            }
+            let error = title(bad).unwrap_err();
+            assert_eq!(error.kind, ErrorKind::Refused, "{bad:?}");
+            assert!(error.message.starts_with(words), "{bad:?}: {error:?}");
         }
-        assert_eq!(
-            rename_todo(&store, 103, &"é".repeat(200))
-                .await
-                .unwrap()
-                .title
-                .chars()
-                .count(),
-            200
-        );
+        assert_eq!(title(&"é".repeat(200)).unwrap().chars().count(), 200);
         // the rule is Django's (todos/titles.py): a no-break space at an end is a space, and a
         // title of zero-width characters shows nothing (the review's C16 and C17)
-        let renamed = rename_todo(&store, 103, "\u{a0}Eggs\u{a0}").await.unwrap();
-        assert_eq!(renamed.title, "Eggs");
+        assert_eq!(title("\u{a0}Eggs\u{a0}").unwrap(), "Eggs");
         for unseen in ["\u{200b}", "\u{a0}", " \u{feff}\u{200d} "] {
-            let error = add_todo(&store, 10, unseen).await.unwrap_err();
+            let error = title(unseen).unwrap_err();
             assert!(
-                matches!(&error, StoreError::Refused(text) if text.starts_with("title: 1 to 200 characters")),
+                error.message.starts_with("title: 1 to 200 characters"),
                 "{unseen:?}: {error:?}"
             );
         }
+        assert_eq!(title(" Milk ").unwrap(), "Milk");
     }
 }

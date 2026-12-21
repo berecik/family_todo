@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import { useSession } from "./hooks";
+import { useAccount } from "./account";
 import { useRoute } from "./route";
 import { Lists } from "./screens/Lists";
 import { Login } from "./screens/Login";
@@ -10,7 +10,7 @@ import { isTestBuild, sdks as realSdks, type Sdks } from "./signin/sdk";
 
 /** The question an invitation link asks: nobody joins before "Join" is pressed. */
 function Offer() {
-  const session = useSession();
+  const session = useAccount();
   const [busy, setBusy] = useState(false);
   const offer = session.offer;
   if (!offer) return null;
@@ -46,7 +46,7 @@ function Offer() {
  * build has the test provider (decided at build time).
  */
 export function App({ sdks = realSdks, testIdp = isTestBuild }: { sdks?: Sdks; testIdp?: boolean }) {
-  const session = useSession();
+  const session = useAccount();
   const route = useRoute();
 
   if (session.phase === "starting") {

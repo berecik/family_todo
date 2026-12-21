@@ -1,0 +1,131 @@
+{
+  "rows": {
+    "auth.User": [
+      {
+        "id": 1,
+        "username": "demo_mom",
+        "first_name": "Demo",
+        "last_name": "Mom"
+      },
+      {
+        "id": 3,
+        "username": "demo_kid",
+        "first_name": "Demo",
+        "last_name": "Kid"
+      }
+    ],
+    "families.Family": [
+      {
+        "id": 1,
+        "name": "Demo family"
+      }
+    ],
+    "families.Membership": [
+      {
+        "id": 1,
+        "family_id": 1,
+        "user_id": 1,
+        "role": "parent"
+      },
+      {
+        "id": 2,
+        "family_id": 1,
+        "user_id": 3,
+        "role": "child"
+      }
+    ],
+    "families.Invitation": [],
+    "todos.TodoList": [
+      {
+        "id": 10,
+        "family_id": 1,
+        "title": "Groceries",
+        "created_by_id": 1,
+        "created": "2026-12-01T10:00:00+00:00"
+      },
+      {
+        "id": 11,
+        "family_id": 1,
+        "title": "Chores",
+        "created_by_id": 1,
+        "created": "2026-12-01T10:00:00+00:00"
+      }
+    ],
+    "todos.Todo": [
+      {
+        "id": 20,
+        "list_id": 10,
+        "title": "Milk",
+        "done": false,
+        "due": "2026-12-20",
+        "assigned_to_id": null,
+        "created_by_id": 1,
+        "created": "2026-12-02T10:00:00+00:00",
+        "updated": "2026-12-02T10:00:00+00:00"
+      },
+      {
+        "id": 21,
+        "list_id": 10,
+        "title": "Bread",
+        "done": false,
+        "due": "2026-12-24",
+        "assigned_to_id": null,
+        "created_by_id": 1,
+        "created": "2026-12-03T10:00:00+00:00",
+        "updated": "2026-12-03T10:00:00+00:00"
+      },
+      {
+        "id": 22,
+        "list_id": 10,
+        "title": "Apples",
+        "done": false,
+        "due": null,
+        "assigned_to_id": 3,
+        "created_by_id": 1,
+        "created": "2026-12-04T10:00:00+00:00",
+        "updated": "2026-12-04T10:00:00+00:00"
+      },
+      {
+        "id": 23,
+        "list_id": 11,
+        "title": "Take out the trash",
+        "done": false,
+        "due": null,
+        "assigned_to_id": null,
+        "created_by_id": 1,
+        "created": "2026-12-05T10:00:00+00:00",
+        "updated": "2026-12-05T10:00:00+00:00"
+      },
+      {
+        "id": 24,
+        "list_id": 11,
+        "title": "Tidy the living room",
+        "done": true,
+        "due": null,
+        "assigned_to_id": null,
+        "created_by_id": 1,
+        "created": "2026-12-06T10:00:00+00:00",
+        "updated": "2026-12-06T10:00:00+00:00"
+      }
+    ]
+  },
+  "expressions": {
+    "todos.TodoList": {
+      "open_count": [
+        [
+          10,
+          3
+        ],
+        [
+          11,
+          1
+        ]
+      ]
+    }
+  },
+  "expression_defaults": {
+    "todos.TodoList": {
+      "open_count": 0
+    }
+  }
+}

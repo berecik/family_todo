@@ -3,12 +3,9 @@
 //! the requests themselves; the fronts use [`ReqwestTransport`] (the browser's `fetch` in
 //! WebAssembly, Tokio and rustls elsewhere).
 
-use std::future::Future;
-use std::sync::RwLock;
-use std::sync::atomic::{AtomicU64, Ordering};
-
 use django_orm_bridge::{MaybeSend, MaybeSync};
 use serde_json::Value;
+use std::future::Future;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Method {
@@ -78,14 +75,12 @@ pub struct Failure {
     pub retry_after_secs: Option<u32>,
 }
 
-/// The service at a base URL, with the session's token.
+/// The service at a base URL. It holds no token: every request is given the token of the
+/// session it is made for (`crate::account`), so no request is ever sent with a token of
+/// another session.
 pub struct Api<T> {
     base_url: String,
     transport: T,
-    token: RwLock<Option<String>>,
-    /// Counts the sessions: every change of the token starts another. What was asked under one
-    /// generation is not for the next (see `source::AppStore`).
-    generation: AtomicU64,
 }
 
 impl<T: Transport> Api<T> {
@@ -93,42 +88,15 @@ impl<T: Transport> Api<T> {
         Api {
             base_url: base_url.trim_end_matches('/').to_owned(),
             transport,
-            token: RwLock::new(None),
-            generation: AtomicU64::new(0),
         }
     }
 
-    /// Changes the token, which starts another session: its generation.
-    pub fn set_token(&self, token: Option<String>) -> u64 {
-        let mut held = self.token.write().unwrap_or_else(|e| e.into_inner());
-        *held = token;
-        self.generation.fetch_add(1, Ordering::SeqCst) + 1
+    /// The base URL, without a `/` at its end.
+    pub fn base_url(&self) -> &str {
+        &self.base_url
     }
 
-    pub fn token(&self) -> Option<String> {
-        self.token.read().unwrap_or_else(|e| e.into_inner()).clone()
-    }
-
-    pub fn has_token(&self) -> bool {
-        self.token().is_some()
-    }
-
-    /// Which session this is: it changes whenever the token does.
-    pub fn generation(&self) -> u64 {
-        self.generation.load(Ordering::SeqCst)
-    }
-
-    /// Sends the request with the session's token; the JSON of a 2xx answer (none for 204).
-    pub async fn call(
-        &self,
-        method: Method,
-        path: &str,
-        body: Option<Value>,
-    ) -> Result<Option<Value>, Failure> {
-        self.call_as(self.token(), method, path, body).await
-    }
-
-    /// The same with a token given (to give back one that never became the session's).
+    /// Sends the request with `token`; the JSON of a 2xx answer (none for 204).
     pub async fn call_as(
         &self,
         token: Option<String>,
@@ -136,7 +104,6 @@ impl<T: Transport> Api<T> {
         path: &str,
         body: Option<Value>,
     ) -> Result<Option<Value>, Failure> {
-        // the token is a clone: no lock is held across the await
         let request = Request {
             method,
             url: format!("{}{path}", self.base_url),
@@ -192,9 +159,10 @@ fn failure(response: Response) -> Failure {
 }
 
 /// Refuses a base URL over which a password would travel in clear text: https, or http to
-/// this machine only (loopback, and `10.0.2.2`, an Android emulator's name for its host). The
-/// platforms' own rules (iOS ATS, Android's cleartext policy) do not see a Rust client, so a
-/// phone would otherwise send it without any warning.
+/// this machine only (loopback; on Android also `10.0.2.2`, an emulator's name for its host,
+/// which anywhere else is an ordinary private address). The platforms' own rules (iOS ATS,
+/// Android's cleartext policy) do not see a Rust client, so a phone would otherwise send it
+/// without any warning.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn no_clear_text(base_url: &str) -> Result<(), String> {
     let refused =
@@ -202,7 +170,9 @@ pub fn no_clear_text(base_url: &str) -> Result<(), String> {
     let url = reqwest::Url::parse(base_url).map_err(|_| refused())?;
     let host = url.host_str().unwrap_or("").trim_matches(['[', ']']);
     let local = match host.parse::<std::net::IpAddr>() {
-        Ok(std::net::IpAddr::V4(ip)) => ip.is_loopback() || ip.octets() == [10, 0, 2, 2],
+        Ok(std::net::IpAddr::V4(ip)) => {
+            ip.is_loopback() || cfg!(target_os = "android") && ip.octets() == [10, 0, 2, 2]
+        }
         Ok(std::net::IpAddr::V6(ip)) => ip.is_loopback(),
         Err(_) => host == "localhost",
     };
@@ -229,6 +199,24 @@ impl ReqwestTransport {
             .timeout(std::time::Duration::from_secs(40));
         let client = builder.build().map_err(|e| e.to_string())?;
         Ok(ReqwestTransport { client })
+    }
+}
+
+/// The transport of the account side ([`crate::account::Accounts`]): reqwest, or in the
+/// provider's own tests the stand-in service.
+pub enum AppHttp {
+    Real(ReqwestTransport),
+    #[cfg(test)]
+    StandIn(crate::testing::FakeService),
+}
+
+impl Transport for AppHttp {
+    async fn send(&self, request: Request) -> Result<Response, Unreachable> {
+        match self {
+            AppHttp::Real(transport) => transport.send(request).await,
+            #[cfg(test)]
+            AppHttp::StandIn(service) => service.send(request).await,
+        }
     }
 }
 
@@ -311,6 +299,32 @@ mod tests {
             };
             assert_eq!(failure(bare).kind, FailureKind::Unreachable, "{status}");
         }
+    }
+
+    /// Review of Task 19 (M8): http is taken to this machine only, and `10.0.2.2` is this
+    /// machine only on Android (an emulator's host); elsewhere it is a LAN address.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn clear_text_only_to_this_machine() {
+        for local in [
+            "http://127.0.0.1:8088",
+            "http://localhost/api",
+            "http://[::1]:8088",
+        ] {
+            assert!(no_clear_text(local).is_ok(), "{local}");
+        }
+        assert!(no_clear_text("https://todo.example.org/api").is_ok());
+        for remote in [
+            "http://todo.example.org",
+            "http://192.168.1.2:8088",
+            "ftp://127.0.0.1",
+        ] {
+            assert!(no_clear_text(remote).is_err(), "{remote}");
+        }
+        assert_eq!(
+            no_clear_text("http://10.0.2.2:8088").is_ok(),
+            cfg!(target_os = "android")
+        );
     }
 
     #[test]

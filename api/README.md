@@ -87,23 +87,42 @@ curl -s $API/me -H "Authorization: Bearer $TOKEN"
 ## The data API
 
 The lists, todos, families, members and (an organiser's) invitations are not endpoints: they are
-the generated models, served by django_orm_bridge's `serve` on the WebSocket `GET /ws`
+the generated models, served by django_orm_bridge's `serve_with` on the WebSocket `GET /ws`
 (`src/data.rs`). A front holds the bridge's `RemoteStore` on the other end and uses the models as
 this service does (`family.lists(&store)`, `Todo::objects(&store).create(..)`); the protocol and
 every message are in the bridge's documentation ("The data API").
 
-**The token** is on the upgrade request, checked exactly as on every other request, and never in
-the address:
+**The upgrade is the library's contract with the fronts** (the one django_orm_bridge's
+`new-layer rust-api` scaffold implements and its generated fronts speak). The token is on the
+upgrade request, never in the address:
 
 - `Authorization: Bearer <token>` (a native client: the Flutter app's provider, the tests);
 - or, as a browser's `WebSocket` sets no header, in `Sec-WebSocket-Protocol`: the client offers
-  `family-todo.data.v1` and `family-todo.token.<token>`; the service takes the first and never
-  echoes the second. The token is not a cookie, so another site's page has nothing to connect
-  with, and no `Origin` is checked.
+  the data API's subprotocol (`DATA_SUBPROTOCOL`, `orm-bridge.data.2`) and the token's entry
+  (`TOKEN_SUBPROTOCOL_PREFIX`, `orm-bridge.token.`, and the token in base64url); the service
+  selects the first and never echoes the second. The token is not a cookie, so another site's
+  page has nothing to connect with, and no `Origin` is checked.
+- **The header wins**: with an `Authorization` header (any) the subprotocols are not read for a
+  token. Nothing in front of the service may add one to a page's upgrade (HTTP Basic on a
+  staging server would).
 
-A refused token is the 401 of every route, before a WebSocket exists. Then the handshake compares
-the schema hash of the generated crate: a front built from other models is refused, with both
-hashes named.
+| The upgrade | A native front (the header) | A page (the subprotocol) |
+| --- | --- | --- |
+| No token, or a token refused | 401 (the body of every route) | accepted, closed at once with 4401 `not signed in` |
+| One connection over the user's `DATA_CONNECTIONS_PER_USER` | 429 `too_many_connections` | accepted, closed with 4429 `too many connections` |
+| The token could not be checked (the database) | 503 `unavailable` | accepted, closed with 1013 `the session could not be checked` |
+
+A page reads no status of an upgrade that did not open, so its refusals are close codes; such a
+connection is closed before anything of it is read (frames of at most 1 KiB, thrown away), at
+most 64 at once, and over that a page gets the status. The fronts keep the session on 4429 and
+1013. Then the handshake compares the schema hash of the generated crate: a front built from
+other models is refused, with both hashes named.
+
+A page that offers the token's entry **without** the data API's subprotocol is answered with no
+subprotocol selected, and a browser fails such a connection (1006) before it reads the close
+code: its refusal (4401, 4429, 1013) is not readable. That is left as it is: a page that does not
+offer `DATA_SUBPROTOCOL` does not speak the data API, and is no front of this service (the
+generated fronts always offer both).
 
 **What a caller may do** is `policy::data()` (`src/policy.rs`), the bridge's `Policy`; nothing is
 allowed that it does not name:
@@ -112,7 +131,7 @@ allowed that it does not name:
 | --- | --- | --- | --- | --- |
 | `families.Family` | the caller's families | no | no | no |
 | `families.Membership` | of the caller's families | no: joining is by invitation | no | no: leaving is `POST /families/{id}/leave` |
-| `auth.User` | the caller, the members of their families, who joined by an invitation of a family they organise; id, names and `last_login` only | no | no | no |
+| `auth.User` | the caller, the members of their families, who joined by an invitation of a family they organise; id and names only (`last_login` is left out at export) | no | no | no |
 | `families.Invitation` | of the families the caller organises (never the token's hash) | no: the endpoints mail, and accept once | no | no |
 | `todos.TodoList` | of the caller's families; `open_count` too | into them; `created_by` is the caller | no | yes, with its todos |
 | `todos.Todo` | of those lists | into them; `created_by` is the caller; assigned to a member of the list's family, or to nobody | any of them; a NEW assignee is a member of the todo's family, and a todo moves between lists of one family only | yes |
@@ -123,36 +142,43 @@ nothing deleted); a write that would leave them is undone and refused (`todos.To
 `created` and `updated` are the database's. A title has no space at its ends (a no-break space
 is one), shows something (not only zero-width characters), has no control character and at most
 200 characters; `due` is a date Django reads: these are constraints of the database (Django's
-`todos/titles.py`), refused without words (`backend`), so a front checks them first to say why
-(the provider does, with the same rule). In this version a child has the same rights as a parent
+`todos/titles.py`), refused without words (`constraint`; a title over 200 characters is refused
+by the column, `backend`), so a front asks the title rule first to say why: the generated members
+`cleaned_title` and `title_problem` of `Todo` and `TodoList`, written once in Django. In this version a child has the same rights as a parent
 for lists and todos.
 
-**A change of a todo** has two rules that are about the change, not about the row, and so are
-not conditions of the policy but of the store the data API serves (`policy::Ruled`): the assignee
+**A change of a todo** has two rules that are about the change, not about the row: the assignee
 a write GIVES is a member of the todo's family (the one it has may stay, and be sent back, also
 when that user is no member: such a todo is completed, renamed and unassigned like any other);
-and a todo does not move into a list of another family. When a membership ends, the database
-unassigns that member's todos in that family (Django's migration `todos.0005`), whoever ended it.
+and a todo does not move into a list of another family. The update rule is the read rule (asked
+of the stored row, so a todo can always be repaired); both are asked inside the write's unit, of
+the database as it is then (`policy::Ruled`, the store the data API serves: the two lists and the
+membership read locked), not of what the check before the request read: a list moved to another
+family or a member who left in between must not take a todo across or leave a stranger on it. When a
+membership ends, the database unassigns that member's todos in that family (Django's migration
+`todos.0005`), whoever ended it.
 
-**The session of a connection.** `serve` is given its caller once, so the connection checks
-again itself, before every request it carries out: the token (as every request: a logout, an
-expired token, a changed password, a deactivated user refuse the request and close the
-connection, close code 4401; the next upgrade is the 401) and the caller's families (an
+**The session of a connection.** The connection's caller (`data::Session`, the bridge's
+`remote::Caller`) is asked before every request: the token (as every request: a logout, an
+expired token, a changed password, a deactivated user close the connection, after `closing`,
+with close code 4401 `session ended`; the next upgrade is the 401) and the caller's families (an
 invitation accepted or a family left holds for that very request). That check is one statement,
 on the conditions every request is checked on (`auth::valid`), and nothing of it is kept for the
-next request. A connection is also closed the moment its token expires (4401). A front that finds
-its connection gone reads the close code (`RemoteStore::closed_with`): 4401 is "the session is
-over"; with no close frame (the network) it asks `GET /me`: a 401 is "the session is over",
-anything else "the service was not reached". A frame the service will not read closes the
-connection with a code too: 1003 for a binary frame, 1009 for a message over the limit.
+next request; when it cannot be made (the database), that request is answered `unavailable` and
+the connection stays. A connection is also closed the moment its token expires (4401). A front
+that finds its connection gone reads the close code (`RemoteStore::closed_with`): 4401 is "the
+session is over", 1000 `idle` and 1008 are the service's own ends; with no close frame (the
+network) it asks `GET /me`: a 401 is "the session is over", anything else "the service was not
+reached". A frame the service will not read closes the connection with a code too: 1003 for a
+binary frame, 1009 for a message over the limit.
 
 ### The limits of the data API
 
 | Limit | Variable | Default | Over it |
 | --- | --- | --- | --- |
-| Data connections one user has open | `DATA_CONNECTIONS_PER_USER` | 8 | the upgrade is refused: 429 `too_many_connections`. No older connection is closed for it. A connection the service closes with a code (4401, 1003, 1008, 1009) keeps its place until the peer answers the close, at most 5 s |
-| A connection that asks nothing | `DATA_IDLE_TIMEOUT_SECS` | 300 | closed, with the reason. A front opens another at its next call, and nobody sees an error |
-| Frames of one connection at once | `DATA_REQUESTS_BURST` | 100 | a request over the rate is answered `unavailable` ("too many requests on this connection: try again in a moment"), is not carried out, and the connection stays. A frame over the rate that has no request id to be answered under closes the connection (close code 1008) |
+| Data connections one user has open | `DATA_CONNECTIONS_PER_USER` | 8 | the upgrade is refused: 429 `too_many_connections` (a page: 4429). No older connection is closed for it. A connection the service closes with a code (4401, 1003, 1008, 1009) keeps its place until the peer answers the close, at most 5 s |
+| A connection that asks nothing | `DATA_IDLE_TIMEOUT_SECS` | 300 | closed, close code 1000 `idle`. A front opens another at its next call, and nobody sees an error |
+| Frames of one connection at once | `DATA_REQUESTS_BURST` | 100 | a request over the rate is answered `rate_limited` with `retry_after_ms`, is not carried out, and the connection stays. A frame over the rate that has no request id to be answered under closes the connection (close code 1008 `over the rate`) |
 | ... and how fast that comes back | `DATA_REQUESTS_PER_SECOND` | 50 | the same |
 | A connection that never greets | (the bridge's) | 30 s | closed |
 | One message | (the bridge's) | 1 MiB | closed, with the reason (close code 1009) |
@@ -162,8 +188,8 @@ connection with a code too: 1003 for a binary frame, 1009 for a message over the
 | An answer the client does not take | (the bridge's) | 30 s | closed |
 | A token's life | `TOKEN_TTL_DAYS` | 30 | its connections are closed (close code 4401) |
 
-The connection counter and the rate are per process: several instances of the service each count
-on their own. The request log keeps a request's path, never its query string. A reverse proxy in
+The limits are the bridge's (`Limits`, `Connections`), with these variables. The connection
+counter and the rate are per process: several instances of the service each count on their own. The request log keeps a request's path, never its query string. A reverse proxy in
 front must pass the WebSocket upgrade of `/ws` on, and must not be set to log the
 `Sec-WebSocket-Protocol` header: a browser's token travels in it.
 
@@ -177,7 +203,7 @@ From the environment; **nothing reads a `.env` file** (see [../.env.example](../
 | `BIND` | `127.0.0.1:8088` | address and port to listen on |
 | `TOKEN_TTL_DAYS` | `30` | 1 to 365 |
 | `ALLOWED_ORIGINS` | empty: no CORS | origins separated by commas, for the web app (`front/web`) served from another origin than the API (built with `VITE_API_URL`) |
-| `RUST_LOG` | `family_todo_api=info,tower_http=info` | log levels |
+| `RUST_LOG` | `family_todo_api=info,tower_http=info` | log levels. Whatever it asks, `tungstenite` and `tokio_tungstenite` log at most `debug` (`log_filter`): at `trace` the WebSocket library logs whole frames, the data API's rows and titles. Never give it a level above that in a deployment |
 | `TRUSTED_PROXY_HEADER` | empty: the connection's peer | behind a reverse proxy: the header it writes the client address in (such as `X-Real-IP`) |
 | `PASSWORD_LOGIN` | `staff` | who `POST /auth/login` lets in: `staff` (only `is_staff` users) or `all` (every active user with a usable password; only with `DEBUG=1`, else the service refuses to start) |
 | `DEBUG` | off | `1`: a development service. It changes nothing by itself; `PASSWORD_LOGIN=all` needs it |

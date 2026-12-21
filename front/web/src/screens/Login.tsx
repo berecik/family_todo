@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 
-import { shown as visible, useSession, useSignIn } from "../hooks";
+import { shown as visible, useAccount, useSignIn } from "../account";
 import type { ProviderError, SignInConfig } from "../provider";
 import type { Sdks } from "../signin/sdk";
 
@@ -19,7 +19,7 @@ function offered(config: SignInConfig, testIdp: boolean): { name: Name; label: s
 }
 
 function PasswordForm({ onError, focus }: { onError(error: ProviderError | null): void; focus: boolean }) {
-  const session = useSession();
+  const session = useAccount();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
@@ -70,7 +70,7 @@ function PasswordForm({ onError, focus }: { onError(error: ProviderError | null)
 }
 
 export function Login({ sdks, testIdp }: { sdks: Sdks; testIdp: boolean }) {
-  const session = useSession();
+  const session = useAccount();
   const signIn = useSignIn();
   const [busy, setBusy] = useState<Name | null>(null);
   const [subject, setSubject] = useState("");

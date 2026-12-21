@@ -5,11 +5,17 @@
 use std::time::Duration;
 
 use axum::http::{Method, StatusCode};
+use django_orm_bridge::remote::protocol::PROTOCOL;
 use django_orm_bridge::remote::transport::Transport;
+use django_orm_bridge::remote::{Rate, close};
 use family_todo_models::todos::todo;
 use serde_json::{Value, json};
 
 use crate::support::{TestApp, new_password};
+
+/// `retry_after_ms` of a refusal over a rate of 0: no request ever comes back (2^53 - 1, the
+/// largest number every client reads exactly).
+const NEVER_BACK: u64 = (1 << 53) - 1;
 
 fn not_allowed(label: &str) -> Value {
     json!({"kind": "refused", "message": format!("{label}: not allowed")})
@@ -307,9 +313,8 @@ async fn a_user_holds_at_most_the_configured_data_connections() {
 async fn an_idle_data_connection_is_closed() {
     const IDLE: Duration = Duration::from_secs(2);
     let app = TestApp::start_tuned(|config| {
-        config.data.idle_timeout = IDLE;
         // the busy connection asks as fast as it can, for as long as the other takes to close
-        config.data.requests_burst = 100_000;
+        config.data.served = config.data.served.idle_timeout(IDLE).requests(100_000, 50);
     })
     .await;
     let carl = app.token("carl").await;
@@ -350,6 +355,14 @@ async fn an_idle_data_connection_is_closed() {
         closing["closing"].is_string(),
         "the bridge's closing message: {text}"
     );
+    // then the close frame: the service's own end, 1000 `idle` (a front opens a new connection
+    // at its next call), not a network loss
+    assert!(matches!(idle.socket.recv().await, Ok(None)));
+    let closed = idle.socket.closed_with().expect("a close frame");
+    assert_eq!(
+        (closed.close_code(), closed.close_reason()),
+        (Some(close::NORMAL), Some("idle"))
+    );
     // the one that kept asking is still there
     assert!(asked > 0);
     assert_eq!(busy.ask("count", count).await.unwrap(), json!({"count": 1}));
@@ -358,27 +371,25 @@ async fn an_idle_data_connection_is_closed() {
         family_todo_api::Config::from_lookup(|_| None)
             .unwrap()
             .data
+            .served
             .idle_timeout,
-        Duration::from_secs(300)
+        Some(Duration::from_secs(300))
     );
 }
 
 /// Review, Important 3 (Z3). A connection may send `DATA_REQUESTS_BURST` frames at once; a
-/// request over it is refused with an error to retry after, is not carried out, and the
-/// connection stays.
+/// request over it is refused `rate_limited` with the time to wait (the library's limiter,
+/// `Limits::requests`), is not carried out, and the connection stays.
 ///
 /// The allowance of this test never comes back (a rate of 0, which only code can set), so the
 /// numbers are exact on a machine of any speed: of a burst of 20 the hello took one, 19 requests
-/// are carried out, and every one after is refused. How the allowance comes back with time is
-/// arithmetic, tested at named moments in `api/src/data.rs`; that it does on a real connection
-/// is `the_allowance_of_a_connection_comes_back`.
+/// are carried out, and every one after is refused. That it comes back with time on a real
+/// connection is `the_allowance_of_a_connection_comes_back`.
 #[tokio::test]
 async fn requests_over_the_rate_are_refused_and_the_connection_stays() {
-    let app = TestApp::start_tuned(|config| {
-        config.data.requests_burst = 20;
-        config.data.requests_per_second = 0;
-    })
-    .await;
+    let app =
+        TestApp::start_tuned(|config| config.data.served = config.data.served.requests(20, 0))
+            .await;
     let carl = app.token("carl").await;
     let mut raw = app.raw(&carl).await;
     let secret = app.world.list("Secret");
@@ -401,10 +412,11 @@ async fn requests_over_the_rate_are_refused_and_the_connection_stays() {
         if answer.get("ok").is_some() {
             made.push(id);
         } else {
+            // the library's answer: not carried out, and when to send it again (with a rate
+            // of 0, never: the largest time the wire carries)
             assert_eq!(
                 answer["error"],
-                json!({"kind": "unavailable",
-                       "message": "too many requests on this connection: try again in a moment"}),
+                json!({"kind": "rate_limited", "retry_after_ms": NEVER_BACK}),
                 "{answer}"
             );
             refused.push(id);
@@ -433,13 +445,16 @@ async fn requests_over_the_rate_are_refused_and_the_connection_stays() {
         let answer: Value = serde_json::from_str(&text).unwrap();
         assert_eq!(
             (answer["id"].as_u64(), &answer["error"]["kind"]),
-            (Some(id), &json!("unavailable"))
+            (Some(id), &json!("rate_limited"))
         );
     }
     let defaults = family_todo_api::Config::from_lookup(|_| None).unwrap().data;
     assert_eq!(
-        (defaults.requests_burst, defaults.requests_per_second),
-        (100, 50)
+        defaults.served.rate,
+        Some(Rate {
+            burst: 100,
+            per_second: 50
+        })
     );
 }
 
@@ -448,11 +463,8 @@ async fn requests_over_the_rate_are_refused_and_the_connection_stays() {
 /// out again, however many were refused before (on a fast machine: all of them).
 #[tokio::test]
 async fn the_allowance_of_a_connection_comes_back() {
-    let app = TestApp::start_tuned(|config| {
-        config.data.requests_burst = 1;
-        config.data.requests_per_second = 1;
-    })
-    .await;
+    let app =
+        TestApp::start_tuned(|config| config.data.served = config.data.served.requests(1, 1)).await;
     let carl = app.token("carl").await;
     // the hello took the one frame of the burst
     let mut raw = app.raw(&carl).await;
@@ -503,7 +515,8 @@ async fn welcomed(
         .headers_mut()
         .insert("Authorization", format!("Bearer {token}").parse().unwrap());
     let (mut stream, _) = tokio_tungstenite::connect_async(request).await.unwrap();
-    let hello = json!({"hello": {"protocol": 1, "schema": family_todo_models::remote::SCHEMA}});
+    let hello =
+        json!({"hello": {"protocol": PROTOCOL, "schema": family_todo_models::remote::SCHEMA}});
     stream.send(Message::text(hello.to_string())).await.unwrap();
     assert!(stream.next().await.unwrap().unwrap().is_text());
     stream
@@ -526,14 +539,12 @@ async fn frames_over_the_rate_that_cannot_be_answered_close_the_connection_and_r
         json!({"id": 1.5, "op": "count", "model": "todos.Todo", "query": {}}).to_string(),
         "not json at all".to_owned(),
         "[1, 2, 3]".to_owned(),
-        json!({"hello": {"protocol": 1, "schema": "x"}}).to_string(),
+        json!({"hello": {"protocol": PROTOCOL, "schema": "x"}}).to_string(),
     ] {
         // an allowance that never comes back: the fifth frame is over it on any machine
-        let app = TestApp::start_tuned(|config| {
-            config.data.requests_burst = 4;
-            config.data.requests_per_second = 0;
-        })
-        .await;
+        let app =
+            TestApp::start_tuned(|config| config.data.served = config.data.served.requests(4, 0))
+                .await;
         let carl = app.token("carl").await;
         let mut stream = welcomed(&app, &carl).await;
         // the allowance: the hello was one frame, three requests are left
@@ -555,14 +566,24 @@ async fn frames_over_the_rate_that_cannot_be_answered_close_the_connection_and_r
                 break;
             }
         }
-        let closed = match tokio::time::timeout(Duration::from_secs(5), stream.next()).await {
-            Ok(Some(Ok(Message::Close(frame)))) => frame,
-            Ok(Some(Ok(other))) => panic!("{unanswerable}: answered {other:?}"),
-            Ok(Some(Err(_)) | None) => panic!("{unanswerable}: ended without a close frame"),
-            Err(_) => panic!("{unanswerable}: the connection stayed"),
+        // the library's last word (`closing`), and nothing else, then the close frame
+        let mut said = Vec::new();
+        let closed = loop {
+            match tokio::time::timeout(Duration::from_secs(5), stream.next()).await {
+                Ok(Some(Ok(Message::Close(frame)))) => break frame,
+                Ok(Some(Ok(Message::Text(text)))) => said.push(text.to_string()),
+                Ok(Some(Ok(other))) => panic!("{unanswerable}: answered {other:?}"),
+                Ok(Some(Err(_)) | None) => panic!("{unanswerable}: ended without a close frame"),
+                Err(_) => panic!("{unanswerable}: the connection stayed"),
+            }
         };
+        assert_eq!(said, [r#"{"closing":"over the rate"}"#], "{unanswerable}");
         let frame = closed.expect("a close frame with its code");
-        assert_eq!(u16::from(frame.code), 1008, "{unanswerable}");
+        assert_eq!(
+            (u16::from(frame.code), frame.reason.as_str()),
+            (close::POLICY, "over the rate"),
+            "{unanswerable}"
+        );
         // The connection is closed: the service read its last frame. Nothing was asked of the
         // database for any of them: not the session, not the request.
         assert_eq!(app.statements() - before, 0, "{unanswerable}");
@@ -580,11 +601,8 @@ async fn frames_over_the_rate_that_cannot_be_answered_close_the_connection_and_r
 #[tokio::test]
 async fn frames_over_the_rate_with_an_id_are_refused_and_the_connection_stays() {
     // an allowance that never comes back: every frame after the third is over it
-    let app = TestApp::start_tuned(|config| {
-        config.data.requests_burst = 3;
-        config.data.requests_per_second = 0;
-    })
-    .await;
+    let app =
+        TestApp::start_tuned(|config| config.data.served = config.data.served.requests(3, 0)).await;
     let carl = app.token("carl").await;
     let mut raw = app.raw(&carl).await;
     let count = json!({"model": "todos.Todo", "query": {}});
@@ -601,7 +619,7 @@ async fn frames_over_the_rate_with_an_id_are_refused_and_the_connection_stays() 
         json!({"id": 12, "op": "drop_table", "model": "todos.Todo"}),
         json!({"id": 13}),
         json!({"id": 14, "op": "count", "model": "todos.Todo", "query": {}, "extra": 1}),
-        json!({"id": 15, "hello": {"protocol": 1, "schema": "x"}}),
+        json!({"id": 15, "hello": {"protocol": PROTOCOL, "schema": "x"}}),
     ];
     for frame in &over {
         raw.socket.send(frame.to_string()).await.unwrap();
@@ -611,8 +629,7 @@ async fn frames_over_the_rate_with_an_id_are_refused_and_the_connection_stays() 
         let answer: Value = serde_json::from_str(&text).unwrap();
         assert_eq!(
             answer,
-            json!({"id": frame["id"], "error": {"kind": "unavailable",
-                   "message": "too many requests on this connection: try again in a moment"}}),
+            json!({"id": frame["id"], "error": {"kind": "rate_limited", "retry_after_ms": NEVER_BACK}}),
             "{frame}"
         );
     }
@@ -623,7 +640,7 @@ async fn frames_over_the_rate_with_an_id_are_refused_and_the_connection_stays() 
     );
     // the connection stays: it answers the next frame too (with the refusal: nothing comes back)
     let again = raw.ask("count", count).await.unwrap_err();
-    assert_eq!(again["kind"], "unavailable");
+    assert_eq!(again["kind"], "rate_limited");
 }
 
 /// And under the rate nothing changed: a frame without a readable id is the library's to
@@ -643,7 +660,7 @@ async fn under_the_rate_a_frame_without_an_id_gets_the_library_s_protocol_error(
         .expect("the library's last word");
     assert_eq!(
         serde_json::from_str::<Value>(&text).unwrap(),
-        json!({"closing": "a message that is not a request of protocol 1 (no id)"})
+        json!({"closing": "a message that is not a request of protocol 2 (no id)"})
     );
     // with an id and no sense, it is answered in turn and the connection stays
     let mut raw = app.raw(&carl).await;
@@ -653,4 +670,479 @@ async fn under_the_rate_a_frame_without_an_id_gets_the_library_s_protocol_error(
         .ask("count", json!({"model": "todos.Todo", "query": {}}))
         .await;
     assert_eq!(count.unwrap(), json!({"count": 1}));
+}
+
+/// A page reads no status of an upgrade that did not open: one connection over a user's most,
+/// asked by a browser (the token as a subprotocol), is accepted and closed at once with 4429
+/// (`close::TOO_MANY_CONNECTIONS`), before anything of it is read; a native front gets 429. The
+/// closed connection holds no place of the user's.
+#[tokio::test]
+async fn a_browsers_connection_over_the_users_most_is_closed_with_4429() {
+    use django_orm_bridge::remote::protocol::{DATA_SUBPROTOCOL, token_subprotocol};
+    let app = TestApp::start_tuned(|config| config.data.connections_per_user = 1).await;
+    let carl = app.token("carl").await;
+    let mut open = app.raw(&carl).await;
+    let url = app.ws_url().await;
+    let entry = token_subprotocol(&carl);
+    for _ in 0..3 {
+        let mut page = django_orm_bridge::remote::tokio::connect_with_protocols(
+            &url,
+            [],
+            [DATA_SUBPROTOCOL, entry.as_str()],
+        )
+        .await
+        .unwrap();
+        let hello =
+            json!({"hello": {"protocol": PROTOCOL, "schema": family_todo_models::remote::SCHEMA}});
+        let _ = page.send(hello.to_string()).await;
+        assert!(matches!(page.recv().await, Ok(None) | Err(_)), "welcomed");
+        let closed = page.closed_with().expect("a close frame");
+        assert_eq!(
+            (closed.close_code(), closed.close_reason()),
+            (
+                Some(close::TOO_MANY_CONNECTIONS),
+                Some("too many connections")
+            )
+        );
+    }
+    let bearer = format!("Bearer {carl}");
+    let native = app
+        .upgrade(&[("Authorization", &bearer)])
+        .await
+        .err()
+        .unwrap();
+    assert!(native.contains("429"), "{native}");
+    // the open one still answers: the refused pages took no place of it
+    let count = json!({"model": "todos.Todo", "query": {}});
+    assert_eq!(open.ask("count", count).await.unwrap(), json!({"count": 1}));
+}
+
+/// A token that cannot be checked (the database does not answer the session's statement) is no
+/// refusal of the session: the upgrade is 503 for a native front, an accepted upgrade closed with
+/// 1013 (`close::TRY_AGAIN_LATER`) for a page, and a request of an open connection is refused
+/// `unavailable`, the connection kept. Nothing of the database's error reaches the front.
+#[tokio::test]
+async fn a_session_that_cannot_be_checked_is_not_ended() {
+    use django_orm_bridge::remote::protocol::{DATA_SUBPROTOCOL, token_subprotocol};
+    let app = TestApp::start().await;
+    let carl = app.token("carl").await;
+    let mut open = app.raw(&carl).await;
+    let count = json!({"model": "todos.Todo", "query": {}});
+    assert_eq!(
+        open.ask("count", count.clone()).await.unwrap(),
+        json!({"count": 1})
+    );
+    // the session's statement fails as when the database is away (a missing table)
+    let db = app.store().connection();
+    sea_orm::ConnectionTrait::execute_unprepared(
+        db,
+        "ALTER TABLE accounts_authtoken RENAME TO accounts_authtoken_away",
+    )
+    .await
+    .unwrap();
+    let refused = open.ask("count", count.clone()).await.unwrap_err();
+    assert_eq!(
+        refused,
+        json!({"kind": "unavailable", "message": "the session could not be checked: try again"})
+    );
+    let bearer = format!("Bearer {carl}");
+    let native = app
+        .upgrade(&[("Authorization", &bearer)])
+        .await
+        .err()
+        .unwrap();
+    assert!(native.contains("503"), "{native}");
+    let url = app.ws_url().await;
+    let entry = token_subprotocol(&carl);
+    let mut page = django_orm_bridge::remote::tokio::connect_with_protocols(
+        &url,
+        [],
+        [DATA_SUBPROTOCOL, entry.as_str()],
+    )
+    .await
+    .unwrap();
+    assert!(matches!(page.recv().await, Ok(None) | Err(_)), "welcomed");
+    let closed = page.closed_with().expect("a close frame");
+    assert_eq!(
+        (closed.close_code(), closed.close_reason()),
+        (
+            Some(close::TRY_AGAIN_LATER),
+            Some("the session could not be checked")
+        )
+    );
+    // the database is back: the same connection is served again, the session stood
+    sea_orm::ConnectionTrait::execute_unprepared(
+        db,
+        "ALTER TABLE accounts_authtoken_away RENAME TO accounts_authtoken",
+    )
+    .await
+    .unwrap();
+    assert_eq!(open.ask("count", count).await.unwrap(), json!({"count": 1}));
+}
+
+/// A connection of the data API whose caller is `checked`, fixed: what the check before a
+/// request read, served after the database changed (a loopback, the service's own serving).
+async fn served_as(
+    app: &TestApp,
+    checked: family_todo_api::policy::Member,
+) -> django_orm_bridge::remote::RemoteStore {
+    use django_orm_bridge::remote::transport::loopback;
+    use django_orm_bridge::remote::{Fixed, Limits, RemoteStore};
+    use family_todo_api::data::serve_connection;
+    use std::sync::Arc;
+
+    let (client, server) = loopback();
+    let caller = Fixed(Arc::new(checked));
+    let state = app.state.clone();
+    tokio::spawn(async move {
+        let _ = serve_connection(&state, server, &caller, Limits::unbounded()).await;
+    });
+    let (store, driver) = RemoteStore::connect(client, family_todo_models::remote::SCHEMA)
+        .await
+        .unwrap();
+    tokio::spawn(driver);
+    store.with_timeout(Duration::from_secs(10))
+}
+
+/// What anna's check read before her request: the Smiths, anna and ben.
+fn annas_check(app: &TestApp) -> family_todo_api::policy::Member {
+    use family_todo_api::policy::{Member, MemberFamily};
+    let (anna, ben) = (app.world.user("anna"), app.world.user("ben"));
+    Member {
+        user: anna,
+        families: vec![MemberFamily {
+            id: app.world.family("Smiths"),
+            organiser: true,
+            members: vec![anna, ben],
+        }],
+        joined_by_invitation: Vec::new(),
+    }
+}
+
+fn refused_as_not_allowed<T: std::fmt::Debug>(
+    what: &str,
+    answer: Result<T, django_orm_bridge::StoreError>,
+) {
+    assert!(
+        matches!(&answer, Err(django_orm_bridge::StoreError::Refused(t)) if t == "todos.Todo: not allowed"),
+        "{what}: {answer:?}"
+    );
+}
+
+/// Review of Task 18: the check before a request reads the caller's families and their lists,
+/// and the write comes after it. An admin who moves a list to another family in between (Django
+/// admin; the data API cannot) must not let a todo be moved into that list, now another
+/// family's: whether a move stays in its family is asked inside the write's unit, of the lists
+/// as they are then, never of the lists the check read.
+#[tokio::test]
+async fn a_list_moved_after_the_check_takes_no_todo_across_families() {
+    use django_orm_bridge::{Query, Store};
+    use family_todo_models::todos::todo_list;
+
+    let app = TestApp::start().await;
+    let (groceries, chores) = (app.world.list("Groceries"), app.world.list("Chores"));
+    let milk = app.world.todo("Milk");
+    // ... and then, before her write, an admin gives Chores to the Joneses
+    app.store()
+        .update::<todo_list::Model>(
+            chores,
+            todo_list::Changes {
+                family_id: Some(app.world.family("Joneses")),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    let store = served_as(&app, annas_check(&app)).await;
+
+    let moved = todo::Changes {
+        list_id: Some(chores),
+        ..Default::default()
+    };
+    refused_as_not_allowed(
+        "update",
+        store.update::<todo::Model>(milk, moved.clone()).await,
+    );
+    let mut row = stored(&app, milk).await;
+    row.list_id = chores;
+    refused_as_not_allowed("save", store.save(row).await);
+    let one = Query::<todo::Model>::all()
+        .filter(todo::fields::ID.exact(milk))
+        .unwrap();
+    refused_as_not_allowed("update_where", store.update_where(one, moved).await);
+    assert_eq!(stored(&app, milk).await.list_id, groceries);
+}
+
+/// Review of Task 18 (I-2): the same window for an assignee. Ben leaves the Smiths after anna's
+/// check read him as a member (the database unassigns his todos as his membership ends), and
+/// anna's write then gives him a todo: refused, because whether the new assignee is a member is
+/// asked inside the write's unit, of the memberships as they are then.
+#[tokio::test]
+async fn a_member_who_left_after_the_check_is_assigned_nothing() {
+    use django_orm_bridge::{Query, Store};
+    use family_todo_models::families::membership;
+
+    let app = TestApp::start().await;
+    let (ben, bread) = (app.world.user("ben"), app.world.todo("Bread"));
+    let store = served_as(&app, annas_check(&app)).await;
+    // ben leaves, after the check
+    let left = app
+        .store()
+        .delete_where(
+            Query::<membership::Model>::all()
+                .filter(membership::fields::USER_ID.exact(ben))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(left.total, 1);
+
+    let assigned = todo::Changes {
+        assigned_to_id: Some(Some(ben)),
+        ..Default::default()
+    };
+    refused_as_not_allowed(
+        "update",
+        store.update::<todo::Model>(bread, assigned.clone()).await,
+    );
+    let mut row = stored(&app, bread).await;
+    row.assigned_to_id = Some(ben);
+    refused_as_not_allowed("save", store.save(row).await);
+    let one = Query::<todo::Model>::all()
+        .filter(todo::fields::ID.exact(bread))
+        .unwrap();
+    refused_as_not_allowed("update_where", store.update_where(one, assigned).await);
+    assert_eq!(stored(&app, bread).await.assigned_to_id, None);
+    let new =
+        todo::New::new(app.world.list("Groceries"), "Eggs".to_owned()).with_assigned_to_id(ben);
+    refused_as_not_allowed("insert", store.insert::<todo::Model>(new).await);
+    // nor does a todo keep him: the database unassigned Milk when he left
+    assert_eq!(
+        stored(&app, app.world.todo("Milk")).await.assigned_to_id,
+        None
+    );
+}
+
+/// Review of Task 18 (bulk path of `Ruled`): an `update_where` that moves todos is checked row by
+/// row, and writes ONLY the rows it checked. A row that starts to match the query between the
+/// check and the write (renamed by somebody else meanwhile) is not written by this call: the
+/// rows are taken locked, and the write names their keys, never the query again.
+#[tokio::test]
+async fn a_bulk_write_writes_only_the_rows_it_checked() {
+    use django_orm_bridge::{
+        AtomicUnit, BridgeModel, Deleted, Query, SeaOrmStore, Store, StoreError,
+    };
+    use family_todo_api::policy::Ruled;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    /// The service's store, on which Milk is renamed "Bread" right after the first list of todos.
+    struct RenamedMeanwhile<'a> {
+        store: &'a SeaOrmStore,
+        milk: i64,
+        done: AtomicBool,
+    }
+
+    impl Store for RenamedMeanwhile<'_> {
+        async fn get<M: BridgeModel>(&self, pk: M::Pk) -> Result<Option<M>, StoreError> {
+            self.store.get::<M>(pk).await
+        }
+        async fn list<M: BridgeModel>(&self, query: Query<M>) -> Result<Vec<M>, StoreError> {
+            let rows = self.store.list(query).await?;
+            if M::LABEL == todo::Model::LABEL && !self.done.swap(true, Ordering::SeqCst) {
+                let renamed = todo::Changes {
+                    title: Some("Bread".to_owned()),
+                    ..Default::default()
+                };
+                self.store.update::<todo::Model>(self.milk, renamed).await?;
+            }
+            Ok(rows)
+        }
+        async fn count<M: BridgeModel>(&self, query: Query<M>) -> Result<u64, StoreError> {
+            self.store.count(query).await
+        }
+        async fn insert<M: BridgeModel>(&self, new: M::New) -> Result<M, StoreError> {
+            self.store.insert::<M>(new).await
+        }
+        async fn update<M: BridgeModel>(
+            &self,
+            pk: M::Pk,
+            changes: M::Changes,
+        ) -> Result<M, StoreError> {
+            self.store.update::<M>(pk, changes).await
+        }
+        async fn save<M: BridgeModel>(&self, row: M) -> Result<M, StoreError> {
+            self.store.save(row).await
+        }
+        async fn delete<M: BridgeModel>(&self, pk: M::Pk) -> Result<Deleted, StoreError> {
+            self.store.delete::<M>(pk).await
+        }
+        async fn expression_values<M: BridgeModel>(
+            &self,
+            name: &str,
+            pks: Vec<M::Pk>,
+        ) -> Result<Vec<(M::Pk, Value)>, StoreError> {
+            self.store.expression_values::<M>(name, pks).await
+        }
+        async fn update_where<M: BridgeModel>(
+            &self,
+            query: Query<M>,
+            changes: M::Changes,
+        ) -> Result<u64, StoreError> {
+            self.store.update_where(query, changes).await
+        }
+        async fn delete_where<M: BridgeModel>(
+            &self,
+            query: Query<M>,
+        ) -> Result<Deleted, StoreError> {
+            self.store.delete_where(query).await
+        }
+        async fn atomic<U: AtomicUnit>(&self, unit: U) -> Result<U::Output, StoreError> {
+            self.store.atomic(unit).await
+        }
+    }
+
+    let app = TestApp::start().await;
+    let (milk, bread) = (app.world.todo("Milk"), app.world.todo("Bread"));
+    let (groceries, chores) = (app.world.list("Groceries"), app.world.list("Chores"));
+    let meanwhile = RenamedMeanwhile {
+        store: app.store(),
+        milk,
+        done: AtomicBool::new(false),
+    };
+    let breads = Query::<todo::Model>::all()
+        .filter(todo::fields::TITLE.exact("Bread"))
+        .unwrap();
+    let moved = todo::Changes {
+        list_id: Some(chores),
+        ..Default::default()
+    };
+    let written = Ruled::new(&meanwhile)
+        .update_where(breads, moved)
+        .await
+        .unwrap();
+    assert_eq!(written, 1, "the row checked, and no other");
+    assert_eq!(stored(&app, bread).await.list_id, chores);
+    let milk = stored(&app, milk).await;
+    assert_eq!((milk.title.as_str(), milk.list_id), ("Bread", groceries));
+}
+
+/// Review of Task 19 (M7): a bulk write takes its locks in one order whatever its rows are. The
+/// lists of every row (and the target) are read locked ONCE, in the order of their keys, and the
+/// new assignee's memberships of those families once: never per row, in the rows' order, where
+/// two bulk writes over the same rows in another order would wait on each other.
+#[tokio::test]
+async fn a_bulk_write_locks_its_lists_and_memberships_once_in_key_order() {
+    use django_orm_bridge::{
+        AtomicUnit, BridgeModel, Deleted, Query, SeaOrmStore, Store, StoreError,
+    };
+    use family_todo_api::policy::Ruled;
+    use family_todo_models::families::membership;
+    use family_todo_models::todos::todo_list;
+    use std::sync::Mutex;
+
+    /// The service's store, counting the reads of each model.
+    struct Counted<'a> {
+        store: &'a SeaOrmStore,
+        reads: Mutex<Vec<&'static str>>,
+    }
+
+    impl Store for Counted<'_> {
+        async fn get<M: BridgeModel>(&self, pk: M::Pk) -> Result<Option<M>, StoreError> {
+            self.reads.lock().unwrap().push(M::LABEL);
+            self.store.get::<M>(pk).await
+        }
+        async fn list<M: BridgeModel>(&self, query: Query<M>) -> Result<Vec<M>, StoreError> {
+            self.reads.lock().unwrap().push(M::LABEL);
+            self.store.list(query).await
+        }
+        async fn count<M: BridgeModel>(&self, query: Query<M>) -> Result<u64, StoreError> {
+            self.store.count(query).await
+        }
+        async fn insert<M: BridgeModel>(&self, new: M::New) -> Result<M, StoreError> {
+            self.store.insert::<M>(new).await
+        }
+        async fn update<M: BridgeModel>(
+            &self,
+            pk: M::Pk,
+            changes: M::Changes,
+        ) -> Result<M, StoreError> {
+            self.store.update::<M>(pk, changes).await
+        }
+        async fn save<M: BridgeModel>(&self, row: M) -> Result<M, StoreError> {
+            self.store.save(row).await
+        }
+        async fn delete<M: BridgeModel>(&self, pk: M::Pk) -> Result<Deleted, StoreError> {
+            self.store.delete::<M>(pk).await
+        }
+        async fn expression_values<M: BridgeModel>(
+            &self,
+            name: &str,
+            pks: Vec<M::Pk>,
+        ) -> Result<Vec<(M::Pk, Value)>, StoreError> {
+            self.store.expression_values::<M>(name, pks).await
+        }
+        async fn update_where<M: BridgeModel>(
+            &self,
+            query: Query<M>,
+            changes: M::Changes,
+        ) -> Result<u64, StoreError> {
+            self.store.update_where(query, changes).await
+        }
+        async fn delete_where<M: BridgeModel>(
+            &self,
+            query: Query<M>,
+        ) -> Result<Deleted, StoreError> {
+            self.store.delete_where(query).await
+        }
+        async fn atomic<U: AtomicUnit>(&self, unit: U) -> Result<U::Output, StoreError> {
+            self.store.atomic(unit).await
+        }
+    }
+
+    let app = TestApp::start().await;
+    let counted = Counted {
+        store: app.store(),
+        reads: Mutex::new(Vec::new()),
+    };
+    let (milk, bread) = (app.world.todo("Milk"), app.world.todo("Bread"));
+    let chores = app.world.list("Chores");
+    let both = Query::<todo::Model>::all()
+        .filter(todo::fields::ID.is_in([milk, bread]))
+        .unwrap();
+    // both rows move to Chores and get anna, a new assignee of each
+    let changes = todo::Changes {
+        list_id: Some(chores),
+        assigned_to_id: Some(Some(app.world.user("anna"))),
+        ..Default::default()
+    };
+    let written = Ruled::new(&counted)
+        .update_where(both.clone(), changes)
+        .await
+        .unwrap();
+    assert_eq!(written, 2);
+    let reads = counted.reads.lock().unwrap().clone();
+    let of = |label: &str| reads.iter().filter(|read| **read == label).count();
+    assert_eq!(
+        (
+            of(todo::Model::LABEL),
+            of(todo_list::Model::LABEL),
+            of(membership::Model::LABEL)
+        ),
+        (1, 1, 1),
+        "{reads:?}"
+    );
+    // carl is no Smith: refused for both, and nothing written
+    let to_carl = todo::Changes {
+        assigned_to_id: Some(Some(app.world.user("carl"))),
+        ..Default::default()
+    };
+    let refused = Ruled::new(&counted).update_where(both, to_carl).await;
+    assert!(
+        matches!(refused, Err(StoreError::Refused(_))),
+        "{refused:?}"
+    );
+    assert_eq!(
+        stored(&app, milk).await.assigned_to_id,
+        Some(app.world.user("anna"))
+    );
 }

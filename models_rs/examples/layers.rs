@@ -5,8 +5,9 @@
 //! - `SeaOrmStore` on `DATABASE_URL` (the database Django migrated and seeded);
 //! - `MemoryStore` filled from `BRIDGE_ROWS_FILE` (`manage.py orm_bridge parity --rows`).
 //!
-//! Per store: every model's rows in their JSON form, the `@shared` members of every todo and the
-//! `@expression` member `open_count` of every list. `MemoryStore` does not compute an
+//! Per store: every model's rows in their JSON form, the `@shared` members of every todo (the
+//! title rule's `cleaned_title` and `title_problem` of every list too) and the `@expression`
+//! member `open_count` of every list. `MemoryStore` does not compute an
 //! `@expression` member (it holds the values loaded into it, by design): it is given
 //! `SeaOrmStore`'s values, and the check compares a filter and an ordering on the member instead.
 //! For every row that carries a secret, whether the secret was read and whether it shows in the
@@ -21,7 +22,7 @@ use family_todo_models as models;
 use models::accounts::auth_token;
 use models::auth::user;
 use models::todos::todo::{self, TodoShared};
-use models::todos::todo_list::{self, TodoListLike};
+use models::todos::todo_list::{self, TodoListLike, TodoListShared};
 use serde_json::{Value, json};
 
 type Error = Box<dyn std::error::Error>;
@@ -83,14 +84,23 @@ async fn store_view<S: Store>(store: &S) -> Result<Value, Error> {
     for t in todo::Model::objects(store).to_vec().await? {
         todos.insert(
             t.id.to_string(),
-            json!({"label": t.label(), "is_assigned": t.is_assigned()}),
+            json!({
+                "label": t.label(),
+                "is_assigned": t.is_assigned(),
+                "cleaned_title": t.cleaned_title(),
+                "title_problem": t.title_problem(),
+            }),
         );
     }
     let mut lists = BTreeMap::new();
     for l in todo_list::Model::objects(store).to_vec().await? {
         lists.insert(
             l.id.to_string(),
-            json!({"open_count": l.open_count(store).await?}),
+            json!({
+                "open_count": l.open_count(store).await?,
+                "cleaned_title": l.cleaned_title(),
+                "title_problem": l.title_problem(),
+            }),
         );
     }
     // A filter and an ordering on the @expression member, answered by the store.

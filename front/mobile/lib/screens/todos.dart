@@ -2,9 +2,11 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
-import '../src/rust/error.dart';
-import '../src/rust/views.dart';
-import '../state.dart';
+import '../account.dart';
+import '../generated/models.dart';
+import '../generated/scope.dart';
+import '../src/rust/generated/error.dart';
+import '../src/rust/generated/views.dart';
 import '../theme.dart';
 import 'lists.dart' show openText;
 
@@ -44,17 +46,17 @@ class _TodosScreenState extends State<TodosScreen> {
   bool _open() => !_writing && _redrawn && _settling == null;
 
   /// Runs a row's write, alone; false when it did not run or failed.
-  Future<bool> _write(Future<void> Function(AppState state) work) async {
+  Future<bool> _write(Future<void> Function(Writes writes) work) async {
     if (!_open()) return false;
     setState(() {
       _writing = true;
       _error = null;
     });
     try {
-      await work(AppScope.of(context));
+      await work(DataScope.read(context).writes);
       return true;
-    } on ProviderError catch (error) {
-      _failed(visible(error));
+    } catch (thrown) {
+      _failed(visible(thrown));
       return false;
     } finally {
       // the reads have been told (also after a failure: a row may be gone)
@@ -98,10 +100,13 @@ class _TodosScreenState extends State<TodosScreen> {
       _error = null;
     });
     try {
-      await AppScope.of(context).addTodo(widget.listId, _title.text);
+      final title = _title.text;
+      await DataScope.read(context).writes.call(
+        (session) => session.addTodo(listId: widget.listId, title: title),
+      );
       _title.clear();
-    } on ProviderError catch (error) {
-      _failed(visible(error));
+    } catch (thrown) {
+      _failed(visible(thrown));
     } finally {
       if (mounted) setState(() => _adding = false);
     }
@@ -113,13 +118,26 @@ class _TodosScreenState extends State<TodosScreen> {
       appBar: AppBar(
         title: Text('All lists', style: titleStyle(context, size: 19)),
       ),
-      body: ReadBuilder<List<TodoList>>(
-        read: (provider) => provider.lists(familyId: widget.familyId),
-        builder: (context, lists, listsError) {
-          final list = lists?.where((l) => l.id == widget.listId).firstOrNull;
-          return ReadBuilder<List<Todo>>(
-            read: (provider) => provider.todos(listId: widget.listId),
-            builder: (context, todos, todosError) {
+      body: Reading(
+        create: (data) => QueryListing(
+          data,
+          TodoList.objects.filter(
+            TodoList.fields.familyId.exact(widget.familyId),
+          ),
+        ),
+        builder: (context, listsRead) {
+          final listsError = listsRead.error;
+          final list = listsRead.rows
+              ?.where((l) => l.id == widget.listId)
+              .firstOrNull;
+          return Reading(
+            create: (data) => QueryListing(
+              data,
+              Todo.objects.filter(Todo.fields.listId.exact(widget.listId)),
+            ),
+            builder: (context, todosRead) {
+              final todos = todosRead.rows;
+              final todosError = todosRead.error;
               // an error is an answer too, also when the rows read before are still shown
               _drawing(todosError ?? todos);
               final shown = _error ?? todosError ?? listsError;
@@ -139,7 +157,7 @@ class _TodosScreenState extends State<TodosScreen> {
                       ),
                       if (list != null)
                         Pill(
-                          openText(list.openCount),
+                          openText(list.openCount.toInt()),
                           quiet: list.openCount == 0,
                         ),
                     ],
@@ -179,7 +197,7 @@ class _TodosScreenState extends State<TodosScreen> {
                         'Nothing here yet. Add the first todo above.',
                       ),
                     ),
-                  for (final todo in todos ?? const <Todo>[])
+                  for (final todo in todos ?? const <TodoView>[])
                     Padding(
                       padding: const EdgeInsets.only(bottom: 10),
                       // keyed by the todo: a row that moves keeps its own state
@@ -210,14 +228,14 @@ class _TodoRow extends StatelessWidget {
     required this.write,
   });
 
-  final Todo todo;
+  final TodoView todo;
 
   /// A write of some row of the list is on its way: this row shows as disabled.
   final bool writing;
 
   /// The list's gate: whether a tap may act now, and a write through it.
   final bool Function() open;
-  final Future<bool> Function(Future<void> Function(AppState state) work) write;
+  final Future<bool> Function(Future<void> Function(Writes writes) work) write;
 
   Future<void> _rename(BuildContext context) async {
     if (!open()) return;
@@ -225,7 +243,13 @@ class _TodoRow extends StatelessWidget {
       context: context,
       builder: (context) => _RenameDialog(title: todo.title),
     );
-    if (title != null) await write((state) => state.renameTodo(todo.id, title));
+    if (title != null) {
+      await write(
+        (writes) => writes.call(
+          (session) => session.renameTodo(todoId: todo.id, title: title),
+        ),
+      );
+    }
   }
 
   @override
@@ -233,7 +257,13 @@ class _TodoRow extends StatelessWidget {
     final p = Palette.of(context);
     final toggle = writing
         ? null
-        : () => write((state) => state.setTodoDone(todo.id, !todo.done));
+        : () => write(
+            (writes) => writes.update(
+              Todo.model,
+              todo.id,
+              TodoChanges(done: !todo.done, setNull: const []),
+            ),
+          );
     return Sheet(
       padding: const EdgeInsets.fromLTRB(4, 4, 4, 4),
       child: Row(
@@ -301,7 +331,7 @@ class _TodoRow extends StatelessWidget {
             tooltip: 'Delete ${todo.title}',
             onPressed: writing
                 ? null
-                : () => write((state) => state.deleteTodo(todo.id)),
+                : () => write((writes) => writes.remove(Todo.model, todo.id)),
             icon: Icon(Icons.delete_outline, color: p.danger),
           ),
         ],

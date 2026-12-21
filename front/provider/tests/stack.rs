@@ -1,13 +1,183 @@
 //! The provider against the real stack (PostgreSQL, the Django seed, the Rust service), with the
-//! real transport. Run through `front/scripts/with-stack.sh` (`make front-test-stack`), which
-//! gives FRONT_API_URL, DEMO_USER and DEMO_PASSWORD.
+//! real transport: the generated `Data` on the bridge's WebSocket (the library's contract: the
+//! data subprotocol, the token in `Authorization: Bearer`) with the own functions of
+//! `custom/app.rs` on the service's endpoints. Run through `front/scripts/with-stack.sh` (`make front-test-stack`), which gives
+//! FRONT_API_URL, DEMO_USER and DEMO_PASSWORD.
 
-use family_todo_front::error::ErrorKind;
-use family_todo_front::provider::Provider;
+use family_todo_front::session::{Session, SignInNonce};
+use family_todo_front::views::{FamilyPeople, InvitationOffer, Joined, SessionUser, SignInConfig};
+use family_todo_front::{
+    Data, ErrorKind, FamilyView, ProviderError, TodoChanges, TodoListView, TodoView,
+};
 
 fn env(name: &str) -> String {
     std::env::var(name)
         .unwrap_or_else(|_| panic!("{name} is not set: run through front/scripts/with-stack.sh"))
+}
+
+type Answer<T> = Result<T, ProviderError>;
+
+fn filtered(field: &str, value: i64) -> String {
+    serde_json::json!({"filter": {"lookup": {"field": field, "op": "exact", "value": value}}})
+        .to_string()
+}
+
+/// What a front holds: its one `Data` (`Data::connect`: the data API and the endpoints beside
+/// it). Every call takes the session when it is made.
+struct Provider {
+    data: Data,
+}
+
+/// A sign-in, as a front keeps it: the token, and the welcomed session.
+struct Signed {
+    token: String,
+    user: SessionUser,
+    offer: Option<InvitationOffer>,
+    invitation_error: Option<String>,
+}
+
+/// Never prints the token.
+impl std::fmt::Debug for Signed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Signed")
+            .field("user", &self.user)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Provider {
+    fn open(url: String) -> Answer<Provider> {
+        Ok(Provider {
+            data: Data::connect(url)?,
+        })
+    }
+
+    async fn begin(&self, token: String) -> Answer<Signed> {
+        self.data.start(Some(token.clone()));
+        let Session {
+            user,
+            offer,
+            invitation_error,
+        } = self.data.session().welcome().await?;
+        Ok(Signed {
+            token,
+            user,
+            offer,
+            invitation_error,
+        })
+    }
+
+    async fn login(&self, user: String, password: String) -> Answer<Signed> {
+        let signed = self.data.login(user, password).await?;
+        self.begin(signed.token).await
+    }
+
+    async fn sign_in_with(
+        &self,
+        provider: String,
+        token: String,
+        nonce: Option<String>,
+    ) -> Answer<Signed> {
+        let signed = self.data.sign_in_with(provider, token, nonce).await?;
+        self.begin(signed.token).await
+    }
+
+    async fn resume(&self, token: String) -> Answer<SessionUser> {
+        Ok(self.begin(token).await?.user)
+    }
+
+    async fn refresh(&self) -> Answer<SessionUser> {
+        self.data.session().me().await
+    }
+
+    async fn logout(&self) -> Answer<()> {
+        let session = self.data.session();
+        self.data.end();
+        session.logout().await
+    }
+
+    async fn sign_in_config(&self) -> Answer<SignInConfig> {
+        self.data.sign_in_config().await
+    }
+
+    fn new_nonce(&self) -> Answer<SignInNonce> {
+        self.data.new_nonce()
+    }
+
+    async fn families(&self) -> Answer<Vec<FamilyView>> {
+        self.data.session().list_family("{}".to_owned()).await
+    }
+
+    async fn lists(&self, family: i64) -> Answer<Vec<TodoListView>> {
+        let session = self.data.session();
+        session.list_todo_list(filtered("family_id", family)).await
+    }
+
+    async fn todos(&self, list: i64) -> Answer<Vec<TodoView>> {
+        let session = self.data.session();
+        session.list_todo(filtered("list_id", list)).await
+    }
+
+    async fn add_todo(&self, list: i64, title: String) -> Answer<TodoView> {
+        self.data.session().add_todo(list, title).await
+    }
+
+    async fn rename_todo(&self, id: i64, title: String) -> Answer<TodoView> {
+        self.data.session().rename_todo(id, title).await
+    }
+
+    async fn set_todo_done(&self, id: i64, done: bool) -> Answer<TodoView> {
+        let changes = TodoChanges {
+            done: Some(done),
+            ..Default::default()
+        };
+        self.data.session().update_todo(id, changes).await
+    }
+
+    async fn delete_todo(&self, id: i64) -> Answer<i64> {
+        self.data.session().delete_todo(id).await
+    }
+
+    async fn people(&self, family: i64) -> Answer<FamilyPeople> {
+        self.data.session().people(family).await
+    }
+
+    async fn invite(
+        &self,
+        family: i64,
+        email: String,
+        role: Option<String>,
+    ) -> Answer<FamilyPeople> {
+        self.data.session().invite(family, email, role).await
+    }
+
+    async fn revoke_invitation(&self, family: i64, id: i64) -> Answer<FamilyPeople> {
+        self.data.session().revoke_invitation(family, id).await
+    }
+
+    async fn open_invitation(&self, link: String) -> Answer<Option<InvitationOffer>> {
+        self.data.session().open_invitation(link).await
+    }
+
+    async fn accept_invitation(&self, offer_id: String) -> Answer<Joined> {
+        self.data.session().accept_invitation(offer_id).await
+    }
+
+    fn decline_invitation(&self) {
+        self.data.decline_invitation();
+    }
+
+    fn has_pending_invitation(&self) -> bool {
+        self.data.has_pending_invitation()
+    }
+
+    async fn leave_family(&self, family: i64) -> Answer<()> {
+        self.data.session().leave_family(family).await
+    }
+}
+
+fn app_error(error: &ProviderError, code: &str) -> bool {
+    error.kind == ErrorKind::App && error.code.as_deref() == Some(code)
 }
 
 #[tokio::test]
@@ -20,7 +190,7 @@ async fn the_provider_on_the_real_stack() {
         .login(user.clone(), "not the password".into())
         .await
         .unwrap_err();
-    assert_eq!(refused.kind, ErrorKind::InvalidCredentials);
+    assert!(app_error(&refused, "invalid_credentials"), "{refused:?}");
 
     let session = provider.login(user.clone(), password).await.unwrap();
     assert_eq!(session.user.username, user);
@@ -37,9 +207,7 @@ async fn the_provider_on_the_real_stack() {
         .collect();
     assert_eq!(shown, [("Chores", 2), ("Groceries", 2)]);
     let groceries = lists[1].id;
-    let labels = |todos: &[family_todo_front::views::Todo]| {
-        todos.iter().map(|t| t.label.clone()).collect::<Vec<_>>()
-    };
+    let labels = |todos: &[TodoView]| todos.iter().map(|t| t.label.clone()).collect::<Vec<_>>();
     // Todo.Meta.ordering: open before done, a due date before none; Django's label marks Milk
     let todos = provider.todos(groceries).await.unwrap();
     assert_eq!(labels(&todos), ["Bread", "Apples", "✓ Milk"]);
@@ -87,11 +255,8 @@ async fn the_provider_on_the_real_stack() {
         "{}",
         too_long.message
     );
-    provider.delete_todo(eggs.id).await.unwrap();
-    assert_eq!(
-        provider.delete_todo(eggs.id).await.unwrap_err().kind,
-        ErrorKind::NotFound
-    );
+    assert_eq!(provider.delete_todo(eggs.id).await.unwrap(), 1);
+    assert_eq!(provider.delete_todo(eggs.id).await.unwrap(), 0);
 
     // The seed's second family: its member sees it and nothing of the first, and the first
     // family's member cannot reach it, as if it were not there.
@@ -110,14 +275,9 @@ async fn the_provider_on_the_real_stack() {
         garden.iter().map(|l| l.title.as_str()).collect::<Vec<_>>(),
         ["Garden"]
     );
-    assert_eq!(
-        provider.lists(theirs[0].id).await.unwrap_err().kind,
-        ErrorKind::NotFound
-    );
-    assert_eq!(
-        provider.todos(garden[0].id).await.unwrap_err().kind,
-        ErrorKind::NotFound
-    );
+    // the policy narrows every query: nothing of theirs is in it
+    assert!(provider.lists(theirs[0].id).await.unwrap().is_empty());
+    assert!(provider.todos(garden[0].id).await.unwrap().is_empty());
     let rake = neighbour.todos(garden[0].id).await.unwrap()[0].id;
     assert_eq!(
         provider.set_todo_done(rake, true).await.unwrap_err().kind,
@@ -171,17 +331,21 @@ fn a_password_is_never_sent_in_clear_text_off_this_machine() {
             .err()
             .unwrap_or_else(|| panic!("{refused} was taken"));
         assert_eq!(error.kind, ErrorKind::Internal, "{refused}");
-        assert!(error.detail.contains("https"), "{}", error.detail);
+        let detail = error.detail.unwrap_or_default();
+        assert!(detail.contains("https"), "{detail}");
     }
     for taken in [
         "https://todo.example/api",
         "http://127.0.0.1:8088",
         "http://localhost:8088",
         "http://[::1]:8088",
-        "http://10.0.2.2:8088", // an Android emulator's name for its host
     ] {
         assert!(Provider::open(taken.into()).is_ok(), "{taken}");
     }
+    // an Android emulator's name for its host; anywhere else an ordinary private address, which
+    // the data API's connection (`AppConnect`) refuses in clear text
+    let emulator = Provider::open("http://10.0.2.2:8088".into());
+    assert_eq!(emulator.is_ok(), cfg!(target_os = "android"));
 }
 
 /// The link of the invitation mailed to `email`: its token, read from the mail Django wrote
@@ -222,7 +386,7 @@ async fn test_id_token(sub: &str, hashed_nonce: &str) -> String {
 }
 
 /// Signs in at the test provider as `sub`, after opening `link` (when given) signed out.
-async fn guest(sub: &str, link: Option<&str>) -> (Provider, family_todo_front::session::Session) {
+async fn guest(sub: &str, link: Option<&str>) -> (Provider, Signed) {
     let provider = Provider::open(env("FRONT_API_URL")).unwrap();
     if let Some(link) = link {
         assert_eq!(
@@ -359,16 +523,13 @@ async fn invitations_and_sign_in_with_a_provider_on_the_real_stack() {
         .accept_invitation("not-the-offer-shown".into())
         .await
         .unwrap_err();
-    assert_eq!(stale.kind, ErrorKind::Refused);
+    assert!(app_error(&stale, "not_the_offer_shown"), "{stale:?}");
     assert!(second.families().await.unwrap().is_empty());
     second.accept_invitation(offered.offer_id).await.unwrap();
     assert_eq!(second.families().await.unwrap().len(), 1);
     second.leave_family(family).await.unwrap();
     assert!(second.families().await.unwrap().is_empty());
-    assert_eq!(
-        second.lists(family).await.unwrap_err().kind,
-        ErrorKind::NotFound
-    );
+    assert!(second.lists(family).await.unwrap().is_empty());
     let neighbour = Provider::open(env("FRONT_API_URL")).unwrap();
     neighbour
         .login("demo_neighbour".into(), env("DEMO_PASSWORD"))
@@ -426,7 +587,7 @@ async fn invitations_and_sign_in_with_a_provider_on_the_real_stack() {
         .sign_in_with("test".into(), token, Some(other_nonce))
         .await
         .unwrap_err();
-    assert_eq!(refused.kind, ErrorKind::SignInRefused);
+    assert!(app_error(&refused, "sign_in_refused"), "{refused:?}");
     // and a real provider, which this stack does not configure, in the service's words
     let refused = provider
         .sign_in_with("google".into(), "x".into(), Some("n".repeat(20)))

@@ -7,12 +7,13 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:ffi' as ffi;
 
-import 'error.dart';
 import 'frb_generated.dart';
+import 'generated/data.dart';
+import 'generated/error.dart';
+import 'generated/views.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated_io.dart';
 
-import 'provider.dart';
 import 'session.dart';
 import 'views.dart';
 
@@ -24,25 +25,46 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     required super.portManager,
   });
 
+  CrossPlatformFinalizerArg get rust_arc_decrement_strong_count_DataPtr => wire
+      ._rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataPtr;
+
   CrossPlatformFinalizerArg
-  get rust_arc_decrement_strong_count_ProviderPtr => wire
-      ._rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerProviderPtr;
+  get rust_arc_decrement_strong_count_DataSessionPtr => wire
+      ._rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSessionPtr;
 
   @protected
-  Provider
-  dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerProvider(
+  Data
+  dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerData(
     dynamic raw,
   );
 
   @protected
-  Provider
-  dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerProvider(
+  DataSession
+  dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
     dynamic raw,
   );
 
   @protected
-  Provider
-  dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerProvider(
+  Data
+  dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerData(
+    dynamic raw,
+  );
+
+  @protected
+  DataSession
+  dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
+    dynamic raw,
+  );
+
+  @protected
+  Data
+  dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerData(
+    dynamic raw,
+  );
+
+  @protected
+  DataSession
+  dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
     dynamic raw,
   );
 
@@ -53,22 +75,82 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   bool dco_decode_bool(dynamic raw);
 
   @protected
+  bool dco_decode_box_autoadd_bool(dynamic raw);
+
+  @protected
+  FamilyChanges dco_decode_box_autoadd_family_changes(dynamic raw);
+
+  @protected
+  FamilyNew dco_decode_box_autoadd_family_new(dynamic raw);
+
+  @protected
+  FamilyView dco_decode_box_autoadd_family_view(dynamic raw);
+
+  @protected
   int dco_decode_box_autoadd_i_32(dynamic raw);
+
+  @protected
+  PlatformInt64 dco_decode_box_autoadd_i_64(dynamic raw);
+
+  @protected
+  InvitationChanges dco_decode_box_autoadd_invitation_changes(dynamic raw);
 
   @protected
   InvitationOffer dco_decode_box_autoadd_invitation_offer(dynamic raw);
 
   @protected
+  InvitationView dco_decode_box_autoadd_invitation_view(dynamic raw);
+
+  @protected
+  MembershipChanges dco_decode_box_autoadd_membership_changes(dynamic raw);
+
+  @protected
+  MembershipNew dco_decode_box_autoadd_membership_new(dynamic raw);
+
+  @protected
+  MembershipView dco_decode_box_autoadd_membership_view(dynamic raw);
+
+  @protected
+  TodoChanges dco_decode_box_autoadd_todo_changes(dynamic raw);
+
+  @protected
+  TodoListChanges dco_decode_box_autoadd_todo_list_changes(dynamic raw);
+
+  @protected
+  TodoListNew dco_decode_box_autoadd_todo_list_new(dynamic raw);
+
+  @protected
+  TodoListView dco_decode_box_autoadd_todo_list_view(dynamic raw);
+
+  @protected
+  TodoNew dco_decode_box_autoadd_todo_new(dynamic raw);
+
+  @protected
+  TodoView dco_decode_box_autoadd_todo_view(dynamic raw);
+
+  @protected
   int dco_decode_box_autoadd_u_32(dynamic raw);
+
+  @protected
+  UserChanges dco_decode_box_autoadd_user_changes(dynamic raw);
+
+  @protected
+  UserView dco_decode_box_autoadd_user_view(dynamic raw);
 
   @protected
   ErrorKind dco_decode_error_kind(dynamic raw);
 
   @protected
-  Family dco_decode_family(dynamic raw);
+  FamilyChanges dco_decode_family_changes(dynamic raw);
+
+  @protected
+  FamilyNew dco_decode_family_new(dynamic raw);
 
   @protected
   FamilyPeople dco_decode_family_people(dynamic raw);
+
+  @protected
+  FamilyView dco_decode_family_view(dynamic raw);
 
   @protected
   int dco_decode_i_32(dynamic raw);
@@ -77,7 +159,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PlatformInt64 dco_decode_i_64(dynamic raw);
 
   @protected
-  Invitation dco_decode_invitation(dynamic raw);
+  InvitationChanges dco_decode_invitation_changes(dynamic raw);
+
+  @protected
+  InvitationNullable dco_decode_invitation_nullable(dynamic raw);
 
   @protected
   InvitationOffer dco_decode_invitation_offer(dynamic raw);
@@ -86,43 +171,97 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   InvitationState dco_decode_invitation_state(dynamic raw);
 
   @protected
+  InvitationView dco_decode_invitation_view(dynamic raw);
+
+  @protected
   Joined dco_decode_joined(dynamic raw);
 
   @protected
   List<String> dco_decode_list_String(dynamic raw);
 
   @protected
-  List<Family> dco_decode_list_family(dynamic raw);
+  List<FamilyView> dco_decode_list_family_view(dynamic raw);
+
+  @protected
+  List<InvitationNullable> dco_decode_list_invitation_nullable(dynamic raw);
 
   @protected
   List<InvitationState> dco_decode_list_invitation_state(dynamic raw);
 
   @protected
+  List<InvitationView> dco_decode_list_invitation_view(dynamic raw);
+
+  @protected
   List<Member> dco_decode_list_member(dynamic raw);
+
+  @protected
+  List<MembershipView> dco_decode_list_membership_view(dynamic raw);
 
   @protected
   Uint8List dco_decode_list_prim_u_8_strict(dynamic raw);
 
   @protected
-  List<Todo> dco_decode_list_todo(dynamic raw);
+  List<TodoListNullable> dco_decode_list_todo_list_nullable(dynamic raw);
 
   @protected
-  List<TodoList> dco_decode_list_todo_list(dynamic raw);
+  List<TodoListView> dco_decode_list_todo_list_view(dynamic raw);
+
+  @protected
+  List<TodoNullable> dco_decode_list_todo_nullable(dynamic raw);
+
+  @protected
+  List<TodoView> dco_decode_list_todo_view(dynamic raw);
+
+  @protected
+  List<UserView> dco_decode_list_user_view(dynamic raw);
 
   @protected
   Member dco_decode_member(dynamic raw);
 
   @protected
+  MembershipChanges dco_decode_membership_changes(dynamic raw);
+
+  @protected
+  MembershipNew dco_decode_membership_new(dynamic raw);
+
+  @protected
+  MembershipView dco_decode_membership_view(dynamic raw);
+
+  @protected
   String? dco_decode_opt_String(dynamic raw);
+
+  @protected
+  bool? dco_decode_opt_box_autoadd_bool(dynamic raw);
+
+  @protected
+  FamilyView? dco_decode_opt_box_autoadd_family_view(dynamic raw);
 
   @protected
   int? dco_decode_opt_box_autoadd_i_32(dynamic raw);
 
   @protected
+  PlatformInt64? dco_decode_opt_box_autoadd_i_64(dynamic raw);
+
+  @protected
   InvitationOffer? dco_decode_opt_box_autoadd_invitation_offer(dynamic raw);
 
   @protected
+  InvitationView? dco_decode_opt_box_autoadd_invitation_view(dynamic raw);
+
+  @protected
+  MembershipView? dco_decode_opt_box_autoadd_membership_view(dynamic raw);
+
+  @protected
+  TodoListView? dco_decode_opt_box_autoadd_todo_list_view(dynamic raw);
+
+  @protected
+  TodoView? dco_decode_opt_box_autoadd_todo_view(dynamic raw);
+
+  @protected
   int? dco_decode_opt_box_autoadd_u_32(dynamic raw);
+
+  @protected
+  UserView? dco_decode_opt_box_autoadd_user_view(dynamic raw);
 
   @protected
   ProviderError dco_decode_provider_error(dynamic raw);
@@ -140,10 +279,31 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SignInNonce dco_decode_sign_in_nonce(dynamic raw);
 
   @protected
-  Todo dco_decode_todo(dynamic raw);
+  SignedIn dco_decode_signed_in(dynamic raw);
 
   @protected
-  TodoList dco_decode_todo_list(dynamic raw);
+  TodoChanges dco_decode_todo_changes(dynamic raw);
+
+  @protected
+  TodoListChanges dco_decode_todo_list_changes(dynamic raw);
+
+  @protected
+  TodoListNew dco_decode_todo_list_new(dynamic raw);
+
+  @protected
+  TodoListNullable dco_decode_todo_list_nullable(dynamic raw);
+
+  @protected
+  TodoListView dco_decode_todo_list_view(dynamic raw);
+
+  @protected
+  TodoNew dco_decode_todo_new(dynamic raw);
+
+  @protected
+  TodoNullable dco_decode_todo_nullable(dynamic raw);
+
+  @protected
+  TodoView dco_decode_todo_view(dynamic raw);
 
   @protected
   int dco_decode_u_32(dynamic raw);
@@ -155,23 +315,47 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void dco_decode_unit(dynamic raw);
 
   @protected
+  UserChanges dco_decode_user_changes(dynamic raw);
+
+  @protected
+  UserView dco_decode_user_view(dynamic raw);
+
+  @protected
   BigInt dco_decode_usize(dynamic raw);
 
   @protected
-  Provider
-  sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerProvider(
+  Data
+  sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerData(
     SseDeserializer deserializer,
   );
 
   @protected
-  Provider
-  sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerProvider(
+  DataSession
+  sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
     SseDeserializer deserializer,
   );
 
   @protected
-  Provider
-  sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerProvider(
+  Data
+  sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerData(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  DataSession
+  sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  Data
+  sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerData(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  DataSession
+  sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
     SseDeserializer deserializer,
   );
 
@@ -182,7 +366,29 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   bool sse_decode_bool(SseDeserializer deserializer);
 
   @protected
+  bool sse_decode_box_autoadd_bool(SseDeserializer deserializer);
+
+  @protected
+  FamilyChanges sse_decode_box_autoadd_family_changes(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  FamilyNew sse_decode_box_autoadd_family_new(SseDeserializer deserializer);
+
+  @protected
+  FamilyView sse_decode_box_autoadd_family_view(SseDeserializer deserializer);
+
+  @protected
   int sse_decode_box_autoadd_i_32(SseDeserializer deserializer);
+
+  @protected
+  PlatformInt64 sse_decode_box_autoadd_i_64(SseDeserializer deserializer);
+
+  @protected
+  InvitationChanges sse_decode_box_autoadd_invitation_changes(
+    SseDeserializer deserializer,
+  );
 
   @protected
   InvitationOffer sse_decode_box_autoadd_invitation_offer(
@@ -190,16 +396,72 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  InvitationView sse_decode_box_autoadd_invitation_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  MembershipChanges sse_decode_box_autoadd_membership_changes(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  MembershipNew sse_decode_box_autoadd_membership_new(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  MembershipView sse_decode_box_autoadd_membership_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  TodoChanges sse_decode_box_autoadd_todo_changes(SseDeserializer deserializer);
+
+  @protected
+  TodoListChanges sse_decode_box_autoadd_todo_list_changes(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  TodoListNew sse_decode_box_autoadd_todo_list_new(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  TodoListView sse_decode_box_autoadd_todo_list_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  TodoNew sse_decode_box_autoadd_todo_new(SseDeserializer deserializer);
+
+  @protected
+  TodoView sse_decode_box_autoadd_todo_view(SseDeserializer deserializer);
+
+  @protected
   int sse_decode_box_autoadd_u_32(SseDeserializer deserializer);
+
+  @protected
+  UserChanges sse_decode_box_autoadd_user_changes(SseDeserializer deserializer);
+
+  @protected
+  UserView sse_decode_box_autoadd_user_view(SseDeserializer deserializer);
 
   @protected
   ErrorKind sse_decode_error_kind(SseDeserializer deserializer);
 
   @protected
-  Family sse_decode_family(SseDeserializer deserializer);
+  FamilyChanges sse_decode_family_changes(SseDeserializer deserializer);
+
+  @protected
+  FamilyNew sse_decode_family_new(SseDeserializer deserializer);
 
   @protected
   FamilyPeople sse_decode_family_people(SseDeserializer deserializer);
+
+  @protected
+  FamilyView sse_decode_family_view(SseDeserializer deserializer);
 
   @protected
   int sse_decode_i_32(SseDeserializer deserializer);
@@ -208,7 +470,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PlatformInt64 sse_decode_i_64(SseDeserializer deserializer);
 
   @protected
-  Invitation sse_decode_invitation(SseDeserializer deserializer);
+  InvitationChanges sse_decode_invitation_changes(SseDeserializer deserializer);
+
+  @protected
+  InvitationNullable sse_decode_invitation_nullable(
+    SseDeserializer deserializer,
+  );
 
   @protected
   InvitationOffer sse_decode_invitation_offer(SseDeserializer deserializer);
@@ -217,13 +484,21 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   InvitationState sse_decode_invitation_state(SseDeserializer deserializer);
 
   @protected
+  InvitationView sse_decode_invitation_view(SseDeserializer deserializer);
+
+  @protected
   Joined sse_decode_joined(SseDeserializer deserializer);
 
   @protected
   List<String> sse_decode_list_String(SseDeserializer deserializer);
 
   @protected
-  List<Family> sse_decode_list_family(SseDeserializer deserializer);
+  List<FamilyView> sse_decode_list_family_view(SseDeserializer deserializer);
+
+  @protected
+  List<InvitationNullable> sse_decode_list_invitation_nullable(
+    SseDeserializer deserializer,
+  );
 
   @protected
   List<InvitationState> sse_decode_list_invitation_state(
@@ -231,25 +506,70 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<InvitationView> sse_decode_list_invitation_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<Member> sse_decode_list_member(SseDeserializer deserializer);
+
+  @protected
+  List<MembershipView> sse_decode_list_membership_view(
+    SseDeserializer deserializer,
+  );
 
   @protected
   Uint8List sse_decode_list_prim_u_8_strict(SseDeserializer deserializer);
 
   @protected
-  List<Todo> sse_decode_list_todo(SseDeserializer deserializer);
+  List<TodoListNullable> sse_decode_list_todo_list_nullable(
+    SseDeserializer deserializer,
+  );
 
   @protected
-  List<TodoList> sse_decode_list_todo_list(SseDeserializer deserializer);
+  List<TodoListView> sse_decode_list_todo_list_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<TodoNullable> sse_decode_list_todo_nullable(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<TodoView> sse_decode_list_todo_view(SseDeserializer deserializer);
+
+  @protected
+  List<UserView> sse_decode_list_user_view(SseDeserializer deserializer);
 
   @protected
   Member sse_decode_member(SseDeserializer deserializer);
 
   @protected
+  MembershipChanges sse_decode_membership_changes(SseDeserializer deserializer);
+
+  @protected
+  MembershipNew sse_decode_membership_new(SseDeserializer deserializer);
+
+  @protected
+  MembershipView sse_decode_membership_view(SseDeserializer deserializer);
+
+  @protected
   String? sse_decode_opt_String(SseDeserializer deserializer);
 
   @protected
+  bool? sse_decode_opt_box_autoadd_bool(SseDeserializer deserializer);
+
+  @protected
+  FamilyView? sse_decode_opt_box_autoadd_family_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   int? sse_decode_opt_box_autoadd_i_32(SseDeserializer deserializer);
+
+  @protected
+  PlatformInt64? sse_decode_opt_box_autoadd_i_64(SseDeserializer deserializer);
 
   @protected
   InvitationOffer? sse_decode_opt_box_autoadd_invitation_offer(
@@ -257,7 +577,28 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  InvitationView? sse_decode_opt_box_autoadd_invitation_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  MembershipView? sse_decode_opt_box_autoadd_membership_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  TodoListView? sse_decode_opt_box_autoadd_todo_list_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  TodoView? sse_decode_opt_box_autoadd_todo_view(SseDeserializer deserializer);
+
+  @protected
   int? sse_decode_opt_box_autoadd_u_32(SseDeserializer deserializer);
+
+  @protected
+  UserView? sse_decode_opt_box_autoadd_user_view(SseDeserializer deserializer);
 
   @protected
   ProviderError sse_decode_provider_error(SseDeserializer deserializer);
@@ -275,10 +616,31 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SignInNonce sse_decode_sign_in_nonce(SseDeserializer deserializer);
 
   @protected
-  Todo sse_decode_todo(SseDeserializer deserializer);
+  SignedIn sse_decode_signed_in(SseDeserializer deserializer);
 
   @protected
-  TodoList sse_decode_todo_list(SseDeserializer deserializer);
+  TodoChanges sse_decode_todo_changes(SseDeserializer deserializer);
+
+  @protected
+  TodoListChanges sse_decode_todo_list_changes(SseDeserializer deserializer);
+
+  @protected
+  TodoListNew sse_decode_todo_list_new(SseDeserializer deserializer);
+
+  @protected
+  TodoListNullable sse_decode_todo_list_nullable(SseDeserializer deserializer);
+
+  @protected
+  TodoListView sse_decode_todo_list_view(SseDeserializer deserializer);
+
+  @protected
+  TodoNew sse_decode_todo_new(SseDeserializer deserializer);
+
+  @protected
+  TodoNullable sse_decode_todo_nullable(SseDeserializer deserializer);
+
+  @protected
+  TodoView sse_decode_todo_view(SseDeserializer deserializer);
 
   @protected
   int sse_decode_u_32(SseDeserializer deserializer);
@@ -290,26 +652,53 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_decode_unit(SseDeserializer deserializer);
 
   @protected
+  UserChanges sse_decode_user_changes(SseDeserializer deserializer);
+
+  @protected
+  UserView sse_decode_user_view(SseDeserializer deserializer);
+
+  @protected
   BigInt sse_decode_usize(SseDeserializer deserializer);
 
   @protected
   void
-  sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerProvider(
-    Provider self,
+  sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerData(
+    Data self,
     SseSerializer serializer,
   );
 
   @protected
   void
-  sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerProvider(
-    Provider self,
+  sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
+    DataSession self,
     SseSerializer serializer,
   );
 
   @protected
   void
-  sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerProvider(
-    Provider self,
+  sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerData(
+    Data self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
+    DataSession self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerData(
+    Data self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
+    DataSession self,
     SseSerializer serializer,
   );
 
@@ -320,7 +709,40 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_bool(bool self, SseSerializer serializer);
 
   @protected
+  void sse_encode_box_autoadd_bool(bool self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_family_changes(
+    FamilyChanges self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_family_new(
+    FamilyNew self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_family_view(
+    FamilyView self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_i_32(int self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_i_64(
+    PlatformInt64 self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_invitation_changes(
+    InvitationChanges self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_box_autoadd_invitation_offer(
@@ -329,16 +751,91 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_invitation_view(
+    InvitationView self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_membership_changes(
+    MembershipChanges self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_membership_new(
+    MembershipNew self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_membership_view(
+    MembershipView self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_todo_changes(
+    TodoChanges self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_todo_list_changes(
+    TodoListChanges self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_todo_list_new(
+    TodoListNew self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_todo_list_view(
+    TodoListView self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_todo_new(TodoNew self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_todo_view(
+    TodoView self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_u_32(int self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_user_changes(
+    UserChanges self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_user_view(
+    UserView self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_error_kind(ErrorKind self, SseSerializer serializer);
 
   @protected
-  void sse_encode_family(Family self, SseSerializer serializer);
+  void sse_encode_family_changes(FamilyChanges self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_family_new(FamilyNew self, SseSerializer serializer);
 
   @protected
   void sse_encode_family_people(FamilyPeople self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_family_view(FamilyView self, SseSerializer serializer);
 
   @protected
   void sse_encode_i_32(int self, SseSerializer serializer);
@@ -347,7 +844,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_i_64(PlatformInt64 self, SseSerializer serializer);
 
   @protected
-  void sse_encode_invitation(Invitation self, SseSerializer serializer);
+  void sse_encode_invitation_changes(
+    InvitationChanges self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_invitation_nullable(
+    InvitationNullable self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_invitation_offer(
@@ -362,13 +868,28 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_invitation_view(
+    InvitationView self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_joined(Joined self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_String(List<String> self, SseSerializer serializer);
 
   @protected
-  void sse_encode_list_family(List<Family> self, SseSerializer serializer);
+  void sse_encode_list_family_view(
+    List<FamilyView> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_invitation_nullable(
+    List<InvitationNullable> self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_list_invitation_state(
@@ -377,7 +898,19 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_invitation_view(
+    List<InvitationView> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_member(List<Member> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_membership_view(
+    List<MembershipView> self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_list_prim_u_8_strict(
@@ -386,19 +919,67 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_list_todo(List<Todo> self, SseSerializer serializer);
+  void sse_encode_list_todo_list_nullable(
+    List<TodoListNullable> self,
+    SseSerializer serializer,
+  );
 
   @protected
-  void sse_encode_list_todo_list(List<TodoList> self, SseSerializer serializer);
+  void sse_encode_list_todo_list_view(
+    List<TodoListView> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_todo_nullable(
+    List<TodoNullable> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_todo_view(List<TodoView> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_user_view(List<UserView> self, SseSerializer serializer);
 
   @protected
   void sse_encode_member(Member self, SseSerializer serializer);
 
   @protected
+  void sse_encode_membership_changes(
+    MembershipChanges self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_membership_new(MembershipNew self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_membership_view(
+    MembershipView self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_String(String? self, SseSerializer serializer);
 
   @protected
+  void sse_encode_opt_box_autoadd_bool(bool? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_family_view(
+    FamilyView? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_i_32(int? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_i_64(
+    PlatformInt64? self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_opt_box_autoadd_invitation_offer(
@@ -407,7 +988,37 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_invitation_view(
+    InvitationView? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_membership_view(
+    MembershipView? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_todo_list_view(
+    TodoListView? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_todo_view(
+    TodoView? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_u_32(int? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_user_view(
+    UserView? self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_provider_error(ProviderError self, SseSerializer serializer);
@@ -425,10 +1036,37 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_sign_in_nonce(SignInNonce self, SseSerializer serializer);
 
   @protected
-  void sse_encode_todo(Todo self, SseSerializer serializer);
+  void sse_encode_signed_in(SignedIn self, SseSerializer serializer);
 
   @protected
-  void sse_encode_todo_list(TodoList self, SseSerializer serializer);
+  void sse_encode_todo_changes(TodoChanges self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_todo_list_changes(
+    TodoListChanges self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_todo_list_new(TodoListNew self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_todo_list_nullable(
+    TodoListNullable self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_todo_list_view(TodoListView self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_todo_new(TodoNew self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_todo_nullable(TodoNullable self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_todo_view(TodoView self, SseSerializer serializer);
 
   @protected
   void sse_encode_u_32(int self, SseSerializer serializer);
@@ -438,6 +1076,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_unit(void self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_user_changes(UserChanges self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_user_view(UserView self, SseSerializer serializer);
 
   @protected
   void sse_encode_usize(BigInt self, SseSerializer serializer);
@@ -458,36 +1102,70 @@ class RustLibWire implements BaseWire {
     : _lookup = dynamicLibrary.lookup;
 
   void
-  rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerProvider(
+  rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerData(
     ffi.Pointer<ffi.Void> ptr,
   ) {
-    return _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerProvider(
+    return _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerData(
       ptr,
     );
   }
 
-  late final _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerProviderPtr =
+  late final _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataPtr =
       _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ffi.Void>)>>(
-        'frbgen_family_todo_rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerProvider',
+        'frbgen_family_todo_rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerData',
       );
-  late final _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerProvider =
-      _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerProviderPtr
+  late final _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerData =
+      _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataPtr
           .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
 
   void
-  rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerProvider(
+  rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerData(
     ffi.Pointer<ffi.Void> ptr,
   ) {
-    return _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerProvider(
+    return _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerData(
       ptr,
     );
   }
 
-  late final _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerProviderPtr =
+  late final _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataPtr =
       _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ffi.Void>)>>(
-        'frbgen_family_todo_rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerProvider',
+        'frbgen_family_todo_rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerData',
       );
-  late final _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerProvider =
-      _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerProviderPtr
+  late final _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerData =
+      _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataPtr
+          .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
+
+  void
+  rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
+    ffi.Pointer<ffi.Void> ptr,
+  ) {
+    return _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
+      ptr,
+    );
+  }
+
+  late final _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSessionPtr =
+      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ffi.Void>)>>(
+        'frbgen_family_todo_rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession',
+      );
+  late final _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession =
+      _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSessionPtr
+          .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
+
+  void
+  rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
+    ffi.Pointer<ffi.Void> ptr,
+  ) {
+    return _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
+      ptr,
+    );
+  }
+
+  late final _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSessionPtr =
+      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ffi.Void>)>>(
+        'frbgen_family_todo_rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession',
+      );
+  late final _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession =
+      _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSessionPtr
           .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
 }

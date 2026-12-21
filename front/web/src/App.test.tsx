@@ -1,20 +1,13 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { App } from "./App";
-import { DataRoot } from "./hooks";
 import { SETTLE_MS, dueText } from "./screens/Todos";
-import { FakeProvider, PASSWORD, TOKEN, failure } from "./testing/fakeProvider";
+import { PASSWORD, StandIn, TOKEN, failure, renderApp } from "./testing/standIn";
 import { tokenStore } from "./token";
 
-function start(provider = new FakeProvider()) {
-  render(
-    <DataRoot provider={provider}>
-      <App />
-    </DataRoot>,
-  );
-  return { provider, user: userEvent.setup() };
+function start(provider = new StandIn()) {
+  return renderApp(provider, <App />);
 }
 
 async function openGroceries() {
@@ -71,10 +64,10 @@ describe("lists", () => {
     tokenStore.write(TOKEN);
     const { provider, user } = start();
     await screen.findByRole("link", { name: "Chores 1 open" });
-    provider.todos_ = provider.todos_.filter((t) => t.list_id !== 11n); // changed elsewhere
+    await provider.memory.session().deleteTodo(23n); // changed elsewhere
     await user.click(screen.getByRole("button", { name: "Refresh" }));
     expect(await screen.findByRole("link", { name: "Chores All done" })).toBeInTheDocument();
-    expect(provider.calls).toContain("refresh");
+    expect(provider.calls).toContain("me");
   });
 });
 
@@ -96,7 +89,7 @@ describe("todos of a list", () => {
     expect(screen.getByRole("checkbox", { name: "Milk" })).toBeChecked();
     expect(labels()).toEqual(["Bread", "Apples", "✓ Milk"]);
     expect(screen.getByText("2 open")).toBeInTheDocument();
-    expect(provider.calls).toContain("setTodoDone 20 true");
+    expect(provider.calls).toContain("updateTodo 20 done=true");
   });
 
   it("adds a todo, and cannot add a blank one", async () => {
@@ -167,7 +160,7 @@ describe("todos of a list", () => {
     fireEvent.click(todos()[0]);
     await screen.findByText("✓ Milk");
     await new Promise((done) => setTimeout(done, 100));
-    expect(provider.calls.filter((c) => c.startsWith("setTodoDone"))).toEqual(["setTodoDone 20 true"]);
+    expect(provider.calls.filter((c) => c.startsWith("updateTodo"))).toEqual(["updateTodo 20 done=true"]);
     expect(labels()).toEqual(["Bread", "Apples", "✓ Milk"]);
     // Delete and Rename of the row that moved under the pointer are held back the same way
     fireEvent.click(screen.getByRole("button", { name: "Delete Bread" }));
@@ -181,7 +174,7 @@ describe("todos of a list", () => {
 
   it("disables every todo's actions while one is being written", async () => {
     const { provider, user } = await openGroceries();
-    const held = provider.hold("setTodoDone");
+    const held = provider.hold("updateTodo");
     await user.click(await screen.findByRole("checkbox", { name: "Milk" }));
     for (const box of todos()) expect(box).toBeDisabled();
     expect(screen.getByRole("button", { name: "Delete Bread" })).toBeDisabled();
@@ -192,11 +185,11 @@ describe("todos of a list", () => {
 
   it("shows nothing of a write that answers after a sign-out", async () => {
     const { provider, user } = await openGroceries();
-    const held = provider.hold("setTodoDone");
+    const held = provider.hold("updateTodo");
     await user.click(await screen.findByRole("checkbox", { name: "Milk" }));
     await user.click(screen.getByRole("button", { name: "Sign out" }));
     await screen.findByRole("form", { name: "Sign in" });
-    held.release(failure("Unauthorized", "Your session has ended. Please sign in again."));
+    held.release(failure("Unauthorized", "Your session has ended. Please sign in again.", { sessionEnded: true }));
     await new Promise((done) => setTimeout(done, 20));
     expect(screen.getByRole("alert")).toBeEmptyDOMElement();
     expect(window.location.hash).toBe("#/");
@@ -204,7 +197,7 @@ describe("todos of a list", () => {
 
   it("goes to the login with a notice when the session has ended", async () => {
     const { user, provider } = await openGroceries();
-    provider.token = null;
+    provider.token = null; // logged out elsewhere
     await user.click(await screen.findByRole("checkbox", { name: "Milk" }));
     expect(await screen.findByRole("form", { name: "Sign in" })).toBeInTheDocument();
     expect(screen.getByRole("alert")).toHaveTextContent("Your session has ended");
