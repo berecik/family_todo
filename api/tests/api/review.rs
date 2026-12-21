@@ -5,6 +5,7 @@
 use std::time::Duration;
 
 use axum::http::{Method, StatusCode};
+use django_orm_bridge::remote::protocol::PROTOCOL;
 use django_orm_bridge::remote::transport::Transport;
 use family_todo_models::todos::todo;
 use serde_json::{Value, json};
@@ -503,7 +504,8 @@ async fn welcomed(
         .headers_mut()
         .insert("Authorization", format!("Bearer {token}").parse().unwrap());
     let (mut stream, _) = tokio_tungstenite::connect_async(request).await.unwrap();
-    let hello = json!({"hello": {"protocol": 1, "schema": family_todo_models::remote::SCHEMA}});
+    let hello =
+        json!({"hello": {"protocol": PROTOCOL, "schema": family_todo_models::remote::SCHEMA}});
     stream.send(Message::text(hello.to_string())).await.unwrap();
     assert!(stream.next().await.unwrap().unwrap().is_text());
     stream
@@ -526,7 +528,7 @@ async fn frames_over_the_rate_that_cannot_be_answered_close_the_connection_and_r
         json!({"id": 1.5, "op": "count", "model": "todos.Todo", "query": {}}).to_string(),
         "not json at all".to_owned(),
         "[1, 2, 3]".to_owned(),
-        json!({"hello": {"protocol": 1, "schema": "x"}}).to_string(),
+        json!({"hello": {"protocol": PROTOCOL, "schema": "x"}}).to_string(),
     ] {
         // an allowance that never comes back: the fifth frame is over it on any machine
         let app = TestApp::start_tuned(|config| {
@@ -601,7 +603,7 @@ async fn frames_over_the_rate_with_an_id_are_refused_and_the_connection_stays() 
         json!({"id": 12, "op": "drop_table", "model": "todos.Todo"}),
         json!({"id": 13}),
         json!({"id": 14, "op": "count", "model": "todos.Todo", "query": {}, "extra": 1}),
-        json!({"id": 15, "hello": {"protocol": 1, "schema": "x"}}),
+        json!({"id": 15, "hello": {"protocol": PROTOCOL, "schema": "x"}}),
     ];
     for frame in &over {
         raw.socket.send(frame.to_string()).await.unwrap();
@@ -643,7 +645,7 @@ async fn under_the_rate_a_frame_without_an_id_gets_the_library_s_protocol_error(
         .expect("the library's last word");
     assert_eq!(
         serde_json::from_str::<Value>(&text).unwrap(),
-        json!({"closing": "a message that is not a request of protocol 1 (no id)"})
+        json!({"closing": "a message that is not a request of protocol 2 (no id)"})
     );
     // with an id and no sense, it is answered in turn and the connection stays
     let mut raw = app.raw(&carl).await;

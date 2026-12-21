@@ -168,7 +168,10 @@ pub async fn ws(
     })?;
     let checked = check(&state, &token_hash).await?;
     let caller = Session::new(checked.caller);
-    let served = Limits::default().idle_timeout(limits.idle_timeout);
+    // 0.6's `Limits::default()` has a rate of its own: the configured one, as the connection's
+    let served = Limits::default()
+        .idle_timeout(limits.idle_timeout)
+        .requests(limits.requests_burst, limits.requests_per_second);
     Ok(upgrade
         .protocols([PROTOCOL])
         .max_message_size(2 * served.message_bytes)

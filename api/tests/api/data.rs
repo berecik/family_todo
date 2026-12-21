@@ -11,6 +11,7 @@ use std::time::Duration;
 use axum::http::{Method, StatusCode};
 use chrono::{NaiveDate, TimeDelta, Utc};
 use django_orm_bridge::remote::RemoteStore;
+use django_orm_bridge::remote::protocol::PROTOCOL;
 use django_orm_bridge::{Store, StoreError};
 use family_todo_api::auth::token;
 use family_todo_models::accounts::{auth_token, outgoing_email};
@@ -385,12 +386,16 @@ async fn create_a_list() {
             .create(new_list(smiths, &title))
             .await
             .unwrap_err();
-        assert!(
-            matches!(refused, StoreError::Backend(_)),
-            "{title:?}: {refused:?}"
-        );
-        // and nothing of the database's words reaches the client
-        assert!(!refused.to_string().contains("constraint"), "{refused}");
+        // a check constraint's refusal is `constraint`; a title over the column's length is
+        // refused by the column itself, `backend`
+        let expected = if title.chars().count() > 200 {
+            matches!(refused, StoreError::Backend(_))
+        } else {
+            matches!(refused, StoreError::Constraint(_))
+        };
+        assert!(expected, "{title:?}: {refused:?}");
+        // and nothing of the database's words reaches the client: not the constraint's name
+        assert!(!refused.to_string().contains("todolist_"), "{refused}");
     }
     let mut raw = app.raw(&ben_token).await;
     for (new, why) in [
@@ -544,9 +549,10 @@ async fn create_a_todo() {
         );
     }
     // What a title and a due date may be is the database's rule (Django's constraints): each of
-    // these is refused there, as `backend`, with the request's number and none of its words.
-    // (The first API said `validation_failed` or `invalid_body` for them; one kind per case here
-    // too.) A no-break space at an end is a space, and a zero-width title shows nothing.
+    // these is refused there, as `constraint` (a check constraint; over the column's length, by
+    // the column: `backend`), with the request's number and none of its words. (The first API said `validation_failed` or `invalid_body` for them; one
+    // kind per case here too.) A no-break space at an end is a space, and a zero-width title shows
+    // nothing.
     for (title, due) in [
         ("", None),
         (" x", None),
@@ -564,11 +570,20 @@ async fn create_a_todo() {
             })
             .await
             .unwrap_err();
-        let StoreError::Backend(text) = &refused else {
+        // over the column's length: the column refuses it, `backend`
+        if title.chars().count() > 200 {
+            assert!(matches!(refused, StoreError::Backend(_)), "{refused:?}");
+            continue;
+        }
+        let StoreError::Constraint(text) = &refused else {
             panic!("{title:?} {due:?}: {refused:?}");
         };
         assert!(
-            text.starts_with("request ") && text.ends_with("failed on the server"),
+            text.starts_with("request ")
+                && text.ends_with(
+                    "the database refused the write by a check constraint \
+                     (the server's message is left out)"
+                ),
             "{title:?} {due:?}: {text}"
         );
     }
@@ -761,7 +776,7 @@ async fn change_a_todo() {
         )
         .await
         .unwrap_err();
-    assert!(matches!(blank, StoreError::Backend(_)), "{blank:?}");
+    assert!(matches!(blank, StoreError::Constraint(_)), "{blank:?}");
     // an update that would move the todo into another family's list: undone and refused
     let moved = store
         .update::<todo::Model>(
@@ -1552,7 +1567,8 @@ async fn the_connection_of_an_ended_session_is_closed_with_the_code_4401() {
         .insert("Authorization", format!("Bearer {anna}").parse().unwrap());
     let (mut stream, _) = tokio_tungstenite::connect_async(request).await.unwrap();
     use futures_util::{SinkExt, StreamExt};
-    let hello = json!({"hello": {"protocol": 1, "schema": family_todo_models::remote::SCHEMA}});
+    let hello =
+        json!({"hello": {"protocol": PROTOCOL, "schema": family_todo_models::remote::SCHEMA}});
     stream.send(Message::text(hello.to_string())).await.unwrap();
     assert!(stream.next().await.unwrap().unwrap().is_text());
     expire(&app, &anna).await;
@@ -1617,7 +1633,8 @@ async fn a_frame_the_service_will_not_read_is_answered_with_a_close_code() {
             .headers_mut()
             .insert("Authorization", format!("Bearer {anna}").parse().unwrap());
         let (mut stream, _) = tokio_tungstenite::connect_async(request).await.unwrap();
-        let hello = json!({"hello": {"protocol": 1, "schema": family_todo_models::remote::SCHEMA}});
+        let hello =
+            json!({"hello": {"protocol": PROTOCOL, "schema": family_todo_models::remote::SCHEMA}});
         stream.send(Message::text(hello.to_string())).await.unwrap();
         assert!(stream.next().await.unwrap().unwrap().is_text());
         stream.send(frame).await.unwrap();

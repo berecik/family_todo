@@ -174,9 +174,13 @@ pub fn store_error_kind(error: &StoreError) -> &'static str {
         StoreError::Backend(_) => "backend",
         StoreError::Conflict(_) => "conflict",
         StoreError::ForeignKey(_) => "foreign_key",
+        StoreError::Constraint(_) => "constraint",
         StoreError::Refused(_) => "refused",
         StoreError::NotCached { .. } => "not_cached",
         StoreError::Query(_) => "query",
+        StoreError::Unavailable(_) => "unavailable",
+        StoreError::RateLimited { .. } => "rate_limited",
+        StoreError::Stale { .. } => "stale",
         _ => "other",
     }
 }
