@@ -244,6 +244,72 @@ impl<'a, S: Store> Ruled<'a, S> {
     }
 }
 
+impl<S: Store> Ruled<'_, S> {
+    /// A change of many todos at once (`stored`: each one's key, list and assignee), checked as
+    /// [`Ruled::changed`] checks one, with every lock taken in one order whatever the rows are:
+    /// all their lists (and the target) in ONE locked read in the order of their keys, then the
+    /// new assignee's memberships of those families in one locked read in the order of the
+    /// families. Two bulk writes, or a bulk write and a single one, never wait on each other in
+    /// opposite orders.
+    async fn bulk_changed(
+        &self,
+        stored: &[(i64, i64, Option<i32>)],
+        write: TodoWrite,
+    ) -> Result<(), StoreError> {
+        let mut ids: Vec<i64> = stored.iter().map(|(_, list, _)| *list).collect();
+        ids.extend(write.list_id);
+        ids.sort_unstable();
+        ids.dedup();
+        if ids.is_empty() {
+            return Ok(());
+        }
+        let families = self.families_of(&ids).await?;
+        let family = |id: i64| families.iter().find(|(l, _)| *l == id).map(|(_, f)| *f);
+        let mut asked = Vec::new();
+        for (_, list, assignee) in stored {
+            let Some(from) = family(*list) else { continue };
+            let target = write.list_id.unwrap_or(*list);
+            // a list that is none is no list of the todo's family either
+            if family(target) != Some(from) {
+                return Err(not_allowed(todo::Model::LABEL));
+            }
+            if let Some(Some(user)) = write.assigned_to_id
+                && Some(user) != *assignee
+            {
+                asked.push(from);
+            }
+        }
+        let Some(Some(user)) = write.assigned_to_id else {
+            return Ok(());
+        };
+        asked.sort_unstable();
+        asked.dedup();
+        if asked.is_empty() {
+            return Ok(());
+        }
+        let memberships = self
+            .store
+            .list(
+                Query::<membership::Model>::all()
+                    .filter(
+                        membership::fields::FAMILY_ID.is_in(asked.iter().copied())
+                            & membership::fields::USER_ID.exact(user),
+                    )?
+                    .order_by([membership::fields::FAMILY_ID.asc()])?
+                    .select_for_update(),
+            )
+            .await?;
+        if asked
+            .iter()
+            .all(|family| memberships.iter().any(|m| m.family_id == *family))
+        {
+            Ok(())
+        } else {
+            Err(not_allowed(todo::Model::LABEL))
+        }
+    }
+}
+
 /// The rows whose keys are `pks`, and no other.
 fn by_keys<M: BridgeModel>(pks: Vec<M::Pk>) -> Result<Query<M>, StoreError> {
     let keys = pks.iter().map(json).collect::<Vec<_>>();
@@ -318,14 +384,24 @@ impl<S: Store> Store for Ruled<'_, S> {
         if M::LABEL == todo::Model::LABEL {
             let write = TodoWrite::of(&json(&changes));
             if write.concerns_the_rule() {
-                // the rows taken locked, each checked, and ONLY those written: a row that
+                // the rows taken locked, all checked at once, and ONLY those written: a row that
                 // matches the query only after this list is not this call's
-                let mut checked = Vec::new();
-                for row in self.store.list(query.select_for_update()).await? {
-                    let pk = row.pk();
-                    self.changed(json(&pk).as_i64(), write).await?;
-                    checked.push(pk);
-                }
+                let rows = self.store.list(query.select_for_update()).await?;
+                let stored: Vec<(i64, i64, Option<i32>)> = rows
+                    .iter()
+                    .filter_map(|row| {
+                        let row = json(row);
+                        Some((
+                            row["id"].as_i64()?,
+                            row["list_id"].as_i64()?,
+                            row["assigned_to_id"]
+                                .as_i64()
+                                .and_then(|u| i32::try_from(u).ok()),
+                        ))
+                    })
+                    .collect();
+                self.bulk_changed(&stored, write).await?;
+                let checked = rows.iter().map(BridgeModel::pk).collect();
                 return self
                     .store
                     .update_where(by_keys::<M>(checked)?, changes)

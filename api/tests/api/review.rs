@@ -1025,3 +1025,124 @@ async fn a_bulk_write_writes_only_the_rows_it_checked() {
     let milk = stored(&app, milk).await;
     assert_eq!((milk.title.as_str(), milk.list_id), ("Bread", groceries));
 }
+
+/// Review of Task 19 (M7): a bulk write takes its locks in one order whatever its rows are. The
+/// lists of every row (and the target) are read locked ONCE, in the order of their keys, and the
+/// new assignee's memberships of those families once: never per row, in the rows' order, where
+/// two bulk writes over the same rows in another order would wait on each other.
+#[tokio::test]
+async fn a_bulk_write_locks_its_lists_and_memberships_once_in_key_order() {
+    use django_orm_bridge::{
+        AtomicUnit, BridgeModel, Deleted, Query, SeaOrmStore, Store, StoreError,
+    };
+    use family_todo_api::policy::Ruled;
+    use family_todo_models::families::membership;
+    use family_todo_models::todos::todo_list;
+    use std::sync::Mutex;
+
+    /// The service's store, counting the reads of each model.
+    struct Counted<'a> {
+        store: &'a SeaOrmStore,
+        reads: Mutex<Vec<&'static str>>,
+    }
+
+    impl Store for Counted<'_> {
+        async fn get<M: BridgeModel>(&self, pk: M::Pk) -> Result<Option<M>, StoreError> {
+            self.reads.lock().unwrap().push(M::LABEL);
+            self.store.get::<M>(pk).await
+        }
+        async fn list<M: BridgeModel>(&self, query: Query<M>) -> Result<Vec<M>, StoreError> {
+            self.reads.lock().unwrap().push(M::LABEL);
+            self.store.list(query).await
+        }
+        async fn count<M: BridgeModel>(&self, query: Query<M>) -> Result<u64, StoreError> {
+            self.store.count(query).await
+        }
+        async fn insert<M: BridgeModel>(&self, new: M::New) -> Result<M, StoreError> {
+            self.store.insert::<M>(new).await
+        }
+        async fn update<M: BridgeModel>(
+            &self,
+            pk: M::Pk,
+            changes: M::Changes,
+        ) -> Result<M, StoreError> {
+            self.store.update::<M>(pk, changes).await
+        }
+        async fn save<M: BridgeModel>(&self, row: M) -> Result<M, StoreError> {
+            self.store.save(row).await
+        }
+        async fn delete<M: BridgeModel>(&self, pk: M::Pk) -> Result<Deleted, StoreError> {
+            self.store.delete::<M>(pk).await
+        }
+        async fn expression_values<M: BridgeModel>(
+            &self,
+            name: &str,
+            pks: Vec<M::Pk>,
+        ) -> Result<Vec<(M::Pk, Value)>, StoreError> {
+            self.store.expression_values::<M>(name, pks).await
+        }
+        async fn update_where<M: BridgeModel>(
+            &self,
+            query: Query<M>,
+            changes: M::Changes,
+        ) -> Result<u64, StoreError> {
+            self.store.update_where(query, changes).await
+        }
+        async fn delete_where<M: BridgeModel>(
+            &self,
+            query: Query<M>,
+        ) -> Result<Deleted, StoreError> {
+            self.store.delete_where(query).await
+        }
+        async fn atomic<U: AtomicUnit>(&self, unit: U) -> Result<U::Output, StoreError> {
+            self.store.atomic(unit).await
+        }
+    }
+
+    let app = TestApp::start().await;
+    let counted = Counted {
+        store: app.store(),
+        reads: Mutex::new(Vec::new()),
+    };
+    let (milk, bread) = (app.world.todo("Milk"), app.world.todo("Bread"));
+    let chores = app.world.list("Chores");
+    let both = Query::<todo::Model>::all()
+        .filter(todo::fields::ID.is_in([milk, bread]))
+        .unwrap();
+    // both rows move to Chores and get anna, a new assignee of each
+    let changes = todo::Changes {
+        list_id: Some(chores),
+        assigned_to_id: Some(Some(app.world.user("anna"))),
+        ..Default::default()
+    };
+    let written = Ruled::new(&counted)
+        .update_where(both.clone(), changes)
+        .await
+        .unwrap();
+    assert_eq!(written, 2);
+    let reads = counted.reads.lock().unwrap().clone();
+    let of = |label: &str| reads.iter().filter(|read| **read == label).count();
+    assert_eq!(
+        (
+            of(todo::Model::LABEL),
+            of(todo_list::Model::LABEL),
+            of(membership::Model::LABEL)
+        ),
+        (1, 1, 1),
+        "{reads:?}"
+    );
+    // carl is no Smith: refused for both, and nothing written
+    let to_carl = todo::Changes {
+        assigned_to_id: Some(Some(app.world.user("carl"))),
+        ..Default::default()
+    };
+    let refused = Ruled::new(&counted).update_where(both, to_carl).await;
+    assert!(
+        matches!(refused, Err(StoreError::Refused(_))),
+        "{refused:?}"
+    );
+    assert_eq!(
+        stored(&app, milk).await.assigned_to_id,
+        Some(app.world.user("anna"))
+    );
+}
