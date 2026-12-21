@@ -246,11 +246,12 @@ impl<'a, S: Store> Ruled<'a, S> {
 
 impl<S: Store> Ruled<'_, S> {
     /// A change of many todos at once (`stored`: each one's key, list and assignee), checked as
-    /// [`Ruled::changed`] checks one, with every lock taken in one order whatever the rows are:
-    /// all their lists (and the target) in ONE locked read in the order of their keys, then the
-    /// new assignee's memberships of those families in one locked read in the order of the
-    /// families. Two bulk writes, or a bulk write and a single one, never wait on each other in
-    /// opposite orders.
+    /// [`Ruled::changed`] checks one. What is ordered here: all their lists (and the target) in
+    /// ONE locked read in the order of their keys, then the new assignee's memberships of those
+    /// families in one locked read in the order of the families. What is not: the todo rows
+    /// themselves, which the caller has locked before this in the order of the client's query,
+    /// so two bulk writes over the same todos in different orders can still deadlock (the
+    /// database aborts one, nothing wrong is written, and the person is told to try again).
     async fn bulk_changed(
         &self,
         stored: &[(i64, i64, Option<i32>)],
@@ -402,8 +403,9 @@ impl<S: Store> Store for Ruled<'_, S> {
         if M::LABEL == todo::Model::LABEL {
             let write = TodoWrite::of(&json(&changes));
             if write.concerns_the_rule() {
-                // the rows taken locked, all checked at once, and ONLY those written: a row that
-                // matches the query only after this list is not this call's
+                // the rows taken locked, in the order of the client's query (not ordered by key),
+                // all checked at once, and ONLY those written: a row that matches the query only
+                // after this list is not this call's
                 let rows = self.store.list(query.select_for_update()).await?;
                 let stored = bulk_rows(&rows.iter().map(json).collect::<Vec<_>>())?;
                 self.bulk_changed(&stored, write).await?;
