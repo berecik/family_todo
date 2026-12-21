@@ -61,8 +61,9 @@ pub struct AppState {
     pub login_queue: Arc<Semaphore>,
     /// What a caller of the data API may do (`policy::data`), built once.
     pub data: Arc<django_orm_bridge::remote::Policy<policy::Session>>,
-    /// The data connections each user has open (`DATA_CONNECTIONS_PER_USER` caps them).
-    pub data_connections: Arc<data::Connections>,
+    /// The data connections each user has open (the bridge's `Connections`:
+    /// `DATA_CONNECTIONS_PER_USER` caps them). A clone counts the same connections.
+    pub data_connections: django_orm_bridge::remote::Connections<i32>,
 }
 
 impl AppState {
@@ -85,6 +86,7 @@ impl AppState {
         fetch: Arc<dyn auth::identity::Fetch>,
     ) -> AppState {
         let cpus = std::thread::available_parallelism().map_or(2, |n| n.get());
+        let connections_per_user = config.data.connections_per_user;
         AppState {
             store: Arc::new(store),
             limiter: Arc::new(auth::limiter::LoginLimiter::new(config.login_limit)),
@@ -99,7 +101,7 @@ impl AppState {
             hashing: Arc::new(Semaphore::new(cpus)),
             login_queue: Arc::new(Semaphore::new(cpus * MAX_QUEUED_LOGINS_PER_PERMIT)),
             data: Arc::new(policy::data()),
-            data_connections: Arc::default(),
+            data_connections: django_orm_bridge::remote::Connections::new(connections_per_user),
         }
     }
 }

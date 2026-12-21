@@ -24,14 +24,13 @@
 //! whether it asks anything or not. Each of these closes with the close code [`SESSION_ENDED`].
 //!
 //! **What one user and one connection may take** ([`crate::config::DataLimits`]): a user has at
-//! most so many connections open (the next upgrade is refused, 429); a connection that asks
-//! nothing for a while is closed (a front opens another at its next call); a connection that
+//! most so many connections open (the bridge's `Connections`: the next upgrade is refused, 429);
+//! a connection that asks nothing for a while is closed (a front opens another at its next call); a connection that
 //! asks faster than a person does has its requests refused, to retry, and stays. Every frame
 //! counts; one over the rate is never handed to `serve`, and when it has no id to be answered
 //! under, the connection is closed (1008).
 
-use std::collections::{HashMap, VecDeque};
-use std::sync::{Arc, Mutex};
+use std::collections::VecDeque;
 
 use axum::extract::State;
 use axum::extract::ws::{
@@ -81,50 +80,6 @@ const CLOSE_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
 /// retries, with these words (the fronts' provider knows them: `front/provider/src/remote.rs`).
 pub const TOO_MANY_REQUESTS: &str = "too many requests on this connection: try again in a moment";
 
-/// How many data connections each user has open now.
-#[derive(Default)]
-pub struct Connections(Mutex<HashMap<i32, usize>>);
-
-impl Connections {
-    /// A place for one more connection of `user`, unless they have `most` open.
-    fn open(self: &Arc<Self>, user: i32, most: usize) -> Option<Open> {
-        let mut open = self.0.lock().unwrap_or_else(|e| e.into_inner());
-        let count = open.entry(user).or_insert(0);
-        if *count >= most {
-            return None;
-        }
-        *count += 1;
-        Some(Open {
-            connections: self.clone(),
-            user,
-        })
-    }
-
-    /// How many connections `user` has open.
-    pub fn of(&self, user: i32) -> usize {
-        let open = self.0.lock().unwrap_or_else(|e| e.into_inner());
-        open.get(&user).copied().unwrap_or(0)
-    }
-}
-
-/// One open connection of a user: counted until it is dropped, however the connection ends.
-struct Open {
-    connections: Arc<Connections>,
-    user: i32,
-}
-
-impl Drop for Open {
-    fn drop(&mut self) {
-        let mut open = self.connections.0.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(count) = open.get_mut(&self.user) {
-            *count -= 1;
-            if *count == 0 {
-                open.remove(&self.user);
-            }
-        }
-    }
-}
-
 /// The token of the upgrade request, if it holds something that can be one.
 fn presented(headers: &HeaderMap) -> Option<&str> {
     let bearer = headers
@@ -156,14 +111,12 @@ pub async fn ws(
     let session = auth::session(&state, &token_hash).await?;
     let user_id = session.user.id;
     let limits = state.config.data;
-    // counted from here: an upgrade that never completes gives its place back when it is dropped
-    let open = state
-        .data_connections
-        .open(user_id, limits.connections_per_user)
-        .ok_or_else(|| {
-            tracing::info!(user_id, "a data connection refused: too many are open");
-            ApiError::TooManyConnections
-        })?;
+    // counted from here (the bridge's `Connections`): the place is held until the connection
+    // ends, however it ends; an upgrade that never completes gives it back when it is dropped
+    let open = state.data_connections.open(user_id).ok_or_else(|| {
+        tracing::info!(user_id, "a data connection refused: too many are open");
+        ApiError::TooManyConnections
+    })?;
     let upgrade = upgrade.map_err(|_| {
         ApiError::Validation("GET /ws is a WebSocket: ask for it with an upgrade request".into())
     })?;
