@@ -296,11 +296,10 @@ async fn families_and_members_come_through_the_store_without_secrets() {
         )
         .await
         .unwrap();
+    // the id and the names: the rest is secret, and `last_login` is left out at export
+    // (`ORM_BRIDGE["EXCLUDE_FIELDS"]`: no struct has it)
     let keys: Vec<&String> = row["row"].as_object().unwrap().keys().collect();
-    assert_eq!(
-        keys,
-        ["first_name", "id", "last_login", "last_name", "username"]
-    );
+    assert_eq!(keys, ["first_name", "id", "last_name", "username"]);
     // every user ben may read: himself and the members of his families; carl and dora are not
     let everybody = user::Model::objects(&store)
         .values_list(user::fields::USERNAME)

@@ -171,7 +171,7 @@ pub async fn create(
             invited_by_id: Some(auth.user.id),
             token_hash: token::token_hash(&link_token),
             created: None, // Django's auto_now_add, applied by the store
-            expires: now + TimeDelta::days(LIFETIME_DAYS),
+            expires: Some(now + TimeDelta::days(LIFETIME_DAYS)),
             accepted_by_id: None,
             accepted_at: None,
             revoked_at: None,
@@ -192,12 +192,12 @@ pub async fn create(
             kind: EMAIL_KIND.to_owned(),
             to,
             invitation_id: Some(row.id),
-            token: link_token,
+            token: Some(link_token),
             created: None,
             sent_at: None,
             attempts: None,
             retry_at: None,
-            last_error: String::new(),
+            last_error: None, // the database's default, an empty text
         })
         .await?;
     tx.commit().await?;

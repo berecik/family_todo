@@ -370,7 +370,6 @@ mod tests {
         user::Model {
             id: 7,
             password: password.map(str::to_owned),
-            last_login: None,
             is_superuser: Some(false),
             username: "anna".into(),
             first_name: String::new(),
