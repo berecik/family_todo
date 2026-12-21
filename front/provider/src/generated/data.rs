@@ -314,9 +314,21 @@ impl DataSession {
 
     /// An own call of this session (a request to the service's own endpoint, with
     /// [`DataSession::token`]): not started when the session is over, and its answer, whatever
-    /// it says, dropped as `Superseded` when the session ended while it ran, so an answer of
-    /// one user's is never shown to the next. The call's own error is its own: it ends no
-    /// session.
+    /// it says, dropped as `Superseded` when the session had ended by the time the answer was
+    /// checked (the check is the last thing this does). What is guaranteed is that, and no
+    /// more: a binding that resumes its caller later (Dart's isolate, a worker) can still hand
+    /// an answer over after another session has begun, so show an answer only through `run` or
+    /// the generated hooks and notifiers, which drop a late answer by their own check. The
+    /// call's own error is its own: it ends no session.
+    ///
+    /// The token and the data of a function are one session's only inside a method of
+    /// [`DataSession`]. A method of [`Data`] that pairs `self.session().token()` with
+    /// `self.store()` (or another `self.session()`) across an `await` can send the token of one
+    /// session with the data of the next: such a function is a method of `DataSession`.
+    ///
+    /// A `DataSession` taken while nobody was signed in and used after a sign-in answers
+    /// `NotAuthenticated` with `session_ended` (the front signs the new user out): take the
+    /// session after the sign-in.
     #[allow(dead_code)]
     pub(crate) async fn in_session<T>(
         &self,
