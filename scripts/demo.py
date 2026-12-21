@@ -472,15 +472,31 @@ class Closed(Exception):
         self.code = code
 
 
+def bridge_protocol() -> int:
+    """The number of the data API's protocol, `remote::protocol::PROTOCOL` of the support crate the
+    models crate builds on (wherever Cargo takes it from)."""
+    metadata = json.loads(
+        subprocess.run(
+            ["cargo", "metadata", "--format-version", "1", "--locked", "--manifest-path", str(MODELS / "Cargo.toml")],
+            check=True, capture_output=True, text=True,
+        ).stdout
+    )
+    crate = next(p for p in metadata["packages"] if p["name"] == "django_orm_bridge")
+    source = (Path(crate["manifest_path"]).parent / "src" / "remote" / "protocol.rs").read_text()
+    return int(re.search(r"pub const PROTOCOL: u32 = (\d+);", source).group(1))
+
+
 class Data:
     """One connection of the service's data API (`GET /ws`), spoken by hand: a WebSocket
-    (RFC 6455, the standard library has no client) carrying django_orm_bridge's protocol 1 as
-    JSON text. The check asks the service what a front's `RemoteStore` asks, without any of the
-    front's code: `ask("list", model="todos.Todo", query={...})` gives `("ok", answer)` or
-    `("error", error)`. Every message received is kept in `bodies` (the same list as `Http`'s),
-    to look for secrets in them at the end."""
+    (RFC 6455, the standard library has no client) carrying django_orm_bridge's protocol
+    (`PROTOCOL`) as JSON text. The check asks the service what a front's `RemoteStore` asks,
+    without any of the front's code: `ask("list", model="todos.Todo", query={...})` gives
+    `("ok", answer)` or `("error", error)`. Every message received is kept in `bodies` (the same
+    list as `Http`'s), to look for secrets in them at the end. It is a native front: its token is
+    in the `Authorization` header."""
 
     SCHEMA = re.search(r'pub const SCHEMA: &str = "([0-9a-f]+)";', (MODELS / "src" / "remote.rs").read_text()).group(1)
+    PROTOCOL = bridge_protocol()
 
     def __init__(self, api: Http, token: str | None, greet: bool = True):
         self.bodies = api.bodies
@@ -507,9 +523,9 @@ class Data:
                 break
             head += more
         self.status = int(head.split(b" ", 2)[1]) if head.startswith(b"HTTP/1.1 ") else 0
-        self.welcome = None
+        self.welcome = self.closing = None
         if self.status == 101 and greet:
-            self.send({"hello": {"protocol": 1, "schema": self.SCHEMA}})
+            self.send({"hello": {"protocol": self.PROTOCOL, "schema": self.SCHEMA}})
             self.welcome = self.receive()
 
     @classmethod
@@ -541,7 +557,8 @@ class Data:
         return data
 
     def receive(self):
-        """The next message, as JSON. `Closed` when the service closed the connection."""
+        """The next message, as JSON. `Closed` when the service closed the connection (its last
+        word, `{"closing": reason}`, is kept in `closing` and the close frame read after it)."""
         text = b""
         while True:
             first, second = self.read(2)
@@ -559,7 +576,11 @@ class Data:
             text += payload
             if first & 0x80:
                 self.bodies.append(text.decode())
-                return json.loads(text)
+                message = json.loads(text)
+                if isinstance(message, dict) and set(message) == {"closing"}:
+                    self.closing, text = message["closing"], b""
+                    continue
+                return message
 
     def ask(self, op: str, **keys):
         self.next += 1
@@ -813,7 +834,7 @@ def run_checks(check: Checks, env, work: Path, password: str, api: Http, admin_u
     )
     for what, first_message in [
         ("a request before the hello", {"id": 1, "op": "count", "model": "todos.Todo", "query": {}}),
-        ("a hello of other models", {"hello": {"protocol": 1, "schema": "0" * 64}}),
+        ("a hello of other models", {"hello": {"protocol": Data.PROTOCOL, "schema": "0" * 64}}),
     ]:
         ungreeted = Data(api, mom, greet=False)
         ungreeted.send(first_message)
@@ -842,9 +863,9 @@ def run_checks(check: Checks, env, work: Path, password: str, api: Http, admin_u
     )
     check(
         "api",
-        "a user on the wire is id, names and last_login only; the neighbour is not shown",
+        "a user on the wire is id and names only (last_login is left out at export); the neighbour is not shown",
         bool(people)
-        and all(set(u) == {"id", "username", "first_name", "last_name", "last_login"} for u in people.values())
+        and all(set(u) == {"id", "username", "first_name", "last_name"} for u in people.values())
         and users["demo_neighbour"].id not in people,
         str(sorted({k for u in people.values() for k in u})),
     )
@@ -879,7 +900,7 @@ def run_checks(check: Checks, env, work: Path, password: str, api: Http, admin_u
     check(
         "api",
         "a title with spaces at its ends is refused by the database's rule (Django's constraint), with no words of it",
-        untrimmed[0] == "error" and untrimmed[1].get("kind") == "backend" and "constraint" not in str(untrimmed)
+        untrimmed[0] == "error" and untrimmed[1].get("kind") == "constraint" and "title" not in str(untrimmed)
         and not TodoList.objects.filter(title__contains="Weekend").exists(),
         str(untrimmed),
     )
@@ -978,7 +999,7 @@ def run_checks(check: Checks, env, work: Path, password: str, api: Http, admin_u
         check(
             "api",
             f"a title with {why} is refused by Django's rule in the database",
-            refused[0] == "error" and refused[1].get("kind") == "backend" and Todo.objects.get(pk=todo.get("id")).title == "Bake",
+            refused[0] == "error" and refused[1].get("kind") == "constraint" and Todo.objects.get(pk=todo.get("id")).title == "Bake",
             str(refused),
         )
     unknown_field = data.ask("update", model="todos.Todo", pk=todo.get("id"), changes={"done": True, "colour": "red"})
@@ -1471,7 +1492,7 @@ def rows_by_pk(work: Path, env, label: str) -> dict:
 
 def model_layers(check: Checks, env, work: Path, when: str, django_open_counts) -> None:
     """The generated Rust on the rows Django wrote: both stores, the members, the secrets."""
-    from todos.models import Todo
+    from todos.models import Todo, TodoList
 
     layer = "models_rs"
     parity, rows_file = work / "parity.json", work / "rows.json"
@@ -1539,22 +1560,32 @@ def model_layers(check: Checks, env, work: Path, when: str, django_open_counts) 
             all(same.values()),
             str([k for k, v in same.items() if not v]),
         )
-        todos = {str(t.id): {"label": t.label, "is_assigned": t.is_assigned} for t in Todo.objects.all()}
+        todos = {
+            str(t.id): {
+                "label": t.label,
+                "is_assigned": t.is_assigned,
+                "cleaned_title": t.cleaned_title,
+                "title_problem": t.title_problem,
+            }
+            for t in Todo.objects.all()
+        }
         check(
             layer,
-            f"{name}: @shared label and is_assigned computed in Rust = Django's on {len(todos)} todos",
+            f"{name}: @shared label, is_assigned and the title rule computed in Rust = Django's on {len(todos)} todos",
             view["todos"] == todos,
             diff(view["todos"], todos),
         )
-        counts = {str(k): {"open_count": v} for k, v in django_open_counts().items()}
+        titles = {l.pk: (l.cleaned_title, l.title_problem) for l in TodoList.objects.all()}
+        counts = {
+            str(k): {"open_count": v, "cleaned_title": titles[k][0], "title_problem": titles[k][1]}
+            for k, v in django_open_counts().items()
+        }
         check(
             layer,
-            f"{name}: @expression open_count {count_how} = Django's on {len(counts)} lists",
+            f"{name}: @expression open_count {count_how}, and the title rule, = Django's on {len(counts)} lists",
             view["lists"] == counts,
             diff(view["lists"], counts),
         )
-    from todos.models import TodoList
-
     ordered = list(
         TodoList.objects.annotate(n=TodoList.open_count.expr)
         .filter(n__gt=0)
