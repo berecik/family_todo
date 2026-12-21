@@ -244,6 +244,15 @@ impl<'a, S: Store> Ruled<'a, S> {
     }
 }
 
+/// The rows whose keys are `pks`, and no other.
+fn by_keys<M: BridgeModel>(pks: Vec<M::Pk>) -> Result<Query<M>, StoreError> {
+    let keys = pks.iter().map(json).collect::<Vec<_>>();
+    let raw = serde_json::json!({
+        "filter": {"lookup": {"field": M::PK, "op": "in", "value": keys}},
+    });
+    serde_json::from_value(raw).map_err(|e| StoreError::Backend(format!("{}: {e}", M::LABEL)))
+}
+
 fn json<V: serde::Serialize>(value: &V) -> Value {
     serde_json::to_value(value).unwrap_or(Value::Null)
 }
@@ -309,9 +318,18 @@ impl<S: Store> Store for Ruled<'_, S> {
         if M::LABEL == todo::Model::LABEL {
             let write = TodoWrite::of(&json(&changes));
             if write.concerns_the_rule() {
-                for row in self.store.list(query.clone()).await? {
-                    self.changed(json(&row)["id"].as_i64(), write).await?;
+                // the rows taken locked, each checked, and ONLY those written: a row that
+                // matches the query only after this list is not this call's
+                let mut checked = Vec::new();
+                for row in self.store.list(query.select_for_update()).await? {
+                    let pk = row.pk();
+                    self.changed(json(&pk).as_i64(), write).await?;
+                    checked.push(pk);
                 }
+                return self
+                    .store
+                    .update_where(by_keys::<M>(checked)?, changes)
+                    .await;
             }
         }
         self.store.update_where(query, changes).await

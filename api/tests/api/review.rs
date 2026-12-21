@@ -922,3 +922,106 @@ async fn a_member_who_left_after_the_check_is_assigned_nothing() {
         None
     );
 }
+
+/// Review of Task 18 (bulk path of `Ruled`): an `update_where` that moves todos is checked row by
+/// row, and writes ONLY the rows it checked. A row that starts to match the query between the
+/// check and the write (renamed by somebody else meanwhile) is not written by this call: the
+/// rows are taken locked, and the write names their keys, never the query again.
+#[tokio::test]
+async fn a_bulk_write_writes_only_the_rows_it_checked() {
+    use django_orm_bridge::{
+        AtomicUnit, BridgeModel, Deleted, Query, SeaOrmStore, Store, StoreError,
+    };
+    use family_todo_api::policy::Ruled;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    /// The service's store, on which Milk is renamed "Bread" right after the first list of todos.
+    struct RenamedMeanwhile<'a> {
+        store: &'a SeaOrmStore,
+        milk: i64,
+        done: AtomicBool,
+    }
+
+    impl Store for RenamedMeanwhile<'_> {
+        async fn get<M: BridgeModel>(&self, pk: M::Pk) -> Result<Option<M>, StoreError> {
+            self.store.get::<M>(pk).await
+        }
+        async fn list<M: BridgeModel>(&self, query: Query<M>) -> Result<Vec<M>, StoreError> {
+            let rows = self.store.list(query).await?;
+            if M::LABEL == todo::Model::LABEL && !self.done.swap(true, Ordering::SeqCst) {
+                let renamed = todo::Changes {
+                    title: Some("Bread".to_owned()),
+                    ..Default::default()
+                };
+                self.store.update::<todo::Model>(self.milk, renamed).await?;
+            }
+            Ok(rows)
+        }
+        async fn count<M: BridgeModel>(&self, query: Query<M>) -> Result<u64, StoreError> {
+            self.store.count(query).await
+        }
+        async fn insert<M: BridgeModel>(&self, new: M::New) -> Result<M, StoreError> {
+            self.store.insert::<M>(new).await
+        }
+        async fn update<M: BridgeModel>(
+            &self,
+            pk: M::Pk,
+            changes: M::Changes,
+        ) -> Result<M, StoreError> {
+            self.store.update::<M>(pk, changes).await
+        }
+        async fn save<M: BridgeModel>(&self, row: M) -> Result<M, StoreError> {
+            self.store.save(row).await
+        }
+        async fn delete<M: BridgeModel>(&self, pk: M::Pk) -> Result<Deleted, StoreError> {
+            self.store.delete::<M>(pk).await
+        }
+        async fn expression_values<M: BridgeModel>(
+            &self,
+            name: &str,
+            pks: Vec<M::Pk>,
+        ) -> Result<Vec<(M::Pk, Value)>, StoreError> {
+            self.store.expression_values::<M>(name, pks).await
+        }
+        async fn update_where<M: BridgeModel>(
+            &self,
+            query: Query<M>,
+            changes: M::Changes,
+        ) -> Result<u64, StoreError> {
+            self.store.update_where(query, changes).await
+        }
+        async fn delete_where<M: BridgeModel>(
+            &self,
+            query: Query<M>,
+        ) -> Result<Deleted, StoreError> {
+            self.store.delete_where(query).await
+        }
+        async fn atomic<U: AtomicUnit>(&self, unit: U) -> Result<U::Output, StoreError> {
+            self.store.atomic(unit).await
+        }
+    }
+
+    let app = TestApp::start().await;
+    let (milk, bread) = (app.world.todo("Milk"), app.world.todo("Bread"));
+    let (groceries, chores) = (app.world.list("Groceries"), app.world.list("Chores"));
+    let meanwhile = RenamedMeanwhile {
+        store: app.store(),
+        milk,
+        done: AtomicBool::new(false),
+    };
+    let breads = Query::<todo::Model>::all()
+        .filter(todo::fields::TITLE.exact("Bread"))
+        .unwrap();
+    let moved = todo::Changes {
+        list_id: Some(chores),
+        ..Default::default()
+    };
+    let written = Ruled::new(&meanwhile)
+        .update_where(breads, moved)
+        .await
+        .unwrap();
+    assert_eq!(written, 1, "the row checked, and no other");
+    assert_eq!(stored(&app, bread).await.list_id, chores);
+    let milk = stored(&app, milk).await;
+    assert_eq!((milk.title.as_str(), milk.list_id), ("Bread", groceries));
+}
