@@ -60,6 +60,10 @@ import urllib.request
 from datetime import timedelta
 from pathlib import Path
 
+# the data API's protocol number and close codes, from the library the service is built on (its
+# Python package reads them from the support crate's Rust source: one source of truth)
+from django_orm_bridge.remote import PROTOCOL, close
+
 ROOT = Path(__file__).resolve().parent.parent
 BACKEND = ROOT / "backend"
 API = ROOT / "api"
@@ -472,20 +476,6 @@ class Closed(Exception):
         self.code = code
 
 
-def bridge_protocol() -> int:
-    """The number of the data API's protocol, `remote::protocol::PROTOCOL` of the support crate the
-    models crate builds on (wherever Cargo takes it from)."""
-    metadata = json.loads(
-        subprocess.run(
-            ["cargo", "metadata", "--format-version", "1", "--locked", "--manifest-path", str(MODELS / "Cargo.toml")],
-            check=True, capture_output=True, text=True,
-        ).stdout
-    )
-    crate = next(p for p in metadata["packages"] if p["name"] == "django_orm_bridge")
-    source = (Path(crate["manifest_path"]).parent / "src" / "remote" / "protocol.rs").read_text()
-    return int(re.search(r"pub const PROTOCOL: u32 = (\d+);", source).group(1))
-
-
 class Data:
     """One connection of the service's data API (`GET /ws`), spoken by hand: a WebSocket
     (RFC 6455, the standard library has no client) carrying django_orm_bridge's protocol
@@ -496,7 +486,7 @@ class Data:
     in the `Authorization` header."""
 
     SCHEMA = re.search(r'pub const SCHEMA: &str = "([0-9a-f]+)";', (MODELS / "src" / "remote.rs").read_text()).group(1)
-    PROTOCOL = bridge_protocol()
+    PROTOCOL = PROTOCOL
 
     def __init__(self, api: Http, token: str | None, greet: bool = True):
         self.bodies = api.bodies
@@ -1149,7 +1139,7 @@ def run_checks(check: Checks, env, work: Path, password: str, api: Http, admin_u
     check(
         "api",
         "an expired token: the open data connection is closed at its next request (4401), a new one refused (401)",
-        answered == "closed 4401" and Data.refused(api, dad) == 401,
+        answered == f"closed {close.SESSION_ENDED}" and Data.refused(api, dad) == 401,
         answered,
     )
     out = manage(env, "purge_expired_tokens")
@@ -1159,7 +1149,7 @@ def run_checks(check: Checks, env, work: Path, password: str, api: Http, admin_u
     kids = Data(api, kid)
     check("api", "logout -> 204", api("POST", "/auth/logout", token=kid)[0] == 204)
     answered = ended(kids)
-    check("api", "after logout the open data connection is closed (4401)", answered == "closed 4401", answered)
+    check("api", "after logout the open data connection is closed (4401)", answered == f"closed {close.SESSION_ENDED}", answered)
     check(
         "api",
         "after logout the token -> 401, its row gone",
@@ -1174,7 +1164,7 @@ def run_checks(check: Checks, env, work: Path, password: str, api: Http, admin_u
     check(
         "api",
         "a password changed by QuerySet.update: the open data connection is closed (4401), a new one refused (401)",
-        answered == "closed 4401" and Data.refused(api, dad) == 401,
+        answered == f"closed {close.SESSION_ENDED}" and Data.refused(api, dad) == 401,
         answered,
     )
     check(
@@ -1203,7 +1193,7 @@ def run_checks(check: Checks, env, work: Path, password: str, api: Http, admin_u
     check(
         "api",
         "after the admin's change: mom's open data connection is closed (4401), a new one refused (401)",
-        answered == "closed 4401" and Data.refused(api, mom) == 401,
+        answered == f"closed {close.SESSION_ENDED}" and Data.refused(api, mom) == 401,
         answered,
     )
     old = api("POST", "/auth/login", body={"username": "demo_mom", "password": password})
