@@ -17,8 +17,11 @@ def test_orm_bridge_export_lists_the_members(db, tmp_path):
     def members(app: str, name: str) -> dict[str, tuple[str, str]]:
         return {m["name"]: (m["kind"], m["returns"]) for m in models[(app, name)]["members"]}
 
-    assert members("todos", "Todo") == {"label": ("shared", "str"), "is_assigned": ("shared", "bool")}
-    assert members("todos", "TodoList") == {"open_count": ("expression", "int")}
+    # the title rule (`todos/titles.py`, `Titled`): members of both models with a title, generated
+    # into the Rust the service and the fronts run
+    title_rule = {"cleaned_title": ("shared", "str"), "title_problem": ("shared", "str | None")}
+    assert members("todos", "Todo") == {**title_rule, "label": ("shared", "str"), "is_assigned": ("shared", "bool")}
+    assert members("todos", "TodoList") == {**title_rule, "open_count": ("expression", "int")}
 
 
 @pytest.fixture

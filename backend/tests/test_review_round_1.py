@@ -1,8 +1,8 @@
 """The review of the data API, fix round 1: what Django now says itself.
 
 - The title's rule is one rule (`todos/titles.py`): the database's constraints and `clean()` are
-  made from it, and the Rust side repeats it (`models_rs/src/custom/todos/todo.rs`, compared with
-  this one by `api/tests/api/schema.rs`).
+  made from it, and the Rust side is generated from it (the `@shared` members of `Titled`,
+  compared with Django's by `api/tests/api/schema.rs`).
 - A todo is assigned to a member of its family: `clean()` refuses anything else where a person
   makes one (the admin), and the database unassigns when a membership ends, whoever ends it.
 - The migrations that bring the rules clean what the first API would have cleaned, and stop with
@@ -58,10 +58,30 @@ def test_a_space_is_what_pythons_strip_takes():
     assert different == []
 
 
+def test_the_end_of_a_title_is_the_end_of_the_text():
+    """`\\Z`, not `$`: `$` also matches before a final newline in Python (the generator refuses it);
+    `\\Z` is the end of the text in Python, in the generated Rust and in PostgreSQL."""
+    assert "$" not in titles.SPACE_AT_AN_END
+    assert titles.SPACE_AT_AN_END.endswith("\\Z")
+    for model in (Todo, TodoList):
+        named = {c.name: c for c in model._meta.constraints}
+        ends = named[f"{model._meta.model_name}_title_has_no_space_at_its_ends"]
+        assert ends.condition.children[0] == ("title__regex", titles.SPACE_AT_AN_END)
+
+
+@pytest.mark.parametrize("model", [Todo, TodoList])
+@pytest.mark.parametrize("typed, stored", CASES)
+def test_the_rule_is_a_member_of_each_model_with_a_title(model, typed, stored):
+    """`cleaned_title` and `title_problem` are the generated members (`@shared`): what a front asks
+    of what was typed, as Django does."""
+    cleaned = model(title=typed).cleaned_title
+    assert (None if model(title=cleaned).title_problem else cleaned) == stored
+
+
 @pytest.mark.parametrize("typed, stored", CASES)
 def test_the_title_rule_is_one_rule_for_clean_and_for_the_database(family, todo_list, typed, stored):
-    cleaned = titles.clean(typed)
-    assert (None if titles.problem(cleaned) else cleaned) == stored
+    cleaned = Todo(title=typed).cleaned_title
+    assert (None if Todo(title=cleaned).title_problem else cleaned) == stored
     makers = (
         lambda t: Todo.objects.create(list=todo_list, title=t),
         lambda t: TodoList.objects.create(family=family, title=t),
