@@ -968,6 +968,27 @@ async fn an_account_call_is_sent_with_its_own_sessions_token_only() {
     assert!(service.requests().is_empty(), "nothing was sent");
 }
 
+/// Review of Task 19 (M3): a late logout of an older session leaves the current one as it is:
+/// who it is, and the link that waits in it.
+#[tokio::test]
+async fn a_late_logout_of_an_older_session_touches_nothing_of_the_current_one() {
+    let (provider, service) = logged_in().await;
+    let first = provider.data.session();
+    provider.data.end();
+    provider.login("demo_kid", PASSWORD).await.unwrap();
+    let link = invited(&service, "kid@example.org").await;
+    let offer = provider.open_invitation(link).await.unwrap();
+    assert!(offer.is_some());
+    // the first session's logout arrives now, with its own token
+    first.logout().await.unwrap();
+    assert!(
+        provider.has_pending_invitation(),
+        "the current session's link waits"
+    );
+    assert_eq!(provider.refresh().await.unwrap().username, "demo_kid");
+    provider.people(1).await.unwrap();
+}
+
 // --- Sign-in with a provider, and invitations
 
 use crate::testing::{NONCE, id_token};
