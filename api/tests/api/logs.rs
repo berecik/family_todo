@@ -39,14 +39,15 @@ async fn the_logs_carry_no_token_no_password_no_row_and_no_database_text() {
     let captured = Captured::default();
     // the service's own lines and its libraries', at their most talkative (a test's runtime has
     // one thread: the server's tasks log into this subscriber)
-    let subscriber = tracing_subscriber::fmt()
-        .with_env_filter(family_todo_api::log_filter(Some(
-            "family_todo_api=trace,tower_http=trace,django_orm_bridge=trace",
-        )))
+    use tracing_subscriber::layer::SubscriberExt;
+    use tracing_subscriber::{Layer, fmt};
+    let layer = fmt::layer()
         .with_writer(captured.clone())
         .with_ansi(false)
-        .finish();
-    let _logging = tracing::subscriber::set_default(subscriber);
+        .with_filter(family_todo_api::log_filter(Some(
+            "family_todo_api=trace,tower_http=trace,django_orm_bridge=trace",
+        )));
+    let _logging = tracing::subscriber::set_default(tracing_subscriber::registry().with(layer));
 
     let app = TestApp::start().await;
     let wrong_password = "WRONG-pass-of-tests-logs-rs";

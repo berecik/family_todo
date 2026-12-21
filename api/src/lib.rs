@@ -283,47 +283,89 @@ pub async fn connect_counted(
 
 /// The service's log levels: `RUST_LOG` when given (`env`), else `family_todo_api=info,
 /// tower_http=info`. **Whatever is asked, the WebSocket library (`tungstenite`,
-/// `tokio_tungstenite`) logs at most `debug`**: at `trace` it logs whole frames, the rows and
-/// titles of the data API.
-pub fn log_filter(env: Option<&str>) -> tracing_subscriber::EnvFilter {
+/// `tokio_tungstenite`, and every module of theirs) logs at most `debug`**: at `trace` it logs
+/// whole frames, the rows and titles of the data API. The cap is a filter of its own beside
+/// `RUST_LOG`'s, so no directive of `RUST_LOG` (`tungstenite::protocol=trace`) lifts it, and it
+/// enables nothing by itself: the library is silent unless `RUST_LOG` names it.
+pub fn log_filter<S>(env: Option<&str>) -> impl tracing_subscriber::layer::Filter<S> + use<S>
+where
+    S: tracing::Subscriber + for<'a> tracing_subscriber::registry::LookupSpan<'a>,
+{
     use tracing_subscriber::EnvFilter;
-    let filter = env
+    use tracing_subscriber::filter::{FilterExt, filter_fn};
+    let asked = env
         .and_then(|text| EnvFilter::try_new(text).ok())
         .unwrap_or_else(|| EnvFilter::new("family_todo_api=info,tower_http=info"));
-    ["tungstenite=debug", "tokio_tungstenite=debug"]
-        .into_iter()
-        .filter_map(|cap| cap.parse().ok())
-        .fold(filter, |filter, cap| filter.add_directive(cap))
+    let capped = filter_fn(|meta| {
+        let target = meta.target();
+        let websocket = ["tungstenite", "tokio_tungstenite"].iter().any(|library| {
+            target
+                .strip_prefix(library)
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with("::"))
+        });
+        !websocket || *meta.level() <= tracing::Level::DEBUG
+    });
+    asked.and(capped)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// Review of Task 18 (M3): at `trace` the WebSocket library logs whole frames (rows, titles):
-    /// whatever `RUST_LOG` asks, tungstenite and tokio_tungstenite log at most `debug`.
+    /// Review of Task 18 (M3) and of Task 19 (M1): at `trace` the WebSocket library logs whole
+    /// frames (rows, titles): whatever `RUST_LOG` asks, tungstenite and tokio_tungstenite (every
+    /// module) log at most `debug`, and by default not at all.
     #[test]
     fn the_websocket_library_never_logs_frames() {
+        use tracing::Level;
         use tracing_subscriber::layer::SubscriberExt;
-        // `enabled!` takes a constant target: one per library
-        let enabled_at_trace = |target: &str| match target {
-            "tokio_tungstenite" => {
-                tracing::enabled!(target: "tokio_tungstenite", tracing::Level::TRACE)
+        use tracing_subscriber::{Layer, fmt};
+        // `enabled!` takes a constant target: one per case
+        let enabled = |target: &str, level: Level| match (target, level) {
+            ("tokio_tungstenite", Level::TRACE) => {
+                tracing::enabled!(target: "tokio_tungstenite", Level::TRACE)
             }
-            _ => tracing::enabled!(target: "tungstenite::protocol", tracing::Level::TRACE),
+            ("tokio_tungstenite", _) => {
+                tracing::enabled!(target: "tokio_tungstenite", Level::DEBUG)
+            }
+            ("tungstenite::protocol", Level::TRACE) => {
+                tracing::enabled!(target: "tungstenite::protocol", Level::TRACE)
+            }
+            ("tungstenite::protocol", _) => {
+                tracing::enabled!(target: "tungstenite::protocol", Level::DEBUG)
+            }
+            (_, Level::TRACE) => tracing::enabled!(target: "family_todo_api", Level::TRACE),
+            _ => tracing::enabled!(target: "family_todo_api", Level::INFO),
         };
-        for asked in [
-            Some("trace"),
-            Some("tungstenite=trace,tokio_tungstenite=trace"),
-            None,
+        let websocket = ["tungstenite::protocol", "tokio_tungstenite"];
+        // (what RUST_LOG asks, whether the library logs at debug)
+        for (asked, debug) in [
+            (Some("trace"), true),
+            (Some("tungstenite=trace,tokio_tungstenite=trace"), true),
+            (
+                Some("tungstenite::protocol=trace,tokio_tungstenite=trace"),
+                true,
+            ),
+            (Some("family_todo_api=warn"), false),
+            (None, false),
         ] {
-            let subscriber = tracing_subscriber::registry().with(log_filter(asked));
+            let layer = fmt::layer()
+                .with_writer(std::io::sink)
+                .with_filter(log_filter(asked));
+            let subscriber = tracing_subscriber::registry().with(layer);
             tracing::subscriber::with_default(subscriber, || {
-                for target in ["tungstenite::protocol", "tokio_tungstenite"] {
-                    assert!(!enabled_at_trace(target), "{asked:?}: {target} at trace");
+                for target in websocket {
+                    assert!(
+                        !enabled(target, Level::TRACE),
+                        "{asked:?}: {target} at trace"
+                    );
+                    assert_eq!(enabled(target, Level::DEBUG), debug, "{asked:?}: {target}");
                 }
                 if asked == Some("trace") {
-                    assert!(tracing::enabled!(target: "family_todo_api", tracing::Level::TRACE));
+                    assert!(enabled("family_todo_api", Level::TRACE));
+                }
+                if asked.is_none() {
+                    assert!(enabled("family_todo_api", Level::INFO));
                 }
             });
         }

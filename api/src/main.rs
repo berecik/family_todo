@@ -8,8 +8,12 @@ use family_todo_api::{AppState, Config, app, connect, log_filter};
 
 #[tokio::main]
 async fn main() -> ExitCode {
-    tracing_subscriber::fmt()
-        .with_env_filter(log_filter(std::env::var("RUST_LOG").ok().as_deref()))
+    use tracing_subscriber::layer::SubscriberExt;
+    use tracing_subscriber::util::SubscriberInitExt;
+    use tracing_subscriber::{Layer, fmt};
+    let asked = std::env::var("RUST_LOG").ok();
+    tracing_subscriber::registry()
+        .with(fmt::layer().with_filter(log_filter(asked.as_deref())))
         .init();
 
     let config = match Config::from_env() {
