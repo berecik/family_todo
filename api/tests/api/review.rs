@@ -671,3 +671,111 @@ async fn under_the_rate_a_frame_without_an_id_gets_the_library_s_protocol_error(
         .await;
     assert_eq!(count.unwrap(), json!({"count": 1}));
 }
+
+/// A page reads no status of an upgrade that did not open: one connection over a user's most,
+/// asked by a browser (the token as a subprotocol), is accepted and closed at once with 4429
+/// (`close::TOO_MANY_CONNECTIONS`), before anything of it is read; a native front gets 429. The
+/// closed connection holds no place of the user's.
+#[tokio::test]
+async fn a_browsers_connection_over_the_users_most_is_closed_with_4429() {
+    use django_orm_bridge::remote::protocol::{DATA_SUBPROTOCOL, token_subprotocol};
+    let app = TestApp::start_tuned(|config| config.data.connections_per_user = 1).await;
+    let carl = app.token("carl").await;
+    let mut open = app.raw(&carl).await;
+    let url = app.ws_url().await;
+    let entry = token_subprotocol(&carl);
+    for _ in 0..3 {
+        let mut page = django_orm_bridge::remote::tokio::connect_with_protocols(
+            &url,
+            [],
+            [DATA_SUBPROTOCOL, entry.as_str()],
+        )
+        .await
+        .unwrap();
+        let hello =
+            json!({"hello": {"protocol": PROTOCOL, "schema": family_todo_models::remote::SCHEMA}});
+        let _ = page.send(hello.to_string()).await;
+        assert!(matches!(page.recv().await, Ok(None) | Err(_)), "welcomed");
+        let closed = page.closed_with().expect("a close frame");
+        assert_eq!(
+            (closed.close_code(), closed.close_reason()),
+            (
+                Some(close::TOO_MANY_CONNECTIONS),
+                Some("too many connections")
+            )
+        );
+    }
+    let bearer = format!("Bearer {carl}");
+    let native = app
+        .upgrade(&[("Authorization", &bearer)])
+        .await
+        .err()
+        .unwrap();
+    assert!(native.contains("429"), "{native}");
+    // the open one still answers: the refused pages took no place of it
+    let count = json!({"model": "todos.Todo", "query": {}});
+    assert_eq!(open.ask("count", count).await.unwrap(), json!({"count": 1}));
+}
+
+/// A token that cannot be checked (the database does not answer the session's statement) is no
+/// refusal of the session: the upgrade is 503 for a native front, an accepted upgrade closed with
+/// 1013 (`close::TRY_AGAIN_LATER`) for a page, and a request of an open connection is refused
+/// `unavailable`, the connection kept. Nothing of the database's error reaches the front.
+#[tokio::test]
+async fn a_session_that_cannot_be_checked_is_not_ended() {
+    use django_orm_bridge::remote::protocol::{DATA_SUBPROTOCOL, token_subprotocol};
+    let app = TestApp::start().await;
+    let carl = app.token("carl").await;
+    let mut open = app.raw(&carl).await;
+    let count = json!({"model": "todos.Todo", "query": {}});
+    assert_eq!(
+        open.ask("count", count.clone()).await.unwrap(),
+        json!({"count": 1})
+    );
+    // the session's statement fails as when the database is away (a missing table)
+    let db = app.store().connection();
+    sea_orm::ConnectionTrait::execute_unprepared(
+        db,
+        "ALTER TABLE accounts_authtoken RENAME TO accounts_authtoken_away",
+    )
+    .await
+    .unwrap();
+    let refused = open.ask("count", count.clone()).await.unwrap_err();
+    assert_eq!(
+        refused,
+        json!({"kind": "unavailable", "message": "the session could not be checked: try again"})
+    );
+    let bearer = format!("Bearer {carl}");
+    let native = app
+        .upgrade(&[("Authorization", &bearer)])
+        .await
+        .err()
+        .unwrap();
+    assert!(native.contains("503"), "{native}");
+    let url = app.ws_url().await;
+    let entry = token_subprotocol(&carl);
+    let mut page = django_orm_bridge::remote::tokio::connect_with_protocols(
+        &url,
+        [],
+        [DATA_SUBPROTOCOL, entry.as_str()],
+    )
+    .await
+    .unwrap();
+    assert!(matches!(page.recv().await, Ok(None) | Err(_)), "welcomed");
+    let closed = page.closed_with().expect("a close frame");
+    assert_eq!(
+        (closed.close_code(), closed.close_reason()),
+        (
+            Some(close::TRY_AGAIN_LATER),
+            Some("the session could not be checked")
+        )
+    );
+    // the database is back: the same connection is served again, the session stood
+    sea_orm::ConnectionTrait::execute_unprepared(
+        db,
+        "ALTER TABLE accounts_authtoken_away RENAME TO accounts_authtoken",
+    )
+    .await
+    .unwrap();
+    assert_eq!(open.ask("count", count).await.unwrap(), json!({"count": 1}));
+}

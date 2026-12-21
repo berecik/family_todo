@@ -64,6 +64,8 @@ pub struct AppState {
     /// The data connections each user has open (the bridge's `Connections`:
     /// `DATA_CONNECTIONS_PER_USER` caps them). A clone counts the same connections.
     pub data_connections: django_orm_bridge::remote::Connections<i32>,
+    /// The refusals of pages under way (`data::REFUSALS_AT_ONCE` at once).
+    pub data_refusals: django_orm_bridge::remote::Connections<()>,
 }
 
 impl AppState {
@@ -102,6 +104,7 @@ impl AppState {
             login_queue: Arc::new(Semaphore::new(cpus * MAX_QUEUED_LOGINS_PER_PERMIT)),
             data: Arc::new(policy::data()),
             data_connections: django_orm_bridge::remote::Connections::new(connections_per_user),
+            data_refusals: django_orm_bridge::remote::Connections::new(data::REFUSALS_AT_ONCE),
         }
     }
 }

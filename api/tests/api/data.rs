@@ -12,7 +12,8 @@ use axum::http::{Method, StatusCode};
 use chrono::{NaiveDate, TimeDelta, Utc};
 use django_orm_bridge::remote::RemoteStore;
 use django_orm_bridge::remote::close;
-use django_orm_bridge::remote::protocol::PROTOCOL;
+use django_orm_bridge::remote::protocol::{DATA_SUBPROTOCOL, PROTOCOL, token_subprotocol};
+use django_orm_bridge::remote::transport::Transport;
 use django_orm_bridge::{Store, StoreError};
 use family_todo_api::auth::token;
 use family_todo_models::accounts::{auth_token, outgoing_email};
@@ -97,16 +98,24 @@ async fn the_upgrade_needs_a_token_as_every_route_does() {
         vec![("Authorization", format!("Bearer {unknown}"))],
         vec![("Authorization", "Bearer short".to_owned())],
         vec![("Authorization", format!("Basic {anna}"))],
-        vec![(
-            "Sec-WebSocket-Protocol",
-            format!("family-todo.data.v1, family-todo.token.{unknown}"),
-        )],
-        vec![(
-            "Sec-WebSocket-Protocol",
-            "family-todo.data.v1, family-todo.token.short".to_owned(),
-        )],
-        // the token is never taken from the address
+        // the header wins: a page's good token is not read beside one the service refuses
+        vec![
+            ("Authorization", format!("Bearer {unknown}")),
+            (
+                "Sec-WebSocket-Protocol",
+                format!("{DATA_SUBPROTOCOL}, {}", token_subprotocol(&anna)),
+            ),
+        ],
+        vec![
+            ("Authorization", format!("Basic {anna}")),
+            (
+                "Sec-WebSocket-Protocol",
+                format!("{DATA_SUBPROTOCOL}, {}", token_subprotocol(&anna)),
+            ),
+        ],
+        // the token is never taken from the address, nor from a header of another name
         vec![("X-Token", anna.clone())],
+        vec![("Sec-WebSocket-Protocol", DATA_SUBPROTOCOL.to_owned())],
     ] {
         let headers: Vec<(&str, &str)> = headers.iter().map(|(k, v)| (*k, v.as_str())).collect();
         let refused = app.upgrade(&headers).await.err().unwrap();
@@ -124,27 +133,30 @@ async fn the_upgrade_needs_a_token_as_every_route_does() {
 }
 
 /// What a browser does, which sets no header on a WebSocket: the token is offered as a
-/// subprotocol beside the data API's; the service takes the data API's and never echoes the token.
+/// subprotocol beside the data API's (the library's contract: `TOKEN_SUBPROTOCOL_PREFIX` and the
+/// token in base64url); the service selects the data API's and never echoes the token.
 #[tokio::test]
 async fn a_browser_gives_the_token_as_a_subprotocol_and_it_is_never_echoed() {
     use tokio_tungstenite::tungstenite::client::IntoClientRequest;
     let app = TestApp::start().await;
     let anna = app.token("anna").await;
+    let entry = token_subprotocol(&anna);
     let mut request = app.ws_url().await.into_client_request().unwrap();
     request.headers_mut().insert(
         "Sec-WebSocket-Protocol",
-        format!("family-todo.data.v1, family-todo.token.{anna}")
-            .parse()
-            .unwrap(),
+        format!("{DATA_SUBPROTOCOL}, {entry}").parse().unwrap(),
     );
     let (stream, response) = tokio_tungstenite::connect_async(request).await.unwrap();
     assert_eq!(response.status(), StatusCode::SWITCHING_PROTOCOLS);
     assert_eq!(
         response.headers()["Sec-WebSocket-Protocol"],
-        "family-todo.data.v1"
+        DATA_SUBPROTOCOL
     );
     let all = format!("{:?}", response.headers());
-    assert!(!all.contains(&anna), "the token is in the answer: {all}");
+    assert!(
+        !all.contains(&anna) && !all.contains(&entry),
+        "the token is in the answer: {all}"
+    );
     // and the connection is anna's
     let transport = django_orm_bridge::remote::tokio::WebSocket::from_stream(stream);
     let (store, driver) = RemoteStore::connect(transport, family_todo_models::remote::SCHEMA)
@@ -152,6 +164,46 @@ async fn a_browser_gives_the_token_as_a_subprotocol_and_it_is_never_echoed() {
         .unwrap();
     tokio::spawn(driver);
     assert_eq!(list_titles(&store).await, ["Chores", "Groceries"]);
+}
+
+/// A page reads no HTTP status of a WebSocket that did not open, so a token it offers that the
+/// service refuses is answered by accepting the upgrade and closing it at once with 4401,
+/// before anything of it is read: nothing is served on it.
+#[tokio::test]
+async fn a_browsers_refused_token_is_an_accepted_upgrade_closed_with_4401() {
+    let app = TestApp::start().await;
+    let unknown = token::new_token();
+    for entry in [
+        token_subprotocol(&unknown),
+        // reads as a token's entry, and is no token of the service
+        token_subprotocol("short"),
+        // a token's entry that does not read (not base64url)
+        "orm-bridge.token.!".to_owned(),
+    ] {
+        let url = app.ws_url().await;
+        let mut socket = django_orm_bridge::remote::tokio::connect_with_protocols(
+            &url,
+            [],
+            [DATA_SUBPROTOCOL, entry.as_str()],
+        )
+        .await
+        .unwrap_or_else(|e| panic!("{entry}: {e}"));
+        assert_eq!(socket.protocol(), Some(DATA_SUBPROTOCOL));
+        // closed before its hello is read: no welcome, the close frame alone
+        let hello =
+            json!({"hello": {"protocol": PROTOCOL, "schema": family_todo_models::remote::SCHEMA}});
+        let _ = socket.send(hello.to_string()).await;
+        assert!(
+            matches!(socket.recv().await, Ok(None) | Err(_)),
+            "{entry}: something was answered"
+        );
+        let closed = socket.closed_with().expect("a close frame");
+        assert_eq!(
+            (closed.close_code(), closed.close_reason()),
+            (Some(close::SESSION_ENDED), Some("not signed in")),
+            "{entry}"
+        );
+    }
 }
 
 #[tokio::test]

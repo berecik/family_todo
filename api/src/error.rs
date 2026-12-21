@@ -43,6 +43,10 @@ pub enum ApiError {
         "too many data connections are open for this user: close one, or wait for an idle one to be closed"
     )]
     TooManyConnections,
+    /// The token of a data connection could not be checked (the database did not answer): no
+    /// refusal of the session, which the fronts keep. Nothing of the database's error is said.
+    #[error("the session could not be checked: try again")]
+    SessionUnchecked,
     /// Too many logins are waiting for the password hashing: try again shortly.
     #[error("the service is busy, try again shortly")]
     Busy { retry_after_secs: u64 },
@@ -84,6 +88,7 @@ impl ApiError {
             ApiError::Forbidden => (StatusCode::FORBIDDEN, "forbidden"),
             ApiError::RateLimited { .. } => (StatusCode::TOO_MANY_REQUESTS, "rate_limited"),
             ApiError::TooManyConnections => (StatusCode::TOO_MANY_REQUESTS, "too_many_connections"),
+            ApiError::SessionUnchecked => (StatusCode::SERVICE_UNAVAILABLE, "unavailable"),
             ApiError::Busy { .. } => (StatusCode::SERVICE_UNAVAILABLE, "busy"),
             ApiError::Timeout => (StatusCode::SERVICE_UNAVAILABLE, "timeout"),
             ApiError::NotFound => (StatusCode::NOT_FOUND, "not_found"),
