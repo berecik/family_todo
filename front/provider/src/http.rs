@@ -3,12 +3,9 @@
 //! the requests themselves; the fronts use [`ReqwestTransport`] (the browser's `fetch` in
 //! WebAssembly, Tokio and rustls elsewhere).
 
-use std::future::Future;
-use std::sync::RwLock;
-use std::sync::atomic::{AtomicU64, Ordering};
-
 use django_orm_bridge::{MaybeSend, MaybeSync};
 use serde_json::Value;
+use std::future::Future;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Method {
@@ -78,14 +75,12 @@ pub struct Failure {
     pub retry_after_secs: Option<u32>,
 }
 
-/// The service at a base URL, with the session's token.
+/// The service at a base URL. It holds no token: every request is given the token of the
+/// session it is made for (`crate::account`), so no request is ever sent with a token of
+/// another session.
 pub struct Api<T> {
     base_url: String,
     transport: T,
-    token: RwLock<Option<String>>,
-    /// Counts the sessions: every change of the token starts another. What was asked under one
-    /// generation is not for the next (see `source::AppStore`).
-    generation: AtomicU64,
 }
 
 impl<T: Transport> Api<T> {
@@ -93,42 +88,15 @@ impl<T: Transport> Api<T> {
         Api {
             base_url: base_url.trim_end_matches('/').to_owned(),
             transport,
-            token: RwLock::new(None),
-            generation: AtomicU64::new(0),
         }
     }
 
-    /// Changes the token, which starts another session: its generation.
-    pub fn set_token(&self, token: Option<String>) -> u64 {
-        let mut held = self.token.write().unwrap_or_else(|e| e.into_inner());
-        *held = token;
-        self.generation.fetch_add(1, Ordering::SeqCst) + 1
+    /// The base URL, without a `/` at its end.
+    pub fn base_url(&self) -> &str {
+        &self.base_url
     }
 
-    pub fn token(&self) -> Option<String> {
-        self.token.read().unwrap_or_else(|e| e.into_inner()).clone()
-    }
-
-    pub fn has_token(&self) -> bool {
-        self.token().is_some()
-    }
-
-    /// Which session this is: it changes whenever the token does.
-    pub fn generation(&self) -> u64 {
-        self.generation.load(Ordering::SeqCst)
-    }
-
-    /// Sends the request with the session's token; the JSON of a 2xx answer (none for 204).
-    pub async fn call(
-        &self,
-        method: Method,
-        path: &str,
-        body: Option<Value>,
-    ) -> Result<Option<Value>, Failure> {
-        self.call_as(self.token(), method, path, body).await
-    }
-
-    /// The same with a token given (to give back one that never became the session's).
+    /// Sends the request with `token`; the JSON of a 2xx answer (none for 204).
     pub async fn call_as(
         &self,
         token: Option<String>,
@@ -136,7 +104,6 @@ impl<T: Transport> Api<T> {
         path: &str,
         body: Option<Value>,
     ) -> Result<Option<Value>, Failure> {
-        // the token is a clone: no lock is held across the await
         let request = Request {
             method,
             url: format!("{}{path}", self.base_url),

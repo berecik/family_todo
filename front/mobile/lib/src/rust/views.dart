@@ -4,27 +4,9 @@
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
 import 'frb_generated.dart';
+import 'generated/views.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
-
-/// families.Family.
-class Family {
-  final PlatformInt64 id;
-  final String name;
-
-  const Family({required this.id, required this.name});
-
-  @override
-  int get hashCode => id.hashCode ^ name.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is Family &&
-          runtimeType == other.runtimeType &&
-          id == other.id &&
-          name == other.name;
-}
 
 /// The screen "Members and invitations" of a family. `can_invite` is the service's word on
 /// whether the user is an organiser; the invitations are an organiser's to see, and empty
@@ -52,67 +34,6 @@ class FamilyPeople {
           members == other.members &&
           canInvite == other.canInvite &&
           invitations == other.invitations;
-}
-
-/// families.Invitation, with `is_pending` (its `@shared` member). Never the token's hash:
-/// a secret field is not in a row's JSON form.
-class Invitation {
-  final PlatformInt64 id;
-  final PlatformInt64 familyId;
-  final String email;
-  final String role;
-  final int? invitedById;
-  final String created;
-  final String expires;
-  final int? acceptedById;
-  final String? acceptedAt;
-  final String? revokedAt;
-  final bool isPending;
-
-  const Invitation({
-    required this.id,
-    required this.familyId,
-    required this.email,
-    required this.role,
-    this.invitedById,
-    required this.created,
-    required this.expires,
-    this.acceptedById,
-    this.acceptedAt,
-    this.revokedAt,
-    required this.isPending,
-  });
-
-  @override
-  int get hashCode =>
-      id.hashCode ^
-      familyId.hashCode ^
-      email.hashCode ^
-      role.hashCode ^
-      invitedById.hashCode ^
-      created.hashCode ^
-      expires.hashCode ^
-      acceptedById.hashCode ^
-      acceptedAt.hashCode ^
-      revokedAt.hashCode ^
-      isPending.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is Invitation &&
-          runtimeType == other.runtimeType &&
-          id == other.id &&
-          familyId == other.familyId &&
-          email == other.email &&
-          role == other.role &&
-          invitedById == other.invitedById &&
-          created == other.created &&
-          expires == other.expires &&
-          acceptedById == other.acceptedById &&
-          acceptedAt == other.acceptedAt &&
-          revokedAt == other.revokedAt &&
-          isPending == other.isPending;
 }
 
 /// What an invitation link offers, before anybody joins: the family, who invited (when the
@@ -155,7 +76,7 @@ class InvitationOffer {
 /// (`Invitation.is_open(now)`, which takes the clock and so is no member of the row), and
 /// the user name of who joined with it.
 class InvitationState {
-  final Invitation invitation;
+  final InvitationView invitation;
   final bool isOpen;
   final String? acceptedBy;
 
@@ -356,104 +277,4 @@ class SignInConfig {
           passwordLogin == other.passwordLogin &&
           anyConfigured == other.anyConfigured &&
           notConfigured == other.notConfigured;
-}
-
-/// todos.Todo, with `label` and `is_assigned` (its `@shared` members).
-class Todo {
-  final PlatformInt64 id;
-  final PlatformInt64 listId;
-  final String title;
-  final bool done;
-  final String? due;
-  final int? assignedToId;
-  final int? createdById;
-  final String created;
-  final String updated;
-  final String label;
-  final bool isAssigned;
-
-  const Todo({
-    required this.id,
-    required this.listId,
-    required this.title,
-    required this.done,
-    this.due,
-    this.assignedToId,
-    this.createdById,
-    required this.created,
-    required this.updated,
-    required this.label,
-    required this.isAssigned,
-  });
-
-  @override
-  int get hashCode =>
-      id.hashCode ^
-      listId.hashCode ^
-      title.hashCode ^
-      done.hashCode ^
-      due.hashCode ^
-      assignedToId.hashCode ^
-      createdById.hashCode ^
-      created.hashCode ^
-      updated.hashCode ^
-      label.hashCode ^
-      isAssigned.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is Todo &&
-          runtimeType == other.runtimeType &&
-          id == other.id &&
-          listId == other.listId &&
-          title == other.title &&
-          done == other.done &&
-          due == other.due &&
-          assignedToId == other.assignedToId &&
-          createdById == other.createdById &&
-          created == other.created &&
-          updated == other.updated &&
-          label == other.label &&
-          isAssigned == other.isAssigned;
-}
-
-/// todos.TodoList, with `open_count` (its `@expression` member: the todos not done).
-class TodoList {
-  final PlatformInt64 id;
-  final PlatformInt64 familyId;
-  final String title;
-  final int? createdById;
-  final String created;
-  final PlatformInt64 openCount;
-
-  const TodoList({
-    required this.id,
-    required this.familyId,
-    required this.title,
-    this.createdById,
-    required this.created,
-    required this.openCount,
-  });
-
-  @override
-  int get hashCode =>
-      id.hashCode ^
-      familyId.hashCode ^
-      title.hashCode ^
-      createdById.hashCode ^
-      created.hashCode ^
-      openCount.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is TodoList &&
-          runtimeType == other.runtimeType &&
-          id == other.id &&
-          familyId == other.familyId &&
-          title == other.title &&
-          createdById == other.createdById &&
-          created == other.created &&
-          openCount == other.openCount;
 }

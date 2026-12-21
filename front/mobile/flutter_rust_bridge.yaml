@@ -1,6 +1,12 @@
 # The Dart bindings of the provider (front/provider), written by
-# `flutter_rust_bridge_codegen generate` (`make front-mobile-bindings`) into lib/src/rust/ and
-# into front/provider/src/frb_generated.rs. Never edit either by hand.
+# `flutter_rust_bridge_codegen generate` (`make front-bindings`, after `make front-provider`)
+# into lib/src/rust/ and into front/provider/src/frb_generated.rs. Never edit either by hand.
 rust_root: ../provider/
-rust_input: crate::provider
+# The two modules the codegen reads, and no other: the generated `Data` with what a front calls,
+# and Family Todo's own functions (`Account`, the title rule, adding and renaming a todo). Not
+# `crate::generated`: the views' and the error's helpers are Rust's own, and exported they do
+# not compile.
+rust_input: crate::generated::data,crate::custom::app
 dart_output: lib/src/rust
+# a function the codegen cannot carry stops it, instead of being left out with a comment
+stop_on_error: true

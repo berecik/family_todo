@@ -3,17 +3,21 @@
 
 // ignore_for_file: unused_import, unused_element, unnecessary_import, duplicate_ignore, invalid_use_of_internal_member, annotate_overrides, non_constant_identifier_names, curly_braces_in_flow_control_structures, prefer_const_literals_to_create_immutables, unused_field
 
+import 'app.dart';
+import 'custom/app.dart';
+
 import 'dart:async';
 import 'dart:convert';
 
-import 'error.dart';
 import 'frb_generated.dart';
 import 'frb_generated.io.dart'
     if (dart.library.js_interop) 'frb_generated.web.dart';
+import 'generated/data.dart';
+import 'generated/error.dart';
+import 'generated/views.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-import 'provider.dart';
 import 'session.dart';
 import 'views.dart';
 
@@ -70,7 +74,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.11.1';
 
   @override
-  int get rustContentHash => -1413955642;
+  int get rustContentHash => 1485410951;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -81,117 +85,320 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
 }
 
 abstract class RustLibApi extends BaseApi {
-  Future<Joined> crateProviderProviderAcceptInvitation({
-    required Provider that,
+  Future<Joined> crateCustomAppAccountAcceptInvitation({
+    required Account that,
+    required Data data,
+    required DataSession session,
     required String offerId,
   });
 
-  Future<Todo> crateProviderProviderAddTodo({
-    required Provider that,
-    required PlatformInt64 listId,
-    required String title,
+  Future<Session> crateCustomAppAccountBegin({
+    required Account that,
+    required Data data,
+    required DataSession session,
+    required String token,
   });
 
-  Future<void> crateProviderProviderDeclineInvitation({required Provider that});
+  String crateCustomAppAccountDataUrl({required Account that});
 
-  Future<void> crateProviderProviderDeleteTodo({
-    required Provider that,
-    required PlatformInt64 todoId,
-  });
+  void crateCustomAppAccountDeclineInvitation({required Account that});
 
-  Future<List<Family>> crateProviderProviderFamilies({required Provider that});
+  bool crateCustomAppAccountHasPendingInvitation({required Account that});
 
-  Future<bool> crateProviderProviderHasPendingInvitation({
-    required Provider that,
-  });
-
-  Future<FamilyPeople> crateProviderProviderInvite({
-    required Provider that,
+  Future<FamilyPeople> crateCustomAppAccountInvite({
+    required Account that,
+    required Data data,
+    required DataSession session,
     required PlatformInt64 familyId,
     required String email,
     String? role,
   });
 
-  Future<void> crateProviderProviderLeaveFamily({
-    required Provider that,
+  Future<void> crateCustomAppAccountLeaveFamily({
+    required Account that,
+    required Data data,
+    required DataSession session,
     required PlatformInt64 familyId,
   });
 
-  Future<List<TodoList>> crateProviderProviderLists({
-    required Provider that,
-    required PlatformInt64 familyId,
-  });
-
-  Future<Session> crateProviderProviderLogin({
-    required Provider that,
+  Future<SignedIn> crateCustomAppAccountLogin({
+    required Account that,
     required String username,
     required String password,
   });
 
-  Future<void> crateProviderProviderLogout({required Provider that});
+  Future<void> crateCustomAppAccountLogout({
+    required Account that,
+    required DataSession session,
+  });
 
-  Future<SignInNonce> crateProviderProviderNewNonce({required Provider that});
+  Future<SessionUser> crateCustomAppAccountMe({
+    required Account that,
+    required Data data,
+    required DataSession session,
+  });
 
-  Future<Provider> crateProviderProviderOpen({required String baseUrl});
+  SignInNonce crateCustomAppAccountNewNonce({required Account that});
 
-  Future<InvitationOffer?> crateProviderProviderOpenInvitation({
-    required Provider that,
+  Account crateCustomAppAccountOpen({required String baseUrl});
+
+  Future<InvitationOffer?> crateCustomAppAccountOpenInvitation({
+    required Account that,
+    required Data data,
+    required DataSession session,
     required String token,
   });
 
-  Future<FamilyPeople> crateProviderProviderPeople({
-    required Provider that,
+  Future<FamilyPeople> crateCustomAppAccountPeople({
+    required Account that,
+    required Data data,
+    required DataSession session,
     required PlatformInt64 familyId,
   });
 
-  Future<SessionUser> crateProviderProviderRefresh({required Provider that});
-
-  Future<Todo> crateProviderProviderRenameTodo({
-    required Provider that,
-    required PlatformInt64 todoId,
-    required String title,
-  });
-
-  Future<SessionUser> crateProviderProviderResume({
-    required Provider that,
-    required String token,
-  });
-
-  Future<FamilyPeople> crateProviderProviderRevokeInvitation({
-    required Provider that,
+  Future<FamilyPeople> crateCustomAppAccountRevokeInvitation({
+    required Account that,
+    required Data data,
+    required DataSession session,
     required PlatformInt64 familyId,
     required PlatformInt64 invitationId,
   });
 
-  Future<Todo> crateProviderProviderSetTodoDone({
-    required Provider that,
-    required PlatformInt64 todoId,
-    required bool done,
+  Future<SignInConfig> crateCustomAppAccountSignInConfig({
+    required Account that,
   });
 
-  Future<SignInConfig> crateProviderProviderSignInConfig({
-    required Provider that,
-  });
-
-  Future<Session> crateProviderProviderSignInWith({
-    required Provider that,
+  Future<SignedIn> crateCustomAppAccountSignInWith({
+    required Account that,
     required String provider,
     required String token,
     String? nonce,
   });
 
-  Future<List<Todo>> crateProviderProviderTodos({
-    required Provider that,
+  Future<TodoView> crateGeneratedDataDataSessionAddTodo({
+    required DataSession that,
     required PlatformInt64 listId,
+    required String title,
   });
 
+  Future<PlatformInt64> crateGeneratedDataDataSessionFamilyCount({
+    required DataSession that,
+    required String query,
+  });
+
+  Future<PlatformInt64> crateGeneratedDataDataSessionFamilyDelete({
+    required DataSession that,
+    required PlatformInt64 pk,
+  });
+
+  Future<FamilyView?> crateGeneratedDataDataSessionFamilyGet({
+    required DataSession that,
+    required PlatformInt64 pk,
+  });
+
+  Future<FamilyView> crateGeneratedDataDataSessionFamilyInsert({
+    required DataSession that,
+    required FamilyNew row,
+  });
+
+  Future<List<FamilyView>> crateGeneratedDataDataSessionFamilyList({
+    required DataSession that,
+    required String query,
+  });
+
+  Future<FamilyView> crateGeneratedDataDataSessionFamilyUpdate({
+    required DataSession that,
+    required PlatformInt64 pk,
+    required FamilyChanges changes,
+  });
+
+  Future<PlatformInt64> crateGeneratedDataDataSessionInvitationCount({
+    required DataSession that,
+    required String query,
+  });
+
+  Future<PlatformInt64> crateGeneratedDataDataSessionInvitationDelete({
+    required DataSession that,
+    required PlatformInt64 pk,
+  });
+
+  Future<InvitationView?> crateGeneratedDataDataSessionInvitationGet({
+    required DataSession that,
+    required PlatformInt64 pk,
+  });
+
+  Future<List<InvitationView>> crateGeneratedDataDataSessionInvitationList({
+    required DataSession that,
+    required String query,
+  });
+
+  Future<InvitationView> crateGeneratedDataDataSessionInvitationUpdate({
+    required DataSession that,
+    required PlatformInt64 pk,
+    required InvitationChanges changes,
+  });
+
+  Future<PlatformInt64> crateGeneratedDataDataSessionMembershipCount({
+    required DataSession that,
+    required String query,
+  });
+
+  Future<PlatformInt64> crateGeneratedDataDataSessionMembershipDelete({
+    required DataSession that,
+    required PlatformInt64 pk,
+  });
+
+  Future<MembershipView?> crateGeneratedDataDataSessionMembershipGet({
+    required DataSession that,
+    required PlatformInt64 pk,
+  });
+
+  Future<MembershipView> crateGeneratedDataDataSessionMembershipInsert({
+    required DataSession that,
+    required MembershipNew row,
+  });
+
+  Future<List<MembershipView>> crateGeneratedDataDataSessionMembershipList({
+    required DataSession that,
+    required String query,
+  });
+
+  Future<MembershipView> crateGeneratedDataDataSessionMembershipUpdate({
+    required DataSession that,
+    required PlatformInt64 pk,
+    required MembershipChanges changes,
+  });
+
+  Future<TodoView> crateGeneratedDataDataSessionRenameTodo({
+    required DataSession that,
+    required PlatformInt64 todoId,
+    required String title,
+  });
+
+  Future<PlatformInt64> crateGeneratedDataDataSessionTodoCount({
+    required DataSession that,
+    required String query,
+  });
+
+  Future<PlatformInt64> crateGeneratedDataDataSessionTodoDelete({
+    required DataSession that,
+    required PlatformInt64 pk,
+  });
+
+  Future<TodoView?> crateGeneratedDataDataSessionTodoGet({
+    required DataSession that,
+    required PlatformInt64 pk,
+  });
+
+  Future<TodoView> crateGeneratedDataDataSessionTodoInsert({
+    required DataSession that,
+    required TodoNew row,
+  });
+
+  Future<List<TodoView>> crateGeneratedDataDataSessionTodoList({
+    required DataSession that,
+    required String query,
+  });
+
+  Future<PlatformInt64> crateGeneratedDataDataSessionTodoListCount({
+    required DataSession that,
+    required String query,
+  });
+
+  Future<PlatformInt64> crateGeneratedDataDataSessionTodoListDelete({
+    required DataSession that,
+    required PlatformInt64 pk,
+  });
+
+  Future<TodoListView?> crateGeneratedDataDataSessionTodoListGet({
+    required DataSession that,
+    required PlatformInt64 pk,
+  });
+
+  Future<TodoListView> crateGeneratedDataDataSessionTodoListInsert({
+    required DataSession that,
+    required TodoListNew row,
+  });
+
+  Future<List<TodoListView>> crateGeneratedDataDataSessionTodoListList({
+    required DataSession that,
+    required String query,
+  });
+
+  Future<TodoListView> crateGeneratedDataDataSessionTodoListUpdate({
+    required DataSession that,
+    required PlatformInt64 pk,
+    required TodoListChanges changes,
+  });
+
+  Future<TodoView> crateGeneratedDataDataSessionTodoUpdate({
+    required DataSession that,
+    required PlatformInt64 pk,
+    required TodoChanges changes,
+  });
+
+  Future<PlatformInt64> crateGeneratedDataDataSessionUserCount({
+    required DataSession that,
+    required String query,
+  });
+
+  Future<PlatformInt64> crateGeneratedDataDataSessionUserDelete({
+    required DataSession that,
+    required int pk,
+  });
+
+  Future<UserView?> crateGeneratedDataDataSessionUserGet({
+    required DataSession that,
+    required int pk,
+  });
+
+  Future<List<UserView>> crateGeneratedDataDataSessionUserList({
+    required DataSession that,
+    required String query,
+  });
+
+  Future<UserView> crateGeneratedDataDataSessionUserUpdate({
+    required DataSession that,
+    required int pk,
+    required UserChanges changes,
+  });
+
+  void crateGeneratedDataDataEnd({required Data that});
+
+  Future<Data> crateGeneratedDataDataInMemory({required String fixture});
+
+  bool crateGeneratedDataDataIsCurrent({
+    required Data that,
+    required DataSession session,
+  });
+
+  Data crateGeneratedDataDataOpen({required String url});
+
+  DataSession crateGeneratedDataDataSession({required Data that});
+
+  void crateGeneratedDataDataStart({required Data that, String? token});
+
+  TitleCheck crateGeneratedDataDataTodoTitle({required String typed});
+
+  RustArcIncrementStrongCountFnType get rust_arc_increment_strong_count_Account;
+
+  RustArcDecrementStrongCountFnType get rust_arc_decrement_strong_count_Account;
+
+  CrossPlatformFinalizerArg get rust_arc_decrement_strong_count_AccountPtr;
+
+  RustArcIncrementStrongCountFnType get rust_arc_increment_strong_count_Data;
+
+  RustArcDecrementStrongCountFnType get rust_arc_decrement_strong_count_Data;
+
+  CrossPlatformFinalizerArg get rust_arc_decrement_strong_count_DataPtr;
+
   RustArcIncrementStrongCountFnType
-  get rust_arc_increment_strong_count_Provider;
+  get rust_arc_increment_strong_count_DataSession;
 
   RustArcDecrementStrongCountFnType
-  get rust_arc_decrement_strong_count_Provider;
+  get rust_arc_decrement_strong_count_DataSession;
 
-  CrossPlatformFinalizerArg get rust_arc_decrement_strong_count_ProviderPtr;
+  CrossPlatformFinalizerArg get rust_arc_decrement_strong_count_DataSessionPtr;
 }
 
 class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
@@ -203,16 +410,26 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   });
 
   @override
-  Future<Joined> crateProviderProviderAcceptInvitation({
-    required Provider that,
+  Future<Joined> crateCustomAppAccountAcceptInvitation({
+    required Account that,
+    required Data data,
+    required DataSession session,
     required String offerId,
   }) {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerProvider(
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAccount(
             that,
+            serializer,
+          );
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerData(
+            data,
+            serializer,
+          );
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
+            session,
             serializer,
           );
           sse_encode_String(offerId, serializer);
@@ -227,35 +444,43 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeSuccessData: sse_decode_joined,
           decodeErrorData: sse_decode_provider_error,
         ),
-        constMeta: kCrateProviderProviderAcceptInvitationConstMeta,
-        argValues: [that, offerId],
+        constMeta: kCrateCustomAppAccountAcceptInvitationConstMeta,
+        argValues: [that, data, session, offerId],
         apiImpl: this,
       ),
     );
   }
 
-  TaskConstMeta get kCrateProviderProviderAcceptInvitationConstMeta =>
+  TaskConstMeta get kCrateCustomAppAccountAcceptInvitationConstMeta =>
       const TaskConstMeta(
-        debugName: "Provider_accept_invitation",
-        argNames: ["that", "offerId"],
+        debugName: "Account_accept_invitation",
+        argNames: ["that", "data", "session", "offerId"],
       );
 
   @override
-  Future<Todo> crateProviderProviderAddTodo({
-    required Provider that,
-    required PlatformInt64 listId,
-    required String title,
+  Future<Session> crateCustomAppAccountBegin({
+    required Account that,
+    required Data data,
+    required DataSession session,
+    required String token,
   }) {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerProvider(
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAccount(
             that,
             serializer,
           );
-          sse_encode_i_64(listId, serializer);
-          sse_encode_String(title, serializer);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerData(
+            data,
+            serializer,
+          );
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
+            session,
+            serializer,
+          );
+          sse_encode_String(token, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -264,166 +489,110 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           );
         },
         codec: SseCodec(
-          decodeSuccessData: sse_decode_todo,
+          decodeSuccessData: sse_decode_session,
           decodeErrorData: sse_decode_provider_error,
         ),
-        constMeta: kCrateProviderProviderAddTodoConstMeta,
-        argValues: [that, listId, title],
+        constMeta: kCrateCustomAppAccountBeginConstMeta,
+        argValues: [that, data, session, token],
         apiImpl: this,
       ),
     );
   }
 
-  TaskConstMeta get kCrateProviderProviderAddTodoConstMeta =>
-      const TaskConstMeta(
-        debugName: "Provider_add_todo",
-        argNames: ["that", "listId", "title"],
-      );
+  TaskConstMeta get kCrateCustomAppAccountBeginConstMeta => const TaskConstMeta(
+    debugName: "Account_begin",
+    argNames: ["that", "data", "session", "token"],
+  );
 
   @override
-  Future<void> crateProviderProviderDeclineInvitation({
-    required Provider that,
-  }) {
-    return handler.executeNormal(
-      NormalTask(
-        callFfi: (port_) {
+  String crateCustomAppAccountDataUrl({required Account that}) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerProvider(
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAccount(
             that,
             serializer,
           );
-          pdeCallFfi(
-            generalizedFrbRustBinding,
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 3)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_String,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateCustomAppAccountDataUrlConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateCustomAppAccountDataUrlConstMeta =>
+      const TaskConstMeta(debugName: "Account_data_url", argNames: ["that"]);
+
+  @override
+  void crateCustomAppAccountDeclineInvitation({required Account that}) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAccount(
+            that,
             serializer,
-            funcId: 3,
-            port: port_,
           );
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 4)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
           decodeErrorData: null,
         ),
-        constMeta: kCrateProviderProviderDeclineInvitationConstMeta,
+        constMeta: kCrateCustomAppAccountDeclineInvitationConstMeta,
         argValues: [that],
         apiImpl: this,
       ),
     );
   }
 
-  TaskConstMeta get kCrateProviderProviderDeclineInvitationConstMeta =>
+  TaskConstMeta get kCrateCustomAppAccountDeclineInvitationConstMeta =>
       const TaskConstMeta(
-        debugName: "Provider_decline_invitation",
+        debugName: "Account_decline_invitation",
         argNames: ["that"],
       );
 
   @override
-  Future<void> crateProviderProviderDeleteTodo({
-    required Provider that,
-    required PlatformInt64 todoId,
-  }) {
-    return handler.executeNormal(
-      NormalTask(
-        callFfi: (port_) {
+  bool crateCustomAppAccountHasPendingInvitation({required Account that}) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerProvider(
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAccount(
             that,
             serializer,
           );
-          sse_encode_i_64(todoId, serializer);
-          pdeCallFfi(
-            generalizedFrbRustBinding,
-            serializer,
-            funcId: 4,
-            port: port_,
-          );
-        },
-        codec: SseCodec(
-          decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_provider_error,
-        ),
-        constMeta: kCrateProviderProviderDeleteTodoConstMeta,
-        argValues: [that, todoId],
-        apiImpl: this,
-      ),
-    );
-  }
-
-  TaskConstMeta get kCrateProviderProviderDeleteTodoConstMeta =>
-      const TaskConstMeta(
-        debugName: "Provider_delete_todo",
-        argNames: ["that", "todoId"],
-      );
-
-  @override
-  Future<List<Family>> crateProviderProviderFamilies({required Provider that}) {
-    return handler.executeNormal(
-      NormalTask(
-        callFfi: (port_) {
-          final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerProvider(
-            that,
-            serializer,
-          );
-          pdeCallFfi(
-            generalizedFrbRustBinding,
-            serializer,
-            funcId: 5,
-            port: port_,
-          );
-        },
-        codec: SseCodec(
-          decodeSuccessData: sse_decode_list_family,
-          decodeErrorData: sse_decode_provider_error,
-        ),
-        constMeta: kCrateProviderProviderFamiliesConstMeta,
-        argValues: [that],
-        apiImpl: this,
-      ),
-    );
-  }
-
-  TaskConstMeta get kCrateProviderProviderFamiliesConstMeta =>
-      const TaskConstMeta(debugName: "Provider_families", argNames: ["that"]);
-
-  @override
-  Future<bool> crateProviderProviderHasPendingInvitation({
-    required Provider that,
-  }) {
-    return handler.executeNormal(
-      NormalTask(
-        callFfi: (port_) {
-          final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerProvider(
-            that,
-            serializer,
-          );
-          pdeCallFfi(
-            generalizedFrbRustBinding,
-            serializer,
-            funcId: 6,
-            port: port_,
-          );
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 5)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_bool,
           decodeErrorData: null,
         ),
-        constMeta: kCrateProviderProviderHasPendingInvitationConstMeta,
+        constMeta: kCrateCustomAppAccountHasPendingInvitationConstMeta,
         argValues: [that],
         apiImpl: this,
       ),
     );
   }
 
-  TaskConstMeta get kCrateProviderProviderHasPendingInvitationConstMeta =>
+  TaskConstMeta get kCrateCustomAppAccountHasPendingInvitationConstMeta =>
       const TaskConstMeta(
-        debugName: "Provider_has_pending_invitation",
+        debugName: "Account_has_pending_invitation",
         argNames: ["that"],
       );
 
   @override
-  Future<FamilyPeople> crateProviderProviderInvite({
-    required Provider that,
+  Future<FamilyPeople> crateCustomAppAccountInvite({
+    required Account that,
+    required Data data,
+    required DataSession session,
     required PlatformInt64 familyId,
     required String email,
     String? role,
@@ -432,8 +601,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       NormalTask(
         callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerProvider(
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAccount(
             that,
+            serializer,
+          );
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerData(
+            data,
+            serializer,
+          );
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
+            session,
             serializer,
           );
           sse_encode_i_64(familyId, serializer);
@@ -442,7 +619,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 7,
+            funcId: 6,
             port: port_,
           );
         },
@@ -450,37 +627,47 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeSuccessData: sse_decode_family_people,
           decodeErrorData: sse_decode_provider_error,
         ),
-        constMeta: kCrateProviderProviderInviteConstMeta,
-        argValues: [that, familyId, email, role],
+        constMeta: kCrateCustomAppAccountInviteConstMeta,
+        argValues: [that, data, session, familyId, email, role],
         apiImpl: this,
       ),
     );
   }
 
-  TaskConstMeta get kCrateProviderProviderInviteConstMeta =>
+  TaskConstMeta get kCrateCustomAppAccountInviteConstMeta =>
       const TaskConstMeta(
-        debugName: "Provider_invite",
-        argNames: ["that", "familyId", "email", "role"],
+        debugName: "Account_invite",
+        argNames: ["that", "data", "session", "familyId", "email", "role"],
       );
 
   @override
-  Future<void> crateProviderProviderLeaveFamily({
-    required Provider that,
+  Future<void> crateCustomAppAccountLeaveFamily({
+    required Account that,
+    required Data data,
+    required DataSession session,
     required PlatformInt64 familyId,
   }) {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerProvider(
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAccount(
             that,
+            serializer,
+          );
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerData(
+            data,
+            serializer,
+          );
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
+            session,
             serializer,
           );
           sse_encode_i_64(familyId, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 8,
+            funcId: 7,
             port: port_,
           );
         },
@@ -488,59 +675,22 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeSuccessData: sse_decode_unit,
           decodeErrorData: sse_decode_provider_error,
         ),
-        constMeta: kCrateProviderProviderLeaveFamilyConstMeta,
-        argValues: [that, familyId],
+        constMeta: kCrateCustomAppAccountLeaveFamilyConstMeta,
+        argValues: [that, data, session, familyId],
         apiImpl: this,
       ),
     );
   }
 
-  TaskConstMeta get kCrateProviderProviderLeaveFamilyConstMeta =>
+  TaskConstMeta get kCrateCustomAppAccountLeaveFamilyConstMeta =>
       const TaskConstMeta(
-        debugName: "Provider_leave_family",
-        argNames: ["that", "familyId"],
+        debugName: "Account_leave_family",
+        argNames: ["that", "data", "session", "familyId"],
       );
 
   @override
-  Future<List<TodoList>> crateProviderProviderLists({
-    required Provider that,
-    required PlatformInt64 familyId,
-  }) {
-    return handler.executeNormal(
-      NormalTask(
-        callFfi: (port_) {
-          final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerProvider(
-            that,
-            serializer,
-          );
-          sse_encode_i_64(familyId, serializer);
-          pdeCallFfi(
-            generalizedFrbRustBinding,
-            serializer,
-            funcId: 9,
-            port: port_,
-          );
-        },
-        codec: SseCodec(
-          decodeSuccessData: sse_decode_list_todo_list,
-          decodeErrorData: sse_decode_provider_error,
-        ),
-        constMeta: kCrateProviderProviderListsConstMeta,
-        argValues: [that, familyId],
-        apiImpl: this,
-      ),
-    );
-  }
-
-  TaskConstMeta get kCrateProviderProviderListsConstMeta => const TaskConstMeta(
-    debugName: "Provider_lists",
-    argNames: ["that", "familyId"],
-  );
-
-  @override
-  Future<Session> crateProviderProviderLogin({
-    required Provider that,
+  Future<SignedIn> crateCustomAppAccountLogin({
+    required Account that,
     required String username,
     required String password,
   }) {
@@ -548,7 +698,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       NormalTask(
         callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerProvider(
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAccount(
             that,
             serializer,
           );
@@ -557,40 +707,47 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 10,
+            funcId: 8,
             port: port_,
           );
         },
         codec: SseCodec(
-          decodeSuccessData: sse_decode_session,
+          decodeSuccessData: sse_decode_signed_in,
           decodeErrorData: sse_decode_provider_error,
         ),
-        constMeta: kCrateProviderProviderLoginConstMeta,
+        constMeta: kCrateCustomAppAccountLoginConstMeta,
         argValues: [that, username, password],
         apiImpl: this,
       ),
     );
   }
 
-  TaskConstMeta get kCrateProviderProviderLoginConstMeta => const TaskConstMeta(
-    debugName: "Provider_login",
+  TaskConstMeta get kCrateCustomAppAccountLoginConstMeta => const TaskConstMeta(
+    debugName: "Account_login",
     argNames: ["that", "username", "password"],
   );
 
   @override
-  Future<void> crateProviderProviderLogout({required Provider that}) {
+  Future<void> crateCustomAppAccountLogout({
+    required Account that,
+    required DataSession session,
+  }) {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerProvider(
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAccount(
             that,
+            serializer,
+          );
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
+            session,
             serializer,
           );
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 11,
+            funcId: 9,
             port: port_,
           );
         },
@@ -598,54 +755,138 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeSuccessData: sse_decode_unit,
           decodeErrorData: sse_decode_provider_error,
         ),
-        constMeta: kCrateProviderProviderLogoutConstMeta,
-        argValues: [that],
+        constMeta: kCrateCustomAppAccountLogoutConstMeta,
+        argValues: [that, session],
         apiImpl: this,
       ),
     );
   }
 
-  TaskConstMeta get kCrateProviderProviderLogoutConstMeta =>
-      const TaskConstMeta(debugName: "Provider_logout", argNames: ["that"]);
+  TaskConstMeta get kCrateCustomAppAccountLogoutConstMeta =>
+      const TaskConstMeta(
+        debugName: "Account_logout",
+        argNames: ["that", "session"],
+      );
 
   @override
-  Future<SignInNonce> crateProviderProviderNewNonce({required Provider that}) {
+  Future<SessionUser> crateCustomAppAccountMe({
+    required Account that,
+    required Data data,
+    required DataSession session,
+  }) {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerProvider(
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAccount(
             that,
+            serializer,
+          );
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerData(
+            data,
+            serializer,
+          );
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
+            session,
             serializer,
           );
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 12,
+            funcId: 10,
             port: port_,
           );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_session_user,
+          decodeErrorData: sse_decode_provider_error,
+        ),
+        constMeta: kCrateCustomAppAccountMeConstMeta,
+        argValues: [that, data, session],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateCustomAppAccountMeConstMeta => const TaskConstMeta(
+    debugName: "Account_me",
+    argNames: ["that", "data", "session"],
+  );
+
+  @override
+  SignInNonce crateCustomAppAccountNewNonce({required Account that}) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAccount(
+            that,
+            serializer,
+          );
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 11)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_sign_in_nonce,
           decodeErrorData: sse_decode_provider_error,
         ),
-        constMeta: kCrateProviderProviderNewNonceConstMeta,
+        constMeta: kCrateCustomAppAccountNewNonceConstMeta,
         argValues: [that],
         apiImpl: this,
       ),
     );
   }
 
-  TaskConstMeta get kCrateProviderProviderNewNonceConstMeta =>
-      const TaskConstMeta(debugName: "Provider_new_nonce", argNames: ["that"]);
+  TaskConstMeta get kCrateCustomAppAccountNewNonceConstMeta =>
+      const TaskConstMeta(debugName: "Account_new_nonce", argNames: ["that"]);
 
   @override
-  Future<Provider> crateProviderProviderOpen({required String baseUrl}) {
+  Account crateCustomAppAccountOpen({required String baseUrl}) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(baseUrl, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 12)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData:
+              sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAccount,
+          decodeErrorData: sse_decode_provider_error,
+        ),
+        constMeta: kCrateCustomAppAccountOpenConstMeta,
+        argValues: [baseUrl],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateCustomAppAccountOpenConstMeta =>
+      const TaskConstMeta(debugName: "Account_open", argNames: ["baseUrl"]);
+
+  @override
+  Future<InvitationOffer?> crateCustomAppAccountOpenInvitation({
+    required Account that,
+    required Data data,
+    required DataSession session,
+    required String token,
+  }) {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_String(baseUrl, serializer);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAccount(
+            that,
+            serializer,
+          );
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerData(
+            data,
+            serializer,
+          );
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
+            session,
+            serializer,
+          );
+          sse_encode_String(token, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -654,34 +895,46 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           );
         },
         codec: SseCodec(
-          decodeSuccessData:
-              sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerProvider,
+          decodeSuccessData: sse_decode_opt_box_autoadd_invitation_offer,
           decodeErrorData: sse_decode_provider_error,
         ),
-        constMeta: kCrateProviderProviderOpenConstMeta,
-        argValues: [baseUrl],
+        constMeta: kCrateCustomAppAccountOpenInvitationConstMeta,
+        argValues: [that, data, session, token],
         apiImpl: this,
       ),
     );
   }
 
-  TaskConstMeta get kCrateProviderProviderOpenConstMeta =>
-      const TaskConstMeta(debugName: "Provider_open", argNames: ["baseUrl"]);
+  TaskConstMeta get kCrateCustomAppAccountOpenInvitationConstMeta =>
+      const TaskConstMeta(
+        debugName: "Account_open_invitation",
+        argNames: ["that", "data", "session", "token"],
+      );
 
   @override
-  Future<InvitationOffer?> crateProviderProviderOpenInvitation({
-    required Provider that,
-    required String token,
+  Future<FamilyPeople> crateCustomAppAccountPeople({
+    required Account that,
+    required Data data,
+    required DataSession session,
+    required PlatformInt64 familyId,
   }) {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerProvider(
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAccount(
             that,
             serializer,
           );
-          sse_encode_String(token, serializer);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerData(
+            data,
+            serializer,
+          );
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
+            session,
+            serializer,
+          );
+          sse_encode_i_64(familyId, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -690,36 +943,48 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           );
         },
         codec: SseCodec(
-          decodeSuccessData: sse_decode_opt_box_autoadd_invitation_offer,
+          decodeSuccessData: sse_decode_family_people,
           decodeErrorData: sse_decode_provider_error,
         ),
-        constMeta: kCrateProviderProviderOpenInvitationConstMeta,
-        argValues: [that, token],
+        constMeta: kCrateCustomAppAccountPeopleConstMeta,
+        argValues: [that, data, session, familyId],
         apiImpl: this,
       ),
     );
   }
 
-  TaskConstMeta get kCrateProviderProviderOpenInvitationConstMeta =>
+  TaskConstMeta get kCrateCustomAppAccountPeopleConstMeta =>
       const TaskConstMeta(
-        debugName: "Provider_open_invitation",
-        argNames: ["that", "token"],
+        debugName: "Account_people",
+        argNames: ["that", "data", "session", "familyId"],
       );
 
   @override
-  Future<FamilyPeople> crateProviderProviderPeople({
-    required Provider that,
+  Future<FamilyPeople> crateCustomAppAccountRevokeInvitation({
+    required Account that,
+    required Data data,
+    required DataSession session,
     required PlatformInt64 familyId,
+    required PlatformInt64 invitationId,
   }) {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerProvider(
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAccount(
             that,
             serializer,
           );
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerData(
+            data,
+            serializer,
+          );
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
+            session,
+            serializer,
+          );
           sse_encode_i_64(familyId, serializer);
+          sse_encode_i_64(invitationId, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -731,26 +996,28 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeSuccessData: sse_decode_family_people,
           decodeErrorData: sse_decode_provider_error,
         ),
-        constMeta: kCrateProviderProviderPeopleConstMeta,
-        argValues: [that, familyId],
+        constMeta: kCrateCustomAppAccountRevokeInvitationConstMeta,
+        argValues: [that, data, session, familyId, invitationId],
         apiImpl: this,
       ),
     );
   }
 
-  TaskConstMeta get kCrateProviderProviderPeopleConstMeta =>
+  TaskConstMeta get kCrateCustomAppAccountRevokeInvitationConstMeta =>
       const TaskConstMeta(
-        debugName: "Provider_people",
-        argNames: ["that", "familyId"],
+        debugName: "Account_revoke_invitation",
+        argNames: ["that", "data", "session", "familyId", "invitationId"],
       );
 
   @override
-  Future<SessionUser> crateProviderProviderRefresh({required Provider that}) {
+  Future<SignInConfig> crateCustomAppAccountSignInConfig({
+    required Account that,
+  }) {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerProvider(
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAccount(
             that,
             serializer,
           );
@@ -762,216 +1029,25 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           );
         },
         codec: SseCodec(
-          decodeSuccessData: sse_decode_session_user,
-          decodeErrorData: sse_decode_provider_error,
-        ),
-        constMeta: kCrateProviderProviderRefreshConstMeta,
-        argValues: [that],
-        apiImpl: this,
-      ),
-    );
-  }
-
-  TaskConstMeta get kCrateProviderProviderRefreshConstMeta =>
-      const TaskConstMeta(debugName: "Provider_refresh", argNames: ["that"]);
-
-  @override
-  Future<Todo> crateProviderProviderRenameTodo({
-    required Provider that,
-    required PlatformInt64 todoId,
-    required String title,
-  }) {
-    return handler.executeNormal(
-      NormalTask(
-        callFfi: (port_) {
-          final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerProvider(
-            that,
-            serializer,
-          );
-          sse_encode_i_64(todoId, serializer);
-          sse_encode_String(title, serializer);
-          pdeCallFfi(
-            generalizedFrbRustBinding,
-            serializer,
-            funcId: 17,
-            port: port_,
-          );
-        },
-        codec: SseCodec(
-          decodeSuccessData: sse_decode_todo,
-          decodeErrorData: sse_decode_provider_error,
-        ),
-        constMeta: kCrateProviderProviderRenameTodoConstMeta,
-        argValues: [that, todoId, title],
-        apiImpl: this,
-      ),
-    );
-  }
-
-  TaskConstMeta get kCrateProviderProviderRenameTodoConstMeta =>
-      const TaskConstMeta(
-        debugName: "Provider_rename_todo",
-        argNames: ["that", "todoId", "title"],
-      );
-
-  @override
-  Future<SessionUser> crateProviderProviderResume({
-    required Provider that,
-    required String token,
-  }) {
-    return handler.executeNormal(
-      NormalTask(
-        callFfi: (port_) {
-          final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerProvider(
-            that,
-            serializer,
-          );
-          sse_encode_String(token, serializer);
-          pdeCallFfi(
-            generalizedFrbRustBinding,
-            serializer,
-            funcId: 18,
-            port: port_,
-          );
-        },
-        codec: SseCodec(
-          decodeSuccessData: sse_decode_session_user,
-          decodeErrorData: sse_decode_provider_error,
-        ),
-        constMeta: kCrateProviderProviderResumeConstMeta,
-        argValues: [that, token],
-        apiImpl: this,
-      ),
-    );
-  }
-
-  TaskConstMeta get kCrateProviderProviderResumeConstMeta =>
-      const TaskConstMeta(
-        debugName: "Provider_resume",
-        argNames: ["that", "token"],
-      );
-
-  @override
-  Future<FamilyPeople> crateProviderProviderRevokeInvitation({
-    required Provider that,
-    required PlatformInt64 familyId,
-    required PlatformInt64 invitationId,
-  }) {
-    return handler.executeNormal(
-      NormalTask(
-        callFfi: (port_) {
-          final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerProvider(
-            that,
-            serializer,
-          );
-          sse_encode_i_64(familyId, serializer);
-          sse_encode_i_64(invitationId, serializer);
-          pdeCallFfi(
-            generalizedFrbRustBinding,
-            serializer,
-            funcId: 19,
-            port: port_,
-          );
-        },
-        codec: SseCodec(
-          decodeSuccessData: sse_decode_family_people,
-          decodeErrorData: sse_decode_provider_error,
-        ),
-        constMeta: kCrateProviderProviderRevokeInvitationConstMeta,
-        argValues: [that, familyId, invitationId],
-        apiImpl: this,
-      ),
-    );
-  }
-
-  TaskConstMeta get kCrateProviderProviderRevokeInvitationConstMeta =>
-      const TaskConstMeta(
-        debugName: "Provider_revoke_invitation",
-        argNames: ["that", "familyId", "invitationId"],
-      );
-
-  @override
-  Future<Todo> crateProviderProviderSetTodoDone({
-    required Provider that,
-    required PlatformInt64 todoId,
-    required bool done,
-  }) {
-    return handler.executeNormal(
-      NormalTask(
-        callFfi: (port_) {
-          final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerProvider(
-            that,
-            serializer,
-          );
-          sse_encode_i_64(todoId, serializer);
-          sse_encode_bool(done, serializer);
-          pdeCallFfi(
-            generalizedFrbRustBinding,
-            serializer,
-            funcId: 20,
-            port: port_,
-          );
-        },
-        codec: SseCodec(
-          decodeSuccessData: sse_decode_todo,
-          decodeErrorData: sse_decode_provider_error,
-        ),
-        constMeta: kCrateProviderProviderSetTodoDoneConstMeta,
-        argValues: [that, todoId, done],
-        apiImpl: this,
-      ),
-    );
-  }
-
-  TaskConstMeta get kCrateProviderProviderSetTodoDoneConstMeta =>
-      const TaskConstMeta(
-        debugName: "Provider_set_todo_done",
-        argNames: ["that", "todoId", "done"],
-      );
-
-  @override
-  Future<SignInConfig> crateProviderProviderSignInConfig({
-    required Provider that,
-  }) {
-    return handler.executeNormal(
-      NormalTask(
-        callFfi: (port_) {
-          final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerProvider(
-            that,
-            serializer,
-          );
-          pdeCallFfi(
-            generalizedFrbRustBinding,
-            serializer,
-            funcId: 21,
-            port: port_,
-          );
-        },
-        codec: SseCodec(
           decodeSuccessData: sse_decode_sign_in_config,
           decodeErrorData: sse_decode_provider_error,
         ),
-        constMeta: kCrateProviderProviderSignInConfigConstMeta,
+        constMeta: kCrateCustomAppAccountSignInConfigConstMeta,
         argValues: [that],
         apiImpl: this,
       ),
     );
   }
 
-  TaskConstMeta get kCrateProviderProviderSignInConfigConstMeta =>
+  TaskConstMeta get kCrateCustomAppAccountSignInConfigConstMeta =>
       const TaskConstMeta(
-        debugName: "Provider_sign_in_config",
+        debugName: "Account_sign_in_config",
         argNames: ["that"],
       );
 
   @override
-  Future<Session> crateProviderProviderSignInWith({
-    required Provider that,
+  Future<SignedIn> crateCustomAppAccountSignInWith({
+    required Account that,
     required String provider,
     required String token,
     String? nonce,
@@ -980,7 +1056,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       NormalTask(
         callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerProvider(
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAccount(
             that,
             serializer,
           );
@@ -990,41 +1066,233 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 22,
+            funcId: 17,
             port: port_,
           );
         },
         codec: SseCodec(
-          decodeSuccessData: sse_decode_session,
+          decodeSuccessData: sse_decode_signed_in,
           decodeErrorData: sse_decode_provider_error,
         ),
-        constMeta: kCrateProviderProviderSignInWithConstMeta,
+        constMeta: kCrateCustomAppAccountSignInWithConstMeta,
         argValues: [that, provider, token, nonce],
         apiImpl: this,
       ),
     );
   }
 
-  TaskConstMeta get kCrateProviderProviderSignInWithConstMeta =>
+  TaskConstMeta get kCrateCustomAppAccountSignInWithConstMeta =>
       const TaskConstMeta(
-        debugName: "Provider_sign_in_with",
+        debugName: "Account_sign_in_with",
         argNames: ["that", "provider", "token", "nonce"],
       );
 
   @override
-  Future<List<Todo>> crateProviderProviderTodos({
-    required Provider that,
+  Future<TodoView> crateGeneratedDataDataSessionAddTodo({
+    required DataSession that,
     required PlatformInt64 listId,
+    required String title,
   }) {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerProvider(
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
             that,
             serializer,
           );
           sse_encode_i_64(listId, serializer);
+          sse_encode_String(title, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 18,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_todo_view,
+          decodeErrorData: sse_decode_provider_error,
+        ),
+        constMeta: kCrateGeneratedDataDataSessionAddTodoConstMeta,
+        argValues: [that, listId, title],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateGeneratedDataDataSessionAddTodoConstMeta =>
+      const TaskConstMeta(
+        debugName: "DataSession_add_todo",
+        argNames: ["that", "listId", "title"],
+      );
+
+  @override
+  Future<PlatformInt64> crateGeneratedDataDataSessionFamilyCount({
+    required DataSession that,
+    required String query,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
+            that,
+            serializer,
+          );
+          sse_encode_String(query, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 19,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_i_64,
+          decodeErrorData: sse_decode_provider_error,
+        ),
+        constMeta: kCrateGeneratedDataDataSessionFamilyCountConstMeta,
+        argValues: [that, query],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateGeneratedDataDataSessionFamilyCountConstMeta =>
+      const TaskConstMeta(
+        debugName: "DataSession_family_count",
+        argNames: ["that", "query"],
+      );
+
+  @override
+  Future<PlatformInt64> crateGeneratedDataDataSessionFamilyDelete({
+    required DataSession that,
+    required PlatformInt64 pk,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
+            that,
+            serializer,
+          );
+          sse_encode_i_64(pk, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 20,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_i_64,
+          decodeErrorData: sse_decode_provider_error,
+        ),
+        constMeta: kCrateGeneratedDataDataSessionFamilyDeleteConstMeta,
+        argValues: [that, pk],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateGeneratedDataDataSessionFamilyDeleteConstMeta =>
+      const TaskConstMeta(
+        debugName: "DataSession_family_delete",
+        argNames: ["that", "pk"],
+      );
+
+  @override
+  Future<FamilyView?> crateGeneratedDataDataSessionFamilyGet({
+    required DataSession that,
+    required PlatformInt64 pk,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
+            that,
+            serializer,
+          );
+          sse_encode_i_64(pk, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 21,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_opt_box_autoadd_family_view,
+          decodeErrorData: sse_decode_provider_error,
+        ),
+        constMeta: kCrateGeneratedDataDataSessionFamilyGetConstMeta,
+        argValues: [that, pk],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateGeneratedDataDataSessionFamilyGetConstMeta =>
+      const TaskConstMeta(
+        debugName: "DataSession_family_get",
+        argNames: ["that", "pk"],
+      );
+
+  @override
+  Future<FamilyView> crateGeneratedDataDataSessionFamilyInsert({
+    required DataSession that,
+    required FamilyNew row,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
+            that,
+            serializer,
+          );
+          sse_encode_box_autoadd_family_new(row, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 22,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_family_view,
+          decodeErrorData: sse_decode_provider_error,
+        ),
+        constMeta: kCrateGeneratedDataDataSessionFamilyInsertConstMeta,
+        argValues: [that, row],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateGeneratedDataDataSessionFamilyInsertConstMeta =>
+      const TaskConstMeta(
+        debugName: "DataSession_family_insert",
+        argNames: ["that", "row"],
+      );
+
+  @override
+  Future<List<FamilyView>> crateGeneratedDataDataSessionFamilyList({
+    required DataSession that,
+    required String query,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
+            that,
+            serializer,
+          );
+          sse_encode_String(query, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -1033,54 +1301,1471 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           );
         },
         codec: SseCodec(
-          decodeSuccessData: sse_decode_list_todo,
+          decodeSuccessData: sse_decode_list_family_view,
           decodeErrorData: sse_decode_provider_error,
         ),
-        constMeta: kCrateProviderProviderTodosConstMeta,
-        argValues: [that, listId],
+        constMeta: kCrateGeneratedDataDataSessionFamilyListConstMeta,
+        argValues: [that, query],
         apiImpl: this,
       ),
     );
   }
 
-  TaskConstMeta get kCrateProviderProviderTodosConstMeta => const TaskConstMeta(
-    debugName: "Provider_todos",
-    argNames: ["that", "listId"],
-  );
+  TaskConstMeta get kCrateGeneratedDataDataSessionFamilyListConstMeta =>
+      const TaskConstMeta(
+        debugName: "DataSession_family_list",
+        argNames: ["that", "query"],
+      );
+
+  @override
+  Future<FamilyView> crateGeneratedDataDataSessionFamilyUpdate({
+    required DataSession that,
+    required PlatformInt64 pk,
+    required FamilyChanges changes,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
+            that,
+            serializer,
+          );
+          sse_encode_i_64(pk, serializer);
+          sse_encode_box_autoadd_family_changes(changes, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 24,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_family_view,
+          decodeErrorData: sse_decode_provider_error,
+        ),
+        constMeta: kCrateGeneratedDataDataSessionFamilyUpdateConstMeta,
+        argValues: [that, pk, changes],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateGeneratedDataDataSessionFamilyUpdateConstMeta =>
+      const TaskConstMeta(
+        debugName: "DataSession_family_update",
+        argNames: ["that", "pk", "changes"],
+      );
+
+  @override
+  Future<PlatformInt64> crateGeneratedDataDataSessionInvitationCount({
+    required DataSession that,
+    required String query,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
+            that,
+            serializer,
+          );
+          sse_encode_String(query, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 25,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_i_64,
+          decodeErrorData: sse_decode_provider_error,
+        ),
+        constMeta: kCrateGeneratedDataDataSessionInvitationCountConstMeta,
+        argValues: [that, query],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateGeneratedDataDataSessionInvitationCountConstMeta =>
+      const TaskConstMeta(
+        debugName: "DataSession_invitation_count",
+        argNames: ["that", "query"],
+      );
+
+  @override
+  Future<PlatformInt64> crateGeneratedDataDataSessionInvitationDelete({
+    required DataSession that,
+    required PlatformInt64 pk,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
+            that,
+            serializer,
+          );
+          sse_encode_i_64(pk, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 26,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_i_64,
+          decodeErrorData: sse_decode_provider_error,
+        ),
+        constMeta: kCrateGeneratedDataDataSessionInvitationDeleteConstMeta,
+        argValues: [that, pk],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateGeneratedDataDataSessionInvitationDeleteConstMeta =>
+      const TaskConstMeta(
+        debugName: "DataSession_invitation_delete",
+        argNames: ["that", "pk"],
+      );
+
+  @override
+  Future<InvitationView?> crateGeneratedDataDataSessionInvitationGet({
+    required DataSession that,
+    required PlatformInt64 pk,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
+            that,
+            serializer,
+          );
+          sse_encode_i_64(pk, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 27,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_opt_box_autoadd_invitation_view,
+          decodeErrorData: sse_decode_provider_error,
+        ),
+        constMeta: kCrateGeneratedDataDataSessionInvitationGetConstMeta,
+        argValues: [that, pk],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateGeneratedDataDataSessionInvitationGetConstMeta =>
+      const TaskConstMeta(
+        debugName: "DataSession_invitation_get",
+        argNames: ["that", "pk"],
+      );
+
+  @override
+  Future<List<InvitationView>> crateGeneratedDataDataSessionInvitationList({
+    required DataSession that,
+    required String query,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
+            that,
+            serializer,
+          );
+          sse_encode_String(query, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 28,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_list_invitation_view,
+          decodeErrorData: sse_decode_provider_error,
+        ),
+        constMeta: kCrateGeneratedDataDataSessionInvitationListConstMeta,
+        argValues: [that, query],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateGeneratedDataDataSessionInvitationListConstMeta =>
+      const TaskConstMeta(
+        debugName: "DataSession_invitation_list",
+        argNames: ["that", "query"],
+      );
+
+  @override
+  Future<InvitationView> crateGeneratedDataDataSessionInvitationUpdate({
+    required DataSession that,
+    required PlatformInt64 pk,
+    required InvitationChanges changes,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
+            that,
+            serializer,
+          );
+          sse_encode_i_64(pk, serializer);
+          sse_encode_box_autoadd_invitation_changes(changes, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 29,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_invitation_view,
+          decodeErrorData: sse_decode_provider_error,
+        ),
+        constMeta: kCrateGeneratedDataDataSessionInvitationUpdateConstMeta,
+        argValues: [that, pk, changes],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateGeneratedDataDataSessionInvitationUpdateConstMeta =>
+      const TaskConstMeta(
+        debugName: "DataSession_invitation_update",
+        argNames: ["that", "pk", "changes"],
+      );
+
+  @override
+  Future<PlatformInt64> crateGeneratedDataDataSessionMembershipCount({
+    required DataSession that,
+    required String query,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
+            that,
+            serializer,
+          );
+          sse_encode_String(query, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 30,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_i_64,
+          decodeErrorData: sse_decode_provider_error,
+        ),
+        constMeta: kCrateGeneratedDataDataSessionMembershipCountConstMeta,
+        argValues: [that, query],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateGeneratedDataDataSessionMembershipCountConstMeta =>
+      const TaskConstMeta(
+        debugName: "DataSession_membership_count",
+        argNames: ["that", "query"],
+      );
+
+  @override
+  Future<PlatformInt64> crateGeneratedDataDataSessionMembershipDelete({
+    required DataSession that,
+    required PlatformInt64 pk,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
+            that,
+            serializer,
+          );
+          sse_encode_i_64(pk, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 31,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_i_64,
+          decodeErrorData: sse_decode_provider_error,
+        ),
+        constMeta: kCrateGeneratedDataDataSessionMembershipDeleteConstMeta,
+        argValues: [that, pk],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateGeneratedDataDataSessionMembershipDeleteConstMeta =>
+      const TaskConstMeta(
+        debugName: "DataSession_membership_delete",
+        argNames: ["that", "pk"],
+      );
+
+  @override
+  Future<MembershipView?> crateGeneratedDataDataSessionMembershipGet({
+    required DataSession that,
+    required PlatformInt64 pk,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
+            that,
+            serializer,
+          );
+          sse_encode_i_64(pk, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 32,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_opt_box_autoadd_membership_view,
+          decodeErrorData: sse_decode_provider_error,
+        ),
+        constMeta: kCrateGeneratedDataDataSessionMembershipGetConstMeta,
+        argValues: [that, pk],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateGeneratedDataDataSessionMembershipGetConstMeta =>
+      const TaskConstMeta(
+        debugName: "DataSession_membership_get",
+        argNames: ["that", "pk"],
+      );
+
+  @override
+  Future<MembershipView> crateGeneratedDataDataSessionMembershipInsert({
+    required DataSession that,
+    required MembershipNew row,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
+            that,
+            serializer,
+          );
+          sse_encode_box_autoadd_membership_new(row, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 33,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_membership_view,
+          decodeErrorData: sse_decode_provider_error,
+        ),
+        constMeta: kCrateGeneratedDataDataSessionMembershipInsertConstMeta,
+        argValues: [that, row],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateGeneratedDataDataSessionMembershipInsertConstMeta =>
+      const TaskConstMeta(
+        debugName: "DataSession_membership_insert",
+        argNames: ["that", "row"],
+      );
+
+  @override
+  Future<List<MembershipView>> crateGeneratedDataDataSessionMembershipList({
+    required DataSession that,
+    required String query,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
+            that,
+            serializer,
+          );
+          sse_encode_String(query, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 34,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_list_membership_view,
+          decodeErrorData: sse_decode_provider_error,
+        ),
+        constMeta: kCrateGeneratedDataDataSessionMembershipListConstMeta,
+        argValues: [that, query],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateGeneratedDataDataSessionMembershipListConstMeta =>
+      const TaskConstMeta(
+        debugName: "DataSession_membership_list",
+        argNames: ["that", "query"],
+      );
+
+  @override
+  Future<MembershipView> crateGeneratedDataDataSessionMembershipUpdate({
+    required DataSession that,
+    required PlatformInt64 pk,
+    required MembershipChanges changes,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
+            that,
+            serializer,
+          );
+          sse_encode_i_64(pk, serializer);
+          sse_encode_box_autoadd_membership_changes(changes, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 35,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_membership_view,
+          decodeErrorData: sse_decode_provider_error,
+        ),
+        constMeta: kCrateGeneratedDataDataSessionMembershipUpdateConstMeta,
+        argValues: [that, pk, changes],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateGeneratedDataDataSessionMembershipUpdateConstMeta =>
+      const TaskConstMeta(
+        debugName: "DataSession_membership_update",
+        argNames: ["that", "pk", "changes"],
+      );
+
+  @override
+  Future<TodoView> crateGeneratedDataDataSessionRenameTodo({
+    required DataSession that,
+    required PlatformInt64 todoId,
+    required String title,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
+            that,
+            serializer,
+          );
+          sse_encode_i_64(todoId, serializer);
+          sse_encode_String(title, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 36,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_todo_view,
+          decodeErrorData: sse_decode_provider_error,
+        ),
+        constMeta: kCrateGeneratedDataDataSessionRenameTodoConstMeta,
+        argValues: [that, todoId, title],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateGeneratedDataDataSessionRenameTodoConstMeta =>
+      const TaskConstMeta(
+        debugName: "DataSession_rename_todo",
+        argNames: ["that", "todoId", "title"],
+      );
+
+  @override
+  Future<PlatformInt64> crateGeneratedDataDataSessionTodoCount({
+    required DataSession that,
+    required String query,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
+            that,
+            serializer,
+          );
+          sse_encode_String(query, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 37,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_i_64,
+          decodeErrorData: sse_decode_provider_error,
+        ),
+        constMeta: kCrateGeneratedDataDataSessionTodoCountConstMeta,
+        argValues: [that, query],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateGeneratedDataDataSessionTodoCountConstMeta =>
+      const TaskConstMeta(
+        debugName: "DataSession_todo_count",
+        argNames: ["that", "query"],
+      );
+
+  @override
+  Future<PlatformInt64> crateGeneratedDataDataSessionTodoDelete({
+    required DataSession that,
+    required PlatformInt64 pk,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
+            that,
+            serializer,
+          );
+          sse_encode_i_64(pk, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 38,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_i_64,
+          decodeErrorData: sse_decode_provider_error,
+        ),
+        constMeta: kCrateGeneratedDataDataSessionTodoDeleteConstMeta,
+        argValues: [that, pk],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateGeneratedDataDataSessionTodoDeleteConstMeta =>
+      const TaskConstMeta(
+        debugName: "DataSession_todo_delete",
+        argNames: ["that", "pk"],
+      );
+
+  @override
+  Future<TodoView?> crateGeneratedDataDataSessionTodoGet({
+    required DataSession that,
+    required PlatformInt64 pk,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
+            that,
+            serializer,
+          );
+          sse_encode_i_64(pk, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 39,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_opt_box_autoadd_todo_view,
+          decodeErrorData: sse_decode_provider_error,
+        ),
+        constMeta: kCrateGeneratedDataDataSessionTodoGetConstMeta,
+        argValues: [that, pk],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateGeneratedDataDataSessionTodoGetConstMeta =>
+      const TaskConstMeta(
+        debugName: "DataSession_todo_get",
+        argNames: ["that", "pk"],
+      );
+
+  @override
+  Future<TodoView> crateGeneratedDataDataSessionTodoInsert({
+    required DataSession that,
+    required TodoNew row,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
+            that,
+            serializer,
+          );
+          sse_encode_box_autoadd_todo_new(row, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 40,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_todo_view,
+          decodeErrorData: sse_decode_provider_error,
+        ),
+        constMeta: kCrateGeneratedDataDataSessionTodoInsertConstMeta,
+        argValues: [that, row],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateGeneratedDataDataSessionTodoInsertConstMeta =>
+      const TaskConstMeta(
+        debugName: "DataSession_todo_insert",
+        argNames: ["that", "row"],
+      );
+
+  @override
+  Future<List<TodoView>> crateGeneratedDataDataSessionTodoList({
+    required DataSession that,
+    required String query,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
+            that,
+            serializer,
+          );
+          sse_encode_String(query, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 41,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_list_todo_view,
+          decodeErrorData: sse_decode_provider_error,
+        ),
+        constMeta: kCrateGeneratedDataDataSessionTodoListConstMeta,
+        argValues: [that, query],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateGeneratedDataDataSessionTodoListConstMeta =>
+      const TaskConstMeta(
+        debugName: "DataSession_todo_list",
+        argNames: ["that", "query"],
+      );
+
+  @override
+  Future<PlatformInt64> crateGeneratedDataDataSessionTodoListCount({
+    required DataSession that,
+    required String query,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
+            that,
+            serializer,
+          );
+          sse_encode_String(query, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 42,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_i_64,
+          decodeErrorData: sse_decode_provider_error,
+        ),
+        constMeta: kCrateGeneratedDataDataSessionTodoListCountConstMeta,
+        argValues: [that, query],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateGeneratedDataDataSessionTodoListCountConstMeta =>
+      const TaskConstMeta(
+        debugName: "DataSession_todo_list_count",
+        argNames: ["that", "query"],
+      );
+
+  @override
+  Future<PlatformInt64> crateGeneratedDataDataSessionTodoListDelete({
+    required DataSession that,
+    required PlatformInt64 pk,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
+            that,
+            serializer,
+          );
+          sse_encode_i_64(pk, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 43,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_i_64,
+          decodeErrorData: sse_decode_provider_error,
+        ),
+        constMeta: kCrateGeneratedDataDataSessionTodoListDeleteConstMeta,
+        argValues: [that, pk],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateGeneratedDataDataSessionTodoListDeleteConstMeta =>
+      const TaskConstMeta(
+        debugName: "DataSession_todo_list_delete",
+        argNames: ["that", "pk"],
+      );
+
+  @override
+  Future<TodoListView?> crateGeneratedDataDataSessionTodoListGet({
+    required DataSession that,
+    required PlatformInt64 pk,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
+            that,
+            serializer,
+          );
+          sse_encode_i_64(pk, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 44,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_opt_box_autoadd_todo_list_view,
+          decodeErrorData: sse_decode_provider_error,
+        ),
+        constMeta: kCrateGeneratedDataDataSessionTodoListGetConstMeta,
+        argValues: [that, pk],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateGeneratedDataDataSessionTodoListGetConstMeta =>
+      const TaskConstMeta(
+        debugName: "DataSession_todo_list_get",
+        argNames: ["that", "pk"],
+      );
+
+  @override
+  Future<TodoListView> crateGeneratedDataDataSessionTodoListInsert({
+    required DataSession that,
+    required TodoListNew row,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
+            that,
+            serializer,
+          );
+          sse_encode_box_autoadd_todo_list_new(row, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 45,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_todo_list_view,
+          decodeErrorData: sse_decode_provider_error,
+        ),
+        constMeta: kCrateGeneratedDataDataSessionTodoListInsertConstMeta,
+        argValues: [that, row],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateGeneratedDataDataSessionTodoListInsertConstMeta =>
+      const TaskConstMeta(
+        debugName: "DataSession_todo_list_insert",
+        argNames: ["that", "row"],
+      );
+
+  @override
+  Future<List<TodoListView>> crateGeneratedDataDataSessionTodoListList({
+    required DataSession that,
+    required String query,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
+            that,
+            serializer,
+          );
+          sse_encode_String(query, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 46,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_list_todo_list_view,
+          decodeErrorData: sse_decode_provider_error,
+        ),
+        constMeta: kCrateGeneratedDataDataSessionTodoListListConstMeta,
+        argValues: [that, query],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateGeneratedDataDataSessionTodoListListConstMeta =>
+      const TaskConstMeta(
+        debugName: "DataSession_todo_list_list",
+        argNames: ["that", "query"],
+      );
+
+  @override
+  Future<TodoListView> crateGeneratedDataDataSessionTodoListUpdate({
+    required DataSession that,
+    required PlatformInt64 pk,
+    required TodoListChanges changes,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
+            that,
+            serializer,
+          );
+          sse_encode_i_64(pk, serializer);
+          sse_encode_box_autoadd_todo_list_changes(changes, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 47,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_todo_list_view,
+          decodeErrorData: sse_decode_provider_error,
+        ),
+        constMeta: kCrateGeneratedDataDataSessionTodoListUpdateConstMeta,
+        argValues: [that, pk, changes],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateGeneratedDataDataSessionTodoListUpdateConstMeta =>
+      const TaskConstMeta(
+        debugName: "DataSession_todo_list_update",
+        argNames: ["that", "pk", "changes"],
+      );
+
+  @override
+  Future<TodoView> crateGeneratedDataDataSessionTodoUpdate({
+    required DataSession that,
+    required PlatformInt64 pk,
+    required TodoChanges changes,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
+            that,
+            serializer,
+          );
+          sse_encode_i_64(pk, serializer);
+          sse_encode_box_autoadd_todo_changes(changes, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 48,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_todo_view,
+          decodeErrorData: sse_decode_provider_error,
+        ),
+        constMeta: kCrateGeneratedDataDataSessionTodoUpdateConstMeta,
+        argValues: [that, pk, changes],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateGeneratedDataDataSessionTodoUpdateConstMeta =>
+      const TaskConstMeta(
+        debugName: "DataSession_todo_update",
+        argNames: ["that", "pk", "changes"],
+      );
+
+  @override
+  Future<PlatformInt64> crateGeneratedDataDataSessionUserCount({
+    required DataSession that,
+    required String query,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
+            that,
+            serializer,
+          );
+          sse_encode_String(query, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 49,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_i_64,
+          decodeErrorData: sse_decode_provider_error,
+        ),
+        constMeta: kCrateGeneratedDataDataSessionUserCountConstMeta,
+        argValues: [that, query],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateGeneratedDataDataSessionUserCountConstMeta =>
+      const TaskConstMeta(
+        debugName: "DataSession_user_count",
+        argNames: ["that", "query"],
+      );
+
+  @override
+  Future<PlatformInt64> crateGeneratedDataDataSessionUserDelete({
+    required DataSession that,
+    required int pk,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
+            that,
+            serializer,
+          );
+          sse_encode_i_32(pk, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 50,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_i_64,
+          decodeErrorData: sse_decode_provider_error,
+        ),
+        constMeta: kCrateGeneratedDataDataSessionUserDeleteConstMeta,
+        argValues: [that, pk],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateGeneratedDataDataSessionUserDeleteConstMeta =>
+      const TaskConstMeta(
+        debugName: "DataSession_user_delete",
+        argNames: ["that", "pk"],
+      );
+
+  @override
+  Future<UserView?> crateGeneratedDataDataSessionUserGet({
+    required DataSession that,
+    required int pk,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
+            that,
+            serializer,
+          );
+          sse_encode_i_32(pk, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 51,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_opt_box_autoadd_user_view,
+          decodeErrorData: sse_decode_provider_error,
+        ),
+        constMeta: kCrateGeneratedDataDataSessionUserGetConstMeta,
+        argValues: [that, pk],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateGeneratedDataDataSessionUserGetConstMeta =>
+      const TaskConstMeta(
+        debugName: "DataSession_user_get",
+        argNames: ["that", "pk"],
+      );
+
+  @override
+  Future<List<UserView>> crateGeneratedDataDataSessionUserList({
+    required DataSession that,
+    required String query,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
+            that,
+            serializer,
+          );
+          sse_encode_String(query, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 52,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_list_user_view,
+          decodeErrorData: sse_decode_provider_error,
+        ),
+        constMeta: kCrateGeneratedDataDataSessionUserListConstMeta,
+        argValues: [that, query],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateGeneratedDataDataSessionUserListConstMeta =>
+      const TaskConstMeta(
+        debugName: "DataSession_user_list",
+        argNames: ["that", "query"],
+      );
+
+  @override
+  Future<UserView> crateGeneratedDataDataSessionUserUpdate({
+    required DataSession that,
+    required int pk,
+    required UserChanges changes,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
+            that,
+            serializer,
+          );
+          sse_encode_i_32(pk, serializer);
+          sse_encode_box_autoadd_user_changes(changes, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 53,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_user_view,
+          decodeErrorData: sse_decode_provider_error,
+        ),
+        constMeta: kCrateGeneratedDataDataSessionUserUpdateConstMeta,
+        argValues: [that, pk, changes],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateGeneratedDataDataSessionUserUpdateConstMeta =>
+      const TaskConstMeta(
+        debugName: "DataSession_user_update",
+        argNames: ["that", "pk", "changes"],
+      );
+
+  @override
+  void crateGeneratedDataDataEnd({required Data that}) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerData(
+            that,
+            serializer,
+          );
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 54)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateGeneratedDataDataEndConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateGeneratedDataDataEndConstMeta =>
+      const TaskConstMeta(debugName: "Data_end", argNames: ["that"]);
+
+  @override
+  Future<Data> crateGeneratedDataDataInMemory({required String fixture}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(fixture, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 55,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData:
+              sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerData,
+          decodeErrorData: sse_decode_provider_error,
+        ),
+        constMeta: kCrateGeneratedDataDataInMemoryConstMeta,
+        argValues: [fixture],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateGeneratedDataDataInMemoryConstMeta =>
+      const TaskConstMeta(debugName: "Data_in_memory", argNames: ["fixture"]);
+
+  @override
+  bool crateGeneratedDataDataIsCurrent({
+    required Data that,
+    required DataSession session,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerData(
+            that,
+            serializer,
+          );
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
+            session,
+            serializer,
+          );
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 56)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateGeneratedDataDataIsCurrentConstMeta,
+        argValues: [that, session],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateGeneratedDataDataIsCurrentConstMeta =>
+      const TaskConstMeta(
+        debugName: "Data_is_current",
+        argNames: ["that", "session"],
+      );
+
+  @override
+  Data crateGeneratedDataDataOpen({required String url}) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(url, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 57)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData:
+              sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerData,
+          decodeErrorData: sse_decode_provider_error,
+        ),
+        constMeta: kCrateGeneratedDataDataOpenConstMeta,
+        argValues: [url],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateGeneratedDataDataOpenConstMeta =>
+      const TaskConstMeta(debugName: "Data_open", argNames: ["url"]);
+
+  @override
+  DataSession crateGeneratedDataDataSession({required Data that}) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerData(
+            that,
+            serializer,
+          );
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 58)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData:
+              sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateGeneratedDataDataSessionConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateGeneratedDataDataSessionConstMeta =>
+      const TaskConstMeta(debugName: "Data_session", argNames: ["that"]);
+
+  @override
+  void crateGeneratedDataDataStart({required Data that, String? token}) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerData(
+            that,
+            serializer,
+          );
+          sse_encode_opt_String(token, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 59)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateGeneratedDataDataStartConstMeta,
+        argValues: [that, token],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateGeneratedDataDataStartConstMeta =>
+      const TaskConstMeta(debugName: "Data_start", argNames: ["that", "token"]);
+
+  @override
+  TitleCheck crateGeneratedDataDataTodoTitle({required String typed}) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(typed, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 60)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_title_check,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateGeneratedDataDataTodoTitleConstMeta,
+        argValues: [typed],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateGeneratedDataDataTodoTitleConstMeta =>
+      const TaskConstMeta(debugName: "Data_todo_title", argNames: ["typed"]);
 
   RustArcIncrementStrongCountFnType
-  get rust_arc_increment_strong_count_Provider => wire
-      .rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerProvider;
+  get rust_arc_increment_strong_count_Account => wire
+      .rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAccount;
 
   RustArcDecrementStrongCountFnType
-  get rust_arc_decrement_strong_count_Provider => wire
-      .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerProvider;
+  get rust_arc_decrement_strong_count_Account => wire
+      .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAccount;
+
+  RustArcIncrementStrongCountFnType
+  get rust_arc_increment_strong_count_Data => wire
+      .rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerData;
+
+  RustArcDecrementStrongCountFnType
+  get rust_arc_decrement_strong_count_Data => wire
+      .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerData;
+
+  RustArcIncrementStrongCountFnType
+  get rust_arc_increment_strong_count_DataSession => wire
+      .rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession;
+
+  RustArcDecrementStrongCountFnType
+  get rust_arc_decrement_strong_count_DataSession => wire
+      .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession;
 
   @protected
-  Provider
-  dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerProvider(
+  Account
+  dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAccount(
     dynamic raw,
   ) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
-    return ProviderImpl.frbInternalDcoDecode(raw as List<dynamic>);
+    return AccountImpl.frbInternalDcoDecode(raw as List<dynamic>);
   }
 
   @protected
-  Provider
-  dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerProvider(
+  Data
+  dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerData(
     dynamic raw,
   ) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
-    return ProviderImpl.frbInternalDcoDecode(raw as List<dynamic>);
+    return DataImpl.frbInternalDcoDecode(raw as List<dynamic>);
   }
 
   @protected
-  Provider
-  dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerProvider(
+  DataSession
+  dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
     dynamic raw,
   ) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
-    return ProviderImpl.frbInternalDcoDecode(raw as List<dynamic>);
+    return DataSessionImpl.frbInternalDcoDecode(raw as List<dynamic>);
+  }
+
+  @protected
+  Account
+  dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAccount(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return AccountImpl.frbInternalDcoDecode(raw as List<dynamic>);
+  }
+
+  @protected
+  Data
+  dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerData(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return DataImpl.frbInternalDcoDecode(raw as List<dynamic>);
+  }
+
+  @protected
+  DataSession
+  dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return DataSessionImpl.frbInternalDcoDecode(raw as List<dynamic>);
+  }
+
+  @protected
+  Account
+  dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAccount(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return AccountImpl.frbInternalDcoDecode(raw as List<dynamic>);
+  }
+
+  @protected
+  Data
+  dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerData(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return DataImpl.frbInternalDcoDecode(raw as List<dynamic>);
+  }
+
+  @protected
+  DataSession
+  dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return DataSessionImpl.frbInternalDcoDecode(raw as List<dynamic>);
   }
 
   @protected
@@ -1096,9 +2781,45 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  bool dco_decode_box_autoadd_bool(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw as bool;
+  }
+
+  @protected
+  FamilyChanges dco_decode_box_autoadd_family_changes(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_family_changes(raw);
+  }
+
+  @protected
+  FamilyNew dco_decode_box_autoadd_family_new(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_family_new(raw);
+  }
+
+  @protected
+  FamilyView dco_decode_box_autoadd_family_view(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_family_view(raw);
+  }
+
+  @protected
   int dco_decode_box_autoadd_i_32(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw as int;
+  }
+
+  @protected
+  PlatformInt64 dco_decode_box_autoadd_i_64(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_i_64(raw);
+  }
+
+  @protected
+  InvitationChanges dco_decode_box_autoadd_invitation_changes(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_invitation_changes(raw);
   }
 
   @protected
@@ -1108,9 +2829,81 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  InvitationView dco_decode_box_autoadd_invitation_view(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_invitation_view(raw);
+  }
+
+  @protected
+  MembershipChanges dco_decode_box_autoadd_membership_changes(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_membership_changes(raw);
+  }
+
+  @protected
+  MembershipNew dco_decode_box_autoadd_membership_new(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_membership_new(raw);
+  }
+
+  @protected
+  MembershipView dco_decode_box_autoadd_membership_view(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_membership_view(raw);
+  }
+
+  @protected
+  TodoChanges dco_decode_box_autoadd_todo_changes(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_todo_changes(raw);
+  }
+
+  @protected
+  TodoListChanges dco_decode_box_autoadd_todo_list_changes(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_todo_list_changes(raw);
+  }
+
+  @protected
+  TodoListNew dco_decode_box_autoadd_todo_list_new(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_todo_list_new(raw);
+  }
+
+  @protected
+  TodoListView dco_decode_box_autoadd_todo_list_view(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_todo_list_view(raw);
+  }
+
+  @protected
+  TodoNew dco_decode_box_autoadd_todo_new(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_todo_new(raw);
+  }
+
+  @protected
+  TodoView dco_decode_box_autoadd_todo_view(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_todo_view(raw);
+  }
+
+  @protected
   int dco_decode_box_autoadd_u_32(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw as int;
+  }
+
+  @protected
+  UserChanges dco_decode_box_autoadd_user_changes(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_user_changes(raw);
+  }
+
+  @protected
+  UserView dco_decode_box_autoadd_user_view(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_user_view(raw);
   }
 
   @protected
@@ -1120,12 +2913,24 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  Family dco_decode_family(dynamic raw) {
+  FamilyChanges dco_decode_family_changes(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 1)
+      throw Exception('unexpected arr length: expect 1 but see ${arr.length}');
+    return FamilyChanges(name: dco_decode_opt_String(arr[0]));
+  }
+
+  @protected
+  FamilyNew dco_decode_family_new(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
     if (arr.length != 2)
       throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
-    return Family(id: dco_decode_i_64(arr[0]), name: dco_decode_String(arr[1]));
+    return FamilyNew(
+      id: dco_decode_opt_box_autoadd_i_64(arr[0]),
+      name: dco_decode_String(arr[1]),
+    );
   }
 
   @protected
@@ -1142,6 +2947,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  FamilyView dco_decode_family_view(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2)
+      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    return FamilyView(
+      id: dco_decode_i_64(arr[0]),
+      name: dco_decode_String(arr[1]),
+    );
+  }
+
+  @protected
   int dco_decode_i_32(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw as int;
@@ -1154,24 +2971,28 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  Invitation dco_decode_invitation(dynamic raw) {
+  InvitationChanges dco_decode_invitation_changes(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 11)
-      throw Exception('unexpected arr length: expect 11 but see ${arr.length}');
-    return Invitation(
-      id: dco_decode_i_64(arr[0]),
-      familyId: dco_decode_i_64(arr[1]),
-      email: dco_decode_String(arr[2]),
-      role: dco_decode_String(arr[3]),
-      invitedById: dco_decode_opt_box_autoadd_i_32(arr[4]),
-      created: dco_decode_String(arr[5]),
-      expires: dco_decode_String(arr[6]),
-      acceptedById: dco_decode_opt_box_autoadd_i_32(arr[7]),
-      acceptedAt: dco_decode_opt_String(arr[8]),
-      revokedAt: dco_decode_opt_String(arr[9]),
-      isPending: dco_decode_bool(arr[10]),
+    if (arr.length != 9)
+      throw Exception('unexpected arr length: expect 9 but see ${arr.length}');
+    return InvitationChanges(
+      familyId: dco_decode_opt_box_autoadd_i_64(arr[0]),
+      email: dco_decode_opt_String(arr[1]),
+      role: dco_decode_opt_String(arr[2]),
+      invitedById: dco_decode_opt_box_autoadd_i_32(arr[3]),
+      expires: dco_decode_opt_String(arr[4]),
+      acceptedById: dco_decode_opt_box_autoadd_i_32(arr[5]),
+      acceptedAt: dco_decode_opt_String(arr[6]),
+      revokedAt: dco_decode_opt_String(arr[7]),
+      setNull: dco_decode_list_invitation_nullable(arr[8]),
     );
+  }
+
+  @protected
+  InvitationNullable dco_decode_invitation_nullable(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return InvitationNullable.values[raw as int];
   }
 
   @protected
@@ -1195,10 +3016,31 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     if (arr.length != 4)
       throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
     return InvitationState(
-      invitation: dco_decode_invitation(arr[0]),
+      invitation: dco_decode_invitation_view(arr[0]),
       isOpen: dco_decode_bool(arr[1]),
       acceptedBy: dco_decode_opt_String(arr[2]),
       status: dco_decode_String(arr[3]),
+    );
+  }
+
+  @protected
+  InvitationView dco_decode_invitation_view(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 11)
+      throw Exception('unexpected arr length: expect 11 but see ${arr.length}');
+    return InvitationView(
+      id: dco_decode_i_64(arr[0]),
+      familyId: dco_decode_i_64(arr[1]),
+      email: dco_decode_String(arr[2]),
+      role: dco_decode_String(arr[3]),
+      invitedById: dco_decode_opt_box_autoadd_i_32(arr[4]),
+      created: dco_decode_String(arr[5]),
+      expires: dco_decode_String(arr[6]),
+      acceptedById: dco_decode_opt_box_autoadd_i_32(arr[7]),
+      acceptedAt: dco_decode_opt_String(arr[8]),
+      revokedAt: dco_decode_opt_String(arr[9]),
+      isPending: dco_decode_bool(arr[10]),
     );
   }
 
@@ -1224,9 +3066,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  List<Family> dco_decode_list_family(dynamic raw) {
+  List<FamilyView> dco_decode_list_family_view(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
-    return (raw as List<dynamic>).map(dco_decode_family).toList();
+    return (raw as List<dynamic>).map(dco_decode_family_view).toList();
+  }
+
+  @protected
+  List<InvitationNullable> dco_decode_list_invitation_nullable(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_invitation_nullable).toList();
   }
 
   @protected
@@ -1236,9 +3084,21 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<InvitationView> dco_decode_list_invitation_view(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_invitation_view).toList();
+  }
+
+  @protected
   List<Member> dco_decode_list_member(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>).map(dco_decode_member).toList();
+  }
+
+  @protected
+  List<MembershipView> dco_decode_list_membership_view(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_membership_view).toList();
   }
 
   @protected
@@ -1248,15 +3108,33 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  List<Todo> dco_decode_list_todo(dynamic raw) {
+  List<TodoListNullable> dco_decode_list_todo_list_nullable(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
-    return (raw as List<dynamic>).map(dco_decode_todo).toList();
+    return (raw as List<dynamic>).map(dco_decode_todo_list_nullable).toList();
   }
 
   @protected
-  List<TodoList> dco_decode_list_todo_list(dynamic raw) {
+  List<TodoListView> dco_decode_list_todo_list_view(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
-    return (raw as List<dynamic>).map(dco_decode_todo_list).toList();
+    return (raw as List<dynamic>).map(dco_decode_todo_list_view).toList();
+  }
+
+  @protected
+  List<TodoNullable> dco_decode_list_todo_nullable(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_todo_nullable).toList();
+  }
+
+  @protected
+  List<TodoView> dco_decode_list_todo_view(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_todo_view).toList();
+  }
+
+  @protected
+  List<UserView> dco_decode_list_user_view(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_user_view).toList();
   }
 
   @protected
@@ -1275,9 +3153,63 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  MembershipChanges dco_decode_membership_changes(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    return MembershipChanges(
+      familyId: dco_decode_opt_box_autoadd_i_64(arr[0]),
+      userId: dco_decode_opt_box_autoadd_i_32(arr[1]),
+      role: dco_decode_opt_String(arr[2]),
+    );
+  }
+
+  @protected
+  MembershipNew dco_decode_membership_new(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    return MembershipNew(
+      id: dco_decode_opt_box_autoadd_i_64(arr[0]),
+      familyId: dco_decode_i_64(arr[1]),
+      userId: dco_decode_i_32(arr[2]),
+      role: dco_decode_String(arr[3]),
+    );
+  }
+
+  @protected
+  MembershipView dco_decode_membership_view(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 5)
+      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
+    return MembershipView(
+      id: dco_decode_i_64(arr[0]),
+      familyId: dco_decode_i_64(arr[1]),
+      userId: dco_decode_i_32(arr[2]),
+      role: dco_decode_String(arr[3]),
+      isOrganiser: dco_decode_bool(arr[4]),
+    );
+  }
+
+  @protected
   String? dco_decode_opt_String(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_String(raw);
+  }
+
+  @protected
+  bool? dco_decode_opt_box_autoadd_bool(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_bool(raw);
+  }
+
+  @protected
+  FamilyView? dco_decode_opt_box_autoadd_family_view(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_family_view(raw);
   }
 
   @protected
@@ -1287,9 +3219,39 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  PlatformInt64? dco_decode_opt_box_autoadd_i_64(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_i_64(raw);
+  }
+
+  @protected
   InvitationOffer? dco_decode_opt_box_autoadd_invitation_offer(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_box_autoadd_invitation_offer(raw);
+  }
+
+  @protected
+  InvitationView? dco_decode_opt_box_autoadd_invitation_view(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_invitation_view(raw);
+  }
+
+  @protected
+  MembershipView? dco_decode_opt_box_autoadd_membership_view(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_membership_view(raw);
+  }
+
+  @protected
+  TodoListView? dco_decode_opt_box_autoadd_todo_list_view(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_todo_list_view(raw);
+  }
+
+  @protected
+  TodoView? dco_decode_opt_box_autoadd_todo_view(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_todo_view(raw);
   }
 
   @protected
@@ -1299,16 +3261,23 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  UserView? dco_decode_opt_box_autoadd_user_view(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_user_view(raw);
+  }
+
+  @protected
   ProviderError dco_decode_provider_error(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 4)
-      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    if (arr.length != 5)
+      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
     return ProviderError(
       kind: dco_decode_error_kind(arr[0]),
       message: dco_decode_String(arr[1]),
       retryAfterSecs: dco_decode_opt_box_autoadd_u_32(arr[2]),
-      detail: dco_decode_String(arr[3]),
+      detail: dco_decode_opt_String(arr[3]),
+      code: dco_decode_opt_String(arr[4]),
     );
   }
 
@@ -1316,14 +3285,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   Session dco_decode_session(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 5)
-      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
     return Session(
-      token: dco_decode_String(arr[0]),
-      expires: dco_decode_String(arr[1]),
-      user: dco_decode_session_user(arr[2]),
-      offer: dco_decode_opt_box_autoadd_invitation_offer(arr[3]),
-      invitationError: dco_decode_opt_String(arr[4]),
+      user: dco_decode_session_user(arr[0]),
+      offer: dco_decode_opt_box_autoadd_invitation_offer(arr[1]),
+      invitationError: dco_decode_opt_String(arr[2]),
     );
   }
 
@@ -1376,12 +3343,131 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  Todo dco_decode_todo(dynamic raw) {
+  SignedIn dco_decode_signed_in(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 11)
-      throw Exception('unexpected arr length: expect 11 but see ${arr.length}');
-    return Todo(
+    if (arr.length != 2)
+      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    return SignedIn(
+      token: dco_decode_String(arr[0]),
+      expires: dco_decode_String(arr[1]),
+    );
+  }
+
+  @protected
+  TitleCheck dco_decode_title_check(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2)
+      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    return TitleCheck(
+      cleaned: dco_decode_String(arr[0]),
+      problem: dco_decode_opt_String(arr[1]),
+    );
+  }
+
+  @protected
+  TodoChanges dco_decode_todo_changes(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 7)
+      throw Exception('unexpected arr length: expect 7 but see ${arr.length}');
+    return TodoChanges(
+      listId: dco_decode_opt_box_autoadd_i_64(arr[0]),
+      title: dco_decode_opt_String(arr[1]),
+      done: dco_decode_opt_box_autoadd_bool(arr[2]),
+      due: dco_decode_opt_String(arr[3]),
+      assignedToId: dco_decode_opt_box_autoadd_i_32(arr[4]),
+      createdById: dco_decode_opt_box_autoadd_i_32(arr[5]),
+      setNull: dco_decode_list_todo_nullable(arr[6]),
+    );
+  }
+
+  @protected
+  TodoListChanges dco_decode_todo_list_changes(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    return TodoListChanges(
+      familyId: dco_decode_opt_box_autoadd_i_64(arr[0]),
+      title: dco_decode_opt_String(arr[1]),
+      createdById: dco_decode_opt_box_autoadd_i_32(arr[2]),
+      setNull: dco_decode_list_todo_list_nullable(arr[3]),
+    );
+  }
+
+  @protected
+  TodoListNew dco_decode_todo_list_new(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 5)
+      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
+    return TodoListNew(
+      id: dco_decode_opt_box_autoadd_i_64(arr[0]),
+      familyId: dco_decode_i_64(arr[1]),
+      title: dco_decode_String(arr[2]),
+      createdById: dco_decode_opt_box_autoadd_i_32(arr[3]),
+      created: dco_decode_opt_String(arr[4]),
+    );
+  }
+
+  @protected
+  TodoListNullable dco_decode_todo_list_nullable(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return TodoListNullable.values[raw as int];
+  }
+
+  @protected
+  TodoListView dco_decode_todo_list_view(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 8)
+      throw Exception('unexpected arr length: expect 8 but see ${arr.length}');
+    return TodoListView(
+      id: dco_decode_i_64(arr[0]),
+      familyId: dco_decode_i_64(arr[1]),
+      title: dco_decode_String(arr[2]),
+      createdById: dco_decode_opt_box_autoadd_i_32(arr[3]),
+      created: dco_decode_String(arr[4]),
+      cleanedTitle: dco_decode_String(arr[5]),
+      titleProblem: dco_decode_opt_String(arr[6]),
+      openCount: dco_decode_i_64(arr[7]),
+    );
+  }
+
+  @protected
+  TodoNew dco_decode_todo_new(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 9)
+      throw Exception('unexpected arr length: expect 9 but see ${arr.length}');
+    return TodoNew(
+      id: dco_decode_opt_box_autoadd_i_64(arr[0]),
+      listId: dco_decode_i_64(arr[1]),
+      title: dco_decode_String(arr[2]),
+      done: dco_decode_opt_box_autoadd_bool(arr[3]),
+      due: dco_decode_opt_String(arr[4]),
+      assignedToId: dco_decode_opt_box_autoadd_i_32(arr[5]),
+      createdById: dco_decode_opt_box_autoadd_i_32(arr[6]),
+      created: dco_decode_opt_String(arr[7]),
+      updated: dco_decode_opt_String(arr[8]),
+    );
+  }
+
+  @protected
+  TodoNullable dco_decode_todo_nullable(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return TodoNullable.values[raw as int];
+  }
+
+  @protected
+  TodoView dco_decode_todo_view(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 13)
+      throw Exception('unexpected arr length: expect 13 but see ${arr.length}');
+    return TodoView(
       id: dco_decode_i_64(arr[0]),
       listId: dco_decode_i_64(arr[1]),
       title: dco_decode_String(arr[2]),
@@ -1391,24 +3477,10 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       createdById: dco_decode_opt_box_autoadd_i_32(arr[6]),
       created: dco_decode_String(arr[7]),
       updated: dco_decode_String(arr[8]),
-      label: dco_decode_String(arr[9]),
-      isAssigned: dco_decode_bool(arr[10]),
-    );
-  }
-
-  @protected
-  TodoList dco_decode_todo_list(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    final arr = raw as List<dynamic>;
-    if (arr.length != 6)
-      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
-    return TodoList(
-      id: dco_decode_i_64(arr[0]),
-      familyId: dco_decode_i_64(arr[1]),
-      title: dco_decode_String(arr[2]),
-      createdById: dco_decode_opt_box_autoadd_i_32(arr[3]),
-      created: dco_decode_String(arr[4]),
-      openCount: dco_decode_i_64(arr[5]),
+      cleanedTitle: dco_decode_String(arr[9]),
+      titleProblem: dco_decode_opt_String(arr[10]),
+      label: dco_decode_String(arr[11]),
+      isAssigned: dco_decode_bool(arr[12]),
     );
   }
 
@@ -1431,42 +3503,141 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  UserChanges dco_decode_user_changes(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    return UserChanges(
+      username: dco_decode_opt_String(arr[0]),
+      firstName: dco_decode_opt_String(arr[1]),
+      lastName: dco_decode_opt_String(arr[2]),
+    );
+  }
+
+  @protected
+  UserView dco_decode_user_view(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    return UserView(
+      id: dco_decode_i_32(arr[0]),
+      username: dco_decode_String(arr[1]),
+      firstName: dco_decode_String(arr[2]),
+      lastName: dco_decode_String(arr[3]),
+    );
+  }
+
+  @protected
   BigInt dco_decode_usize(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dcoDecodeU64(raw);
   }
 
   @protected
-  Provider
-  sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerProvider(
+  Account
+  sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAccount(
     SseDeserializer deserializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
-    return ProviderImpl.frbInternalSseDecode(
+    return AccountImpl.frbInternalSseDecode(
       sse_decode_usize(deserializer),
       sse_decode_i_32(deserializer),
     );
   }
 
   @protected
-  Provider
-  sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerProvider(
+  Data
+  sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerData(
     SseDeserializer deserializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
-    return ProviderImpl.frbInternalSseDecode(
+    return DataImpl.frbInternalSseDecode(
       sse_decode_usize(deserializer),
       sse_decode_i_32(deserializer),
     );
   }
 
   @protected
-  Provider
-  sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerProvider(
+  DataSession
+  sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
     SseDeserializer deserializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
-    return ProviderImpl.frbInternalSseDecode(
+    return DataSessionImpl.frbInternalSseDecode(
+      sse_decode_usize(deserializer),
+      sse_decode_i_32(deserializer),
+    );
+  }
+
+  @protected
+  Account
+  sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAccount(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return AccountImpl.frbInternalSseDecode(
+      sse_decode_usize(deserializer),
+      sse_decode_i_32(deserializer),
+    );
+  }
+
+  @protected
+  Data
+  sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerData(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return DataImpl.frbInternalSseDecode(
+      sse_decode_usize(deserializer),
+      sse_decode_i_32(deserializer),
+    );
+  }
+
+  @protected
+  DataSession
+  sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return DataSessionImpl.frbInternalSseDecode(
+      sse_decode_usize(deserializer),
+      sse_decode_i_32(deserializer),
+    );
+  }
+
+  @protected
+  Account
+  sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAccount(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return AccountImpl.frbInternalSseDecode(
+      sse_decode_usize(deserializer),
+      sse_decode_i_32(deserializer),
+    );
+  }
+
+  @protected
+  Data
+  sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerData(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return DataImpl.frbInternalSseDecode(
+      sse_decode_usize(deserializer),
+      sse_decode_i_32(deserializer),
+    );
+  }
+
+  @protected
+  DataSession
+  sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return DataSessionImpl.frbInternalSseDecode(
       sse_decode_usize(deserializer),
       sse_decode_i_32(deserializer),
     );
@@ -1486,9 +3657,49 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  bool sse_decode_box_autoadd_bool(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_bool(deserializer));
+  }
+
+  @protected
+  FamilyChanges sse_decode_box_autoadd_family_changes(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_family_changes(deserializer));
+  }
+
+  @protected
+  FamilyNew sse_decode_box_autoadd_family_new(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_family_new(deserializer));
+  }
+
+  @protected
+  FamilyView sse_decode_box_autoadd_family_view(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_family_view(deserializer));
+  }
+
+  @protected
   int sse_decode_box_autoadd_i_32(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_i_32(deserializer));
+  }
+
+  @protected
+  PlatformInt64 sse_decode_box_autoadd_i_64(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_i_64(deserializer));
+  }
+
+  @protected
+  InvitationChanges sse_decode_box_autoadd_invitation_changes(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_invitation_changes(deserializer));
   }
 
   @protected
@@ -1500,9 +3711,99 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  InvitationView sse_decode_box_autoadd_invitation_view(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_invitation_view(deserializer));
+  }
+
+  @protected
+  MembershipChanges sse_decode_box_autoadd_membership_changes(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_membership_changes(deserializer));
+  }
+
+  @protected
+  MembershipNew sse_decode_box_autoadd_membership_new(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_membership_new(deserializer));
+  }
+
+  @protected
+  MembershipView sse_decode_box_autoadd_membership_view(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_membership_view(deserializer));
+  }
+
+  @protected
+  TodoChanges sse_decode_box_autoadd_todo_changes(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_todo_changes(deserializer));
+  }
+
+  @protected
+  TodoListChanges sse_decode_box_autoadd_todo_list_changes(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_todo_list_changes(deserializer));
+  }
+
+  @protected
+  TodoListNew sse_decode_box_autoadd_todo_list_new(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_todo_list_new(deserializer));
+  }
+
+  @protected
+  TodoListView sse_decode_box_autoadd_todo_list_view(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_todo_list_view(deserializer));
+  }
+
+  @protected
+  TodoNew sse_decode_box_autoadd_todo_new(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_todo_new(deserializer));
+  }
+
+  @protected
+  TodoView sse_decode_box_autoadd_todo_view(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_todo_view(deserializer));
+  }
+
+  @protected
   int sse_decode_box_autoadd_u_32(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_u_32(deserializer));
+  }
+
+  @protected
+  UserChanges sse_decode_box_autoadd_user_changes(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_user_changes(deserializer));
+  }
+
+  @protected
+  UserView sse_decode_box_autoadd_user_view(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_user_view(deserializer));
   }
 
   @protected
@@ -1513,11 +3814,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  Family sse_decode_family(SseDeserializer deserializer) {
+  FamilyChanges sse_decode_family_changes(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
-    var var_id = sse_decode_i_64(deserializer);
+    var var_name = sse_decode_opt_String(deserializer);
+    return FamilyChanges(name: var_name);
+  }
+
+  @protected
+  FamilyNew sse_decode_family_new(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_id = sse_decode_opt_box_autoadd_i_64(deserializer);
     var var_name = sse_decode_String(deserializer);
-    return Family(id: var_id, name: var_name);
+    return FamilyNew(id: var_id, name: var_name);
   }
 
   @protected
@@ -1534,6 +3842,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  FamilyView sse_decode_family_view(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_id = sse_decode_i_64(deserializer);
+    var var_name = sse_decode_String(deserializer);
+    return FamilyView(id: var_id, name: var_name);
+  }
+
+  @protected
   int sse_decode_i_32(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return deserializer.buffer.getInt32();
@@ -1546,32 +3862,39 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  Invitation sse_decode_invitation(SseDeserializer deserializer) {
+  InvitationChanges sse_decode_invitation_changes(
+    SseDeserializer deserializer,
+  ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
-    var var_id = sse_decode_i_64(deserializer);
-    var var_familyId = sse_decode_i_64(deserializer);
-    var var_email = sse_decode_String(deserializer);
-    var var_role = sse_decode_String(deserializer);
+    var var_familyId = sse_decode_opt_box_autoadd_i_64(deserializer);
+    var var_email = sse_decode_opt_String(deserializer);
+    var var_role = sse_decode_opt_String(deserializer);
     var var_invitedById = sse_decode_opt_box_autoadd_i_32(deserializer);
-    var var_created = sse_decode_String(deserializer);
-    var var_expires = sse_decode_String(deserializer);
+    var var_expires = sse_decode_opt_String(deserializer);
     var var_acceptedById = sse_decode_opt_box_autoadd_i_32(deserializer);
     var var_acceptedAt = sse_decode_opt_String(deserializer);
     var var_revokedAt = sse_decode_opt_String(deserializer);
-    var var_isPending = sse_decode_bool(deserializer);
-    return Invitation(
-      id: var_id,
+    var var_setNull = sse_decode_list_invitation_nullable(deserializer);
+    return InvitationChanges(
       familyId: var_familyId,
       email: var_email,
       role: var_role,
       invitedById: var_invitedById,
-      created: var_created,
       expires: var_expires,
       acceptedById: var_acceptedById,
       acceptedAt: var_acceptedAt,
       revokedAt: var_revokedAt,
-      isPending: var_isPending,
+      setNull: var_setNull,
     );
+  }
+
+  @protected
+  InvitationNullable sse_decode_invitation_nullable(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return InvitationNullable.values[inner];
   }
 
   @protected
@@ -1592,7 +3915,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   @protected
   InvitationState sse_decode_invitation_state(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
-    var var_invitation = sse_decode_invitation(deserializer);
+    var var_invitation = sse_decode_invitation_view(deserializer);
     var var_isOpen = sse_decode_bool(deserializer);
     var var_acceptedBy = sse_decode_opt_String(deserializer);
     var var_status = sse_decode_String(deserializer);
@@ -1601,6 +3924,35 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       isOpen: var_isOpen,
       acceptedBy: var_acceptedBy,
       status: var_status,
+    );
+  }
+
+  @protected
+  InvitationView sse_decode_invitation_view(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_id = sse_decode_i_64(deserializer);
+    var var_familyId = sse_decode_i_64(deserializer);
+    var var_email = sse_decode_String(deserializer);
+    var var_role = sse_decode_String(deserializer);
+    var var_invitedById = sse_decode_opt_box_autoadd_i_32(deserializer);
+    var var_created = sse_decode_String(deserializer);
+    var var_expires = sse_decode_String(deserializer);
+    var var_acceptedById = sse_decode_opt_box_autoadd_i_32(deserializer);
+    var var_acceptedAt = sse_decode_opt_String(deserializer);
+    var var_revokedAt = sse_decode_opt_String(deserializer);
+    var var_isPending = sse_decode_bool(deserializer);
+    return InvitationView(
+      id: var_id,
+      familyId: var_familyId,
+      email: var_email,
+      role: var_role,
+      invitedById: var_invitedById,
+      created: var_created,
+      expires: var_expires,
+      acceptedById: var_acceptedById,
+      acceptedAt: var_acceptedAt,
+      revokedAt: var_revokedAt,
+      isPending: var_isPending,
     );
   }
 
@@ -1634,13 +3986,27 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  List<Family> sse_decode_list_family(SseDeserializer deserializer) {
+  List<FamilyView> sse_decode_list_family_view(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
     var len_ = sse_decode_i_32(deserializer);
-    var ans_ = <Family>[];
+    var ans_ = <FamilyView>[];
     for (var idx_ = 0; idx_ < len_; ++idx_) {
-      ans_.add(sse_decode_family(deserializer));
+      ans_.add(sse_decode_family_view(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<InvitationNullable> sse_decode_list_invitation_nullable(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <InvitationNullable>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_invitation_nullable(deserializer));
     }
     return ans_;
   }
@@ -1660,6 +4026,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<InvitationView> sse_decode_list_invitation_view(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <InvitationView>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_invitation_view(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
   List<Member> sse_decode_list_member(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
@@ -1672,6 +4052,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<MembershipView> sse_decode_list_membership_view(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <MembershipView>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_membership_view(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
   Uint8List sse_decode_list_prim_u_8_strict(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var len_ = sse_decode_i_32(deserializer);
@@ -1679,25 +4073,67 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  List<Todo> sse_decode_list_todo(SseDeserializer deserializer) {
+  List<TodoListNullable> sse_decode_list_todo_list_nullable(
+    SseDeserializer deserializer,
+  ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
     var len_ = sse_decode_i_32(deserializer);
-    var ans_ = <Todo>[];
+    var ans_ = <TodoListNullable>[];
     for (var idx_ = 0; idx_ < len_; ++idx_) {
-      ans_.add(sse_decode_todo(deserializer));
+      ans_.add(sse_decode_todo_list_nullable(deserializer));
     }
     return ans_;
   }
 
   @protected
-  List<TodoList> sse_decode_list_todo_list(SseDeserializer deserializer) {
+  List<TodoListView> sse_decode_list_todo_list_view(
+    SseDeserializer deserializer,
+  ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
     var len_ = sse_decode_i_32(deserializer);
-    var ans_ = <TodoList>[];
+    var ans_ = <TodoListView>[];
     for (var idx_ = 0; idx_ < len_; ++idx_) {
-      ans_.add(sse_decode_todo_list(deserializer));
+      ans_.add(sse_decode_todo_list_view(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<TodoNullable> sse_decode_list_todo_nullable(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <TodoNullable>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_todo_nullable(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<TodoView> sse_decode_list_todo_view(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <TodoView>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_todo_view(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<UserView> sse_decode_list_user_view(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <UserView>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_user_view(deserializer));
     }
     return ans_;
   }
@@ -1720,6 +4156,53 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  MembershipChanges sse_decode_membership_changes(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_familyId = sse_decode_opt_box_autoadd_i_64(deserializer);
+    var var_userId = sse_decode_opt_box_autoadd_i_32(deserializer);
+    var var_role = sse_decode_opt_String(deserializer);
+    return MembershipChanges(
+      familyId: var_familyId,
+      userId: var_userId,
+      role: var_role,
+    );
+  }
+
+  @protected
+  MembershipNew sse_decode_membership_new(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_id = sse_decode_opt_box_autoadd_i_64(deserializer);
+    var var_familyId = sse_decode_i_64(deserializer);
+    var var_userId = sse_decode_i_32(deserializer);
+    var var_role = sse_decode_String(deserializer);
+    return MembershipNew(
+      id: var_id,
+      familyId: var_familyId,
+      userId: var_userId,
+      role: var_role,
+    );
+  }
+
+  @protected
+  MembershipView sse_decode_membership_view(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_id = sse_decode_i_64(deserializer);
+    var var_familyId = sse_decode_i_64(deserializer);
+    var var_userId = sse_decode_i_32(deserializer);
+    var var_role = sse_decode_String(deserializer);
+    var var_isOrganiser = sse_decode_bool(deserializer);
+    return MembershipView(
+      id: var_id,
+      familyId: var_familyId,
+      userId: var_userId,
+      role: var_role,
+      isOrganiser: var_isOrganiser,
+    );
+  }
+
+  @protected
   String? sse_decode_opt_String(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
@@ -1731,11 +4214,46 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  bool? sse_decode_opt_box_autoadd_bool(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_bool(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  FamilyView? sse_decode_opt_box_autoadd_family_view(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_family_view(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
   int? sse_decode_opt_box_autoadd_i_32(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
     if (sse_decode_bool(deserializer)) {
       return (sse_decode_box_autoadd_i_32(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  PlatformInt64? sse_decode_opt_box_autoadd_i_64(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_i_64(deserializer));
     } else {
       return null;
     }
@@ -1755,6 +4273,56 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  InvitationView? sse_decode_opt_box_autoadd_invitation_view(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_invitation_view(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  MembershipView? sse_decode_opt_box_autoadd_membership_view(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_membership_view(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  TodoListView? sse_decode_opt_box_autoadd_todo_list_view(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_todo_list_view(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  TodoView? sse_decode_opt_box_autoadd_todo_view(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_todo_view(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
   int? sse_decode_opt_box_autoadd_u_32(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
@@ -1766,31 +4334,40 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  UserView? sse_decode_opt_box_autoadd_user_view(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_user_view(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
   ProviderError sse_decode_provider_error(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_kind = sse_decode_error_kind(deserializer);
     var var_message = sse_decode_String(deserializer);
     var var_retryAfterSecs = sse_decode_opt_box_autoadd_u_32(deserializer);
-    var var_detail = sse_decode_String(deserializer);
+    var var_detail = sse_decode_opt_String(deserializer);
+    var var_code = sse_decode_opt_String(deserializer);
     return ProviderError(
       kind: var_kind,
       message: var_message,
       retryAfterSecs: var_retryAfterSecs,
       detail: var_detail,
+      code: var_code,
     );
   }
 
   @protected
   Session sse_decode_session(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
-    var var_token = sse_decode_String(deserializer);
-    var var_expires = sse_decode_String(deserializer);
     var var_user = sse_decode_session_user(deserializer);
     var var_offer = sse_decode_opt_box_autoadd_invitation_offer(deserializer);
     var var_invitationError = sse_decode_opt_String(deserializer);
     return Session(
-      token: var_token,
-      expires: var_expires,
       user: var_user,
       offer: var_offer,
       invitationError: var_invitationError,
@@ -1852,7 +4429,138 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  Todo sse_decode_todo(SseDeserializer deserializer) {
+  SignedIn sse_decode_signed_in(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_token = sse_decode_String(deserializer);
+    var var_expires = sse_decode_String(deserializer);
+    return SignedIn(token: var_token, expires: var_expires);
+  }
+
+  @protected
+  TitleCheck sse_decode_title_check(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_cleaned = sse_decode_String(deserializer);
+    var var_problem = sse_decode_opt_String(deserializer);
+    return TitleCheck(cleaned: var_cleaned, problem: var_problem);
+  }
+
+  @protected
+  TodoChanges sse_decode_todo_changes(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_listId = sse_decode_opt_box_autoadd_i_64(deserializer);
+    var var_title = sse_decode_opt_String(deserializer);
+    var var_done = sse_decode_opt_box_autoadd_bool(deserializer);
+    var var_due = sse_decode_opt_String(deserializer);
+    var var_assignedToId = sse_decode_opt_box_autoadd_i_32(deserializer);
+    var var_createdById = sse_decode_opt_box_autoadd_i_32(deserializer);
+    var var_setNull = sse_decode_list_todo_nullable(deserializer);
+    return TodoChanges(
+      listId: var_listId,
+      title: var_title,
+      done: var_done,
+      due: var_due,
+      assignedToId: var_assignedToId,
+      createdById: var_createdById,
+      setNull: var_setNull,
+    );
+  }
+
+  @protected
+  TodoListChanges sse_decode_todo_list_changes(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_familyId = sse_decode_opt_box_autoadd_i_64(deserializer);
+    var var_title = sse_decode_opt_String(deserializer);
+    var var_createdById = sse_decode_opt_box_autoadd_i_32(deserializer);
+    var var_setNull = sse_decode_list_todo_list_nullable(deserializer);
+    return TodoListChanges(
+      familyId: var_familyId,
+      title: var_title,
+      createdById: var_createdById,
+      setNull: var_setNull,
+    );
+  }
+
+  @protected
+  TodoListNew sse_decode_todo_list_new(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_id = sse_decode_opt_box_autoadd_i_64(deserializer);
+    var var_familyId = sse_decode_i_64(deserializer);
+    var var_title = sse_decode_String(deserializer);
+    var var_createdById = sse_decode_opt_box_autoadd_i_32(deserializer);
+    var var_created = sse_decode_opt_String(deserializer);
+    return TodoListNew(
+      id: var_id,
+      familyId: var_familyId,
+      title: var_title,
+      createdById: var_createdById,
+      created: var_created,
+    );
+  }
+
+  @protected
+  TodoListNullable sse_decode_todo_list_nullable(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return TodoListNullable.values[inner];
+  }
+
+  @protected
+  TodoListView sse_decode_todo_list_view(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_id = sse_decode_i_64(deserializer);
+    var var_familyId = sse_decode_i_64(deserializer);
+    var var_title = sse_decode_String(deserializer);
+    var var_createdById = sse_decode_opt_box_autoadd_i_32(deserializer);
+    var var_created = sse_decode_String(deserializer);
+    var var_cleanedTitle = sse_decode_String(deserializer);
+    var var_titleProblem = sse_decode_opt_String(deserializer);
+    var var_openCount = sse_decode_i_64(deserializer);
+    return TodoListView(
+      id: var_id,
+      familyId: var_familyId,
+      title: var_title,
+      createdById: var_createdById,
+      created: var_created,
+      cleanedTitle: var_cleanedTitle,
+      titleProblem: var_titleProblem,
+      openCount: var_openCount,
+    );
+  }
+
+  @protected
+  TodoNew sse_decode_todo_new(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_id = sse_decode_opt_box_autoadd_i_64(deserializer);
+    var var_listId = sse_decode_i_64(deserializer);
+    var var_title = sse_decode_String(deserializer);
+    var var_done = sse_decode_opt_box_autoadd_bool(deserializer);
+    var var_due = sse_decode_opt_String(deserializer);
+    var var_assignedToId = sse_decode_opt_box_autoadd_i_32(deserializer);
+    var var_createdById = sse_decode_opt_box_autoadd_i_32(deserializer);
+    var var_created = sse_decode_opt_String(deserializer);
+    var var_updated = sse_decode_opt_String(deserializer);
+    return TodoNew(
+      id: var_id,
+      listId: var_listId,
+      title: var_title,
+      done: var_done,
+      due: var_due,
+      assignedToId: var_assignedToId,
+      createdById: var_createdById,
+      created: var_created,
+      updated: var_updated,
+    );
+  }
+
+  @protected
+  TodoNullable sse_decode_todo_nullable(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return TodoNullable.values[inner];
+  }
+
+  @protected
+  TodoView sse_decode_todo_view(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_id = sse_decode_i_64(deserializer);
     var var_listId = sse_decode_i_64(deserializer);
@@ -1863,9 +4571,11 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_createdById = sse_decode_opt_box_autoadd_i_32(deserializer);
     var var_created = sse_decode_String(deserializer);
     var var_updated = sse_decode_String(deserializer);
+    var var_cleanedTitle = sse_decode_String(deserializer);
+    var var_titleProblem = sse_decode_opt_String(deserializer);
     var var_label = sse_decode_String(deserializer);
     var var_isAssigned = sse_decode_bool(deserializer);
-    return Todo(
+    return TodoView(
       id: var_id,
       listId: var_listId,
       title: var_title,
@@ -1875,27 +4585,10 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       createdById: var_createdById,
       created: var_created,
       updated: var_updated,
+      cleanedTitle: var_cleanedTitle,
+      titleProblem: var_titleProblem,
       label: var_label,
       isAssigned: var_isAssigned,
-    );
-  }
-
-  @protected
-  TodoList sse_decode_todo_list(SseDeserializer deserializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    var var_id = sse_decode_i_64(deserializer);
-    var var_familyId = sse_decode_i_64(deserializer);
-    var var_title = sse_decode_String(deserializer);
-    var var_createdById = sse_decode_opt_box_autoadd_i_32(deserializer);
-    var var_created = sse_decode_String(deserializer);
-    var var_openCount = sse_decode_i_64(deserializer);
-    return TodoList(
-      id: var_id,
-      familyId: var_familyId,
-      title: var_title,
-      createdById: var_createdById,
-      created: var_created,
-      openCount: var_openCount,
     );
   }
 
@@ -1917,6 +4610,34 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  UserChanges sse_decode_user_changes(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_username = sse_decode_opt_String(deserializer);
+    var var_firstName = sse_decode_opt_String(deserializer);
+    var var_lastName = sse_decode_opt_String(deserializer);
+    return UserChanges(
+      username: var_username,
+      firstName: var_firstName,
+      lastName: var_lastName,
+    );
+  }
+
+  @protected
+  UserView sse_decode_user_view(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_id = sse_decode_i_32(deserializer);
+    var var_username = sse_decode_String(deserializer);
+    var var_firstName = sse_decode_String(deserializer);
+    var var_lastName = sse_decode_String(deserializer);
+    return UserView(
+      id: var_id,
+      username: var_username,
+      firstName: var_firstName,
+      lastName: var_lastName,
+    );
+  }
+
+  @protected
   BigInt sse_decode_usize(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return deserializer.buffer.getBigUint64();
@@ -1924,39 +4645,117 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
   @protected
   void
-  sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerProvider(
-    Provider self,
+  sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAccount(
+    Account self,
     SseSerializer serializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_usize(
-      (self as ProviderImpl).frbInternalSseEncode(move: true),
+      (self as AccountImpl).frbInternalSseEncode(move: true),
       serializer,
     );
   }
 
   @protected
   void
-  sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerProvider(
-    Provider self,
+  sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerData(
+    Data self,
     SseSerializer serializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_usize(
-      (self as ProviderImpl).frbInternalSseEncode(move: false),
+      (self as DataImpl).frbInternalSseEncode(move: true),
       serializer,
     );
   }
 
   @protected
   void
-  sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerProvider(
-    Provider self,
+  sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
+    DataSession self,
     SseSerializer serializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_usize(
-      (self as ProviderImpl).frbInternalSseEncode(move: null),
+      (self as DataSessionImpl).frbInternalSseEncode(move: true),
+      serializer,
+    );
+  }
+
+  @protected
+  void
+  sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAccount(
+    Account self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_usize(
+      (self as AccountImpl).frbInternalSseEncode(move: false),
+      serializer,
+    );
+  }
+
+  @protected
+  void
+  sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerData(
+    Data self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_usize(
+      (self as DataImpl).frbInternalSseEncode(move: false),
+      serializer,
+    );
+  }
+
+  @protected
+  void
+  sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
+    DataSession self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_usize(
+      (self as DataSessionImpl).frbInternalSseEncode(move: false),
+      serializer,
+    );
+  }
+
+  @protected
+  void
+  sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAccount(
+    Account self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_usize(
+      (self as AccountImpl).frbInternalSseEncode(move: null),
+      serializer,
+    );
+  }
+
+  @protected
+  void
+  sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerData(
+    Data self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_usize(
+      (self as DataImpl).frbInternalSseEncode(move: null),
+      serializer,
+    );
+  }
+
+  @protected
+  void
+  sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
+    DataSession self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_usize(
+      (self as DataSessionImpl).frbInternalSseEncode(move: null),
       serializer,
     );
   }
@@ -1974,9 +4773,60 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_box_autoadd_bool(bool self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_bool(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_family_changes(
+    FamilyChanges self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_family_changes(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_family_new(
+    FamilyNew self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_family_new(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_family_view(
+    FamilyView self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_family_view(self, serializer);
+  }
+
+  @protected
   void sse_encode_box_autoadd_i_32(int self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_i_32(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_i_64(
+    PlatformInt64 self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_64(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_invitation_changes(
+    InvitationChanges self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_invitation_changes(self, serializer);
   }
 
   @protected
@@ -1989,9 +4839,114 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_box_autoadd_invitation_view(
+    InvitationView self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_invitation_view(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_membership_changes(
+    MembershipChanges self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_membership_changes(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_membership_new(
+    MembershipNew self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_membership_new(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_membership_view(
+    MembershipView self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_membership_view(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_todo_changes(
+    TodoChanges self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_todo_changes(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_todo_list_changes(
+    TodoListChanges self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_todo_list_changes(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_todo_list_new(
+    TodoListNew self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_todo_list_new(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_todo_list_view(
+    TodoListView self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_todo_list_view(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_todo_new(TodoNew self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_todo_new(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_todo_view(
+    TodoView self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_todo_view(self, serializer);
+  }
+
+  @protected
   void sse_encode_box_autoadd_u_32(int self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_u_32(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_user_changes(
+    UserChanges self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_user_changes(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_user_view(
+    UserView self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_user_view(self, serializer);
   }
 
   @protected
@@ -2001,9 +4956,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  void sse_encode_family(Family self, SseSerializer serializer) {
+  void sse_encode_family_changes(FamilyChanges self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_i_64(self.id, serializer);
+    sse_encode_opt_String(self.name, serializer);
+  }
+
+  @protected
+  void sse_encode_family_new(FamilyNew self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_opt_box_autoadd_i_64(self.id, serializer);
     sse_encode_String(self.name, serializer);
   }
 
@@ -2013,6 +4974,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_list_member(self.members, serializer);
     sse_encode_bool(self.canInvite, serializer);
     sse_encode_list_invitation_state(self.invitations, serializer);
+  }
+
+  @protected
+  void sse_encode_family_view(FamilyView self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_64(self.id, serializer);
+    sse_encode_String(self.name, serializer);
   }
 
   @protected
@@ -2028,19 +4996,29 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  void sse_encode_invitation(Invitation self, SseSerializer serializer) {
+  void sse_encode_invitation_changes(
+    InvitationChanges self,
+    SseSerializer serializer,
+  ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_i_64(self.id, serializer);
-    sse_encode_i_64(self.familyId, serializer);
-    sse_encode_String(self.email, serializer);
-    sse_encode_String(self.role, serializer);
+    sse_encode_opt_box_autoadd_i_64(self.familyId, serializer);
+    sse_encode_opt_String(self.email, serializer);
+    sse_encode_opt_String(self.role, serializer);
     sse_encode_opt_box_autoadd_i_32(self.invitedById, serializer);
-    sse_encode_String(self.created, serializer);
-    sse_encode_String(self.expires, serializer);
+    sse_encode_opt_String(self.expires, serializer);
     sse_encode_opt_box_autoadd_i_32(self.acceptedById, serializer);
     sse_encode_opt_String(self.acceptedAt, serializer);
     sse_encode_opt_String(self.revokedAt, serializer);
-    sse_encode_bool(self.isPending, serializer);
+    sse_encode_list_invitation_nullable(self.setNull, serializer);
+  }
+
+  @protected
+  void sse_encode_invitation_nullable(
+    InvitationNullable self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
   }
 
   @protected
@@ -2061,10 +5039,29 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     SseSerializer serializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_invitation(self.invitation, serializer);
+    sse_encode_invitation_view(self.invitation, serializer);
     sse_encode_bool(self.isOpen, serializer);
     sse_encode_opt_String(self.acceptedBy, serializer);
     sse_encode_String(self.status, serializer);
+  }
+
+  @protected
+  void sse_encode_invitation_view(
+    InvitationView self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_64(self.id, serializer);
+    sse_encode_i_64(self.familyId, serializer);
+    sse_encode_String(self.email, serializer);
+    sse_encode_String(self.role, serializer);
+    sse_encode_opt_box_autoadd_i_32(self.invitedById, serializer);
+    sse_encode_String(self.created, serializer);
+    sse_encode_String(self.expires, serializer);
+    sse_encode_opt_box_autoadd_i_32(self.acceptedById, serializer);
+    sse_encode_opt_String(self.acceptedAt, serializer);
+    sse_encode_opt_String(self.revokedAt, serializer);
+    sse_encode_bool(self.isPending, serializer);
   }
 
   @protected
@@ -2087,11 +5084,26 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  void sse_encode_list_family(List<Family> self, SseSerializer serializer) {
+  void sse_encode_list_family_view(
+    List<FamilyView> self,
+    SseSerializer serializer,
+  ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_i_32(self.length, serializer);
     for (final item in self) {
-      sse_encode_family(item, serializer);
+      sse_encode_family_view(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_invitation_nullable(
+    List<InvitationNullable> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_invitation_nullable(item, serializer);
     }
   }
 
@@ -2108,11 +5120,35 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_list_invitation_view(
+    List<InvitationView> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_invitation_view(item, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_list_member(List<Member> self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_i_32(self.length, serializer);
     for (final item in self) {
       sse_encode_member(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_membership_view(
+    List<MembershipView> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_membership_view(item, serializer);
     }
   }
 
@@ -2127,23 +5163,62 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  void sse_encode_list_todo(List<Todo> self, SseSerializer serializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_i_32(self.length, serializer);
-    for (final item in self) {
-      sse_encode_todo(item, serializer);
-    }
-  }
-
-  @protected
-  void sse_encode_list_todo_list(
-    List<TodoList> self,
+  void sse_encode_list_todo_list_nullable(
+    List<TodoListNullable> self,
     SseSerializer serializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_i_32(self.length, serializer);
     for (final item in self) {
-      sse_encode_todo_list(item, serializer);
+      sse_encode_todo_list_nullable(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_todo_list_view(
+    List<TodoListView> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_todo_list_view(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_todo_nullable(
+    List<TodoNullable> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_todo_nullable(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_todo_view(
+    List<TodoView> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_todo_view(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_user_view(
+    List<UserView> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_user_view(item, serializer);
     }
   }
 
@@ -2158,6 +5233,39 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_membership_changes(
+    MembershipChanges self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_opt_box_autoadd_i_64(self.familyId, serializer);
+    sse_encode_opt_box_autoadd_i_32(self.userId, serializer);
+    sse_encode_opt_String(self.role, serializer);
+  }
+
+  @protected
+  void sse_encode_membership_new(MembershipNew self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_opt_box_autoadd_i_64(self.id, serializer);
+    sse_encode_i_64(self.familyId, serializer);
+    sse_encode_i_32(self.userId, serializer);
+    sse_encode_String(self.role, serializer);
+  }
+
+  @protected
+  void sse_encode_membership_view(
+    MembershipView self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_64(self.id, serializer);
+    sse_encode_i_64(self.familyId, serializer);
+    sse_encode_i_32(self.userId, serializer);
+    sse_encode_String(self.role, serializer);
+    sse_encode_bool(self.isOrganiser, serializer);
+  }
+
+  @protected
   void sse_encode_opt_String(String? self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
@@ -2168,12 +5276,48 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_opt_box_autoadd_bool(bool? self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_bool(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_family_view(
+    FamilyView? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_family_view(self, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_opt_box_autoadd_i_32(int? self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
     sse_encode_bool(self != null, serializer);
     if (self != null) {
       sse_encode_box_autoadd_i_32(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_i_64(
+    PlatformInt64? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_i_64(self, serializer);
     }
   }
 
@@ -2191,6 +5335,58 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_opt_box_autoadd_invitation_view(
+    InvitationView? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_invitation_view(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_membership_view(
+    MembershipView? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_membership_view(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_todo_list_view(
+    TodoListView? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_todo_list_view(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_todo_view(
+    TodoView? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_todo_view(self, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_opt_box_autoadd_u_32(int? self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
@@ -2201,19 +5397,31 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_opt_box_autoadd_user_view(
+    UserView? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_user_view(self, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_provider_error(ProviderError self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_error_kind(self.kind, serializer);
     sse_encode_String(self.message, serializer);
     sse_encode_opt_box_autoadd_u_32(self.retryAfterSecs, serializer);
-    sse_encode_String(self.detail, serializer);
+    sse_encode_opt_String(self.detail, serializer);
+    sse_encode_opt_String(self.code, serializer);
   }
 
   @protected
   void sse_encode_session(Session self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_String(self.token, serializer);
-    sse_encode_String(self.expires, serializer);
     sse_encode_session_user(self.user, serializer);
     sse_encode_opt_box_autoadd_invitation_offer(self.offer, serializer);
     sse_encode_opt_String(self.invitationError, serializer);
@@ -2253,7 +5461,97 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  void sse_encode_todo(Todo self, SseSerializer serializer) {
+  void sse_encode_signed_in(SignedIn self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.token, serializer);
+    sse_encode_String(self.expires, serializer);
+  }
+
+  @protected
+  void sse_encode_title_check(TitleCheck self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.cleaned, serializer);
+    sse_encode_opt_String(self.problem, serializer);
+  }
+
+  @protected
+  void sse_encode_todo_changes(TodoChanges self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_opt_box_autoadd_i_64(self.listId, serializer);
+    sse_encode_opt_String(self.title, serializer);
+    sse_encode_opt_box_autoadd_bool(self.done, serializer);
+    sse_encode_opt_String(self.due, serializer);
+    sse_encode_opt_box_autoadd_i_32(self.assignedToId, serializer);
+    sse_encode_opt_box_autoadd_i_32(self.createdById, serializer);
+    sse_encode_list_todo_nullable(self.setNull, serializer);
+  }
+
+  @protected
+  void sse_encode_todo_list_changes(
+    TodoListChanges self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_opt_box_autoadd_i_64(self.familyId, serializer);
+    sse_encode_opt_String(self.title, serializer);
+    sse_encode_opt_box_autoadd_i_32(self.createdById, serializer);
+    sse_encode_list_todo_list_nullable(self.setNull, serializer);
+  }
+
+  @protected
+  void sse_encode_todo_list_new(TodoListNew self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_opt_box_autoadd_i_64(self.id, serializer);
+    sse_encode_i_64(self.familyId, serializer);
+    sse_encode_String(self.title, serializer);
+    sse_encode_opt_box_autoadd_i_32(self.createdById, serializer);
+    sse_encode_opt_String(self.created, serializer);
+  }
+
+  @protected
+  void sse_encode_todo_list_nullable(
+    TodoListNullable self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_todo_list_view(TodoListView self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_64(self.id, serializer);
+    sse_encode_i_64(self.familyId, serializer);
+    sse_encode_String(self.title, serializer);
+    sse_encode_opt_box_autoadd_i_32(self.createdById, serializer);
+    sse_encode_String(self.created, serializer);
+    sse_encode_String(self.cleanedTitle, serializer);
+    sse_encode_opt_String(self.titleProblem, serializer);
+    sse_encode_i_64(self.openCount, serializer);
+  }
+
+  @protected
+  void sse_encode_todo_new(TodoNew self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_opt_box_autoadd_i_64(self.id, serializer);
+    sse_encode_i_64(self.listId, serializer);
+    sse_encode_String(self.title, serializer);
+    sse_encode_opt_box_autoadd_bool(self.done, serializer);
+    sse_encode_opt_String(self.due, serializer);
+    sse_encode_opt_box_autoadd_i_32(self.assignedToId, serializer);
+    sse_encode_opt_box_autoadd_i_32(self.createdById, serializer);
+    sse_encode_opt_String(self.created, serializer);
+    sse_encode_opt_String(self.updated, serializer);
+  }
+
+  @protected
+  void sse_encode_todo_nullable(TodoNullable self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_todo_view(TodoView self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_i_64(self.id, serializer);
     sse_encode_i_64(self.listId, serializer);
@@ -2264,19 +5562,10 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_opt_box_autoadd_i_32(self.createdById, serializer);
     sse_encode_String(self.created, serializer);
     sse_encode_String(self.updated, serializer);
+    sse_encode_String(self.cleanedTitle, serializer);
+    sse_encode_opt_String(self.titleProblem, serializer);
     sse_encode_String(self.label, serializer);
     sse_encode_bool(self.isAssigned, serializer);
-  }
-
-  @protected
-  void sse_encode_todo_list(TodoList self, SseSerializer serializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_i_64(self.id, serializer);
-    sse_encode_i_64(self.familyId, serializer);
-    sse_encode_String(self.title, serializer);
-    sse_encode_opt_box_autoadd_i_32(self.createdById, serializer);
-    sse_encode_String(self.created, serializer);
-    sse_encode_i_64(self.openCount, serializer);
   }
 
   @protected
@@ -2297,6 +5586,23 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_user_changes(UserChanges self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_opt_String(self.username, serializer);
+    sse_encode_opt_String(self.firstName, serializer);
+    sse_encode_opt_String(self.lastName, serializer);
+  }
+
+  @protected
+  void sse_encode_user_view(UserView self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.id, serializer);
+    sse_encode_String(self.username, serializer);
+    sse_encode_String(self.firstName, serializer);
+    sse_encode_String(self.lastName, serializer);
+  }
+
+  @protected
   void sse_encode_usize(BigInt self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     serializer.buffer.putBigUint64(self);
@@ -2304,177 +5610,502 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 }
 
 @sealed
-class ProviderImpl extends RustOpaque implements Provider {
+class AccountImpl extends RustOpaque implements Account {
   // Not to be used by end users
-  ProviderImpl.frbInternalDcoDecode(List<dynamic> wire)
+  AccountImpl.frbInternalDcoDecode(List<dynamic> wire)
     : super.frbInternalDcoDecode(wire, _kStaticData);
 
   // Not to be used by end users
-  ProviderImpl.frbInternalSseDecode(BigInt ptr, int externalSizeOnNative)
+  AccountImpl.frbInternalSseDecode(BigInt ptr, int externalSizeOnNative)
     : super.frbInternalSseDecode(ptr, externalSizeOnNative, _kStaticData);
 
   static final _kStaticData = RustArcStaticData(
     rustArcIncrementStrongCount:
-        RustLib.instance.api.rust_arc_increment_strong_count_Provider,
+        RustLib.instance.api.rust_arc_increment_strong_count_Account,
     rustArcDecrementStrongCount:
-        RustLib.instance.api.rust_arc_decrement_strong_count_Provider,
+        RustLib.instance.api.rust_arc_decrement_strong_count_Account,
     rustArcDecrementStrongCountPtr:
-        RustLib.instance.api.rust_arc_decrement_strong_count_ProviderPtr,
+        RustLib.instance.api.rust_arc_decrement_strong_count_AccountPtr,
   );
 
   /// The person accepted the offer shown (`offer_id` of it): they join that family. Refused
-  /// when the offer is no longer the link that waits (another link was opened since, or the
-  /// session ended): a yes joins only what was on the screen.
-  Future<Joined> acceptInvitation({required String offerId}) => RustLib
-      .instance
-      .api
-      .crateProviderProviderAcceptInvitation(that: this, offerId: offerId);
-
-  Future<Todo> addTodo({
-    required PlatformInt64 listId,
-    required String title,
-  }) => RustLib.instance.api.crateProviderProviderAddTodo(
+  /// when the offer is no longer the link that waits: a yes joins only what was on the screen.
+  Future<Joined> acceptInvitation({
+    required Data data,
+    required DataSession session,
+    required String offerId,
+  }) => RustLib.instance.api.crateCustomAppAccountAcceptInvitation(
     that: this,
-    listId: listId,
-    title: title,
+    data: data,
+    session: session,
+    offerId: offerId,
   );
 
+  /// The session `session`, just started with `token`, is begun: who is signed in, and what
+  /// the invitation link that waited offers. `Unauthorized`: the service no longer takes the
+  /// token (forget it, end the session, show the sign-in).
+  Future<Session> begin({
+    required Data data,
+    required DataSession session,
+    required String token,
+  }) => RustLib.instance.api.crateCustomAppAccountBegin(
+    that: this,
+    data: data,
+    session: session,
+    token: token,
+  );
+
+  /// The address of the service's data API, for `Data.open`.
+  String dataUrl() =>
+      RustLib.instance.api.crateCustomAppAccountDataUrl(that: this);
+
   /// The person declined: the link's token is forgotten; the invitation is not touched.
-  Future<void> declineInvitation() =>
-      RustLib.instance.api.crateProviderProviderDeclineInvitation(that: this);
-
-  Future<void> deleteTodo({required PlatformInt64 todoId}) => RustLib
-      .instance
-      .api
-      .crateProviderProviderDeleteTodo(that: this, todoId: todoId);
-
-  /// The user's families, by name.
-  Future<List<Family>> families() =>
-      RustLib.instance.api.crateProviderProviderFamilies(that: this);
+  void declineInvitation() =>
+      RustLib.instance.api.crateCustomAppAccountDeclineInvitation(that: this);
 
   /// Whether an invitation link waits: for a sign-in, or for the person's answer.
-  Future<bool> hasPendingInvitation() => RustLib.instance.api
-      .crateProviderProviderHasPendingInvitation(that: this);
+  bool hasPendingInvitation() => RustLib.instance.api
+      .crateCustomAppAccountHasPendingInvitation(that: this);
 
   /// Invites `email` into the family, as `role` (`parent` or `child`; without: Django's
   /// default). The service mails the link. The family's people after it.
   Future<FamilyPeople> invite({
+    required Data data,
+    required DataSession session,
     required PlatformInt64 familyId,
     required String email,
     String? role,
-  }) => RustLib.instance.api.crateProviderProviderInvite(
+  }) => RustLib.instance.api.crateCustomAppAccountInvite(
     that: this,
+    data: data,
+    session: session,
     familyId: familyId,
     email: email,
     role: role,
   );
 
-  /// The user leaves a family. The service refuses the last organiser of a family, in words
-  /// to show.
-  Future<void> leaveFamily({required PlatformInt64 familyId}) => RustLib
-      .instance
-      .api
-      .crateProviderProviderLeaveFamily(that: this, familyId: familyId);
+  /// The user leaves a family. The service refuses the last organiser, in words to show.
+  Future<void> leaveFamily({
+    required Data data,
+    required DataSession session,
+    required PlatformInt64 familyId,
+  }) => RustLib.instance.api.crateCustomAppAccountLeaveFamily(
+    that: this,
+    data: data,
+    session: session,
+    familyId: familyId,
+  );
 
-  /// The lists of a family, in Django's order, with their `open_count`.
-  Future<List<TodoList>> lists({required PlatformInt64 familyId}) => RustLib
-      .instance
-      .api
-      .crateProviderProviderLists(that: this, familyId: familyId);
+  /// Logs in: the token (keep it in the platform's secure storage) and its expiry. Then start
+  /// the session with the token and `begin` it.
+  Future<SignedIn> login({
+    required String username,
+    required String password,
+  }) => RustLib.instance.api.crateCustomAppAccountLogin(
+    that: this,
+    username: username,
+    password: password,
+  );
 
-  /// Logs in and reads the user's data. Keep `token` of the answer in the platform's secure
-  /// storage and give it to [`Provider::resume`] at the next start.
-  Future<Session> login({required String username, required String password}) =>
-      RustLib.instance.api.crateProviderProviderLogin(
+  /// Logs out here at once, then tells the service; an error says the service could not be
+  /// told (the token then lives until it expires). End the data root's session too.
+  Future<void> logout({required DataSession session}) => RustLib.instance.api
+      .crateCustomAppAccountLogout(that: this, session: session);
+
+  /// Who is signed in, in `session`.
+  Future<SessionUser> me({required Data data, required DataSession session}) =>
+      RustLib.instance.api.crateCustomAppAccountMe(
         that: this,
-        username: username,
-        password: password,
+        data: data,
+        session: session,
       );
 
-  /// Logs out here in any case; an error says the service could not be told (the token then
-  /// lives until it expires).
-  Future<void> logout() =>
-      RustLib.instance.api.crateProviderProviderLogout(that: this);
-
   /// A nonce for one sign-in with a provider: give the provider's SDK `hashed`, and
-  /// [`Provider::sign_in_with`] the `nonce` with the ID token.
-  Future<SignInNonce> newNonce() =>
-      RustLib.instance.api.crateProviderProviderNewNonce(that: this);
+  /// `sign_in_with` the `nonce` with the ID token.
+  SignInNonce newNonce() =>
+      RustLib.instance.api.crateCustomAppAccountNewNonce(that: this);
 
   /// An invitation link (`/i/<token>`) was opened. Nobody joins by this: the token waits (in
   /// memory). Signed in: what the link offers, to ask the person. Not signed in: nothing is
-  /// answered; show the sign-in, whose session carries the offer.
-  Future<InvitationOffer?> openInvitation({required String token}) => RustLib
-      .instance
-      .api
-      .crateProviderProviderOpenInvitation(that: this, token: token);
-
-  /// A family's members, whether the user may invite, and (for an organiser) its invitations.
-  Future<FamilyPeople> people({required PlatformInt64 familyId}) => RustLib
-      .instance
-      .api
-      .crateProviderProviderPeople(that: this, familyId: familyId);
-
-  /// Reads the user's data again (what others changed).
-  Future<SessionUser> refresh() =>
-      RustLib.instance.api.crateProviderProviderRefresh(that: this);
-
-  Future<Todo> renameTodo({
-    required PlatformInt64 todoId,
-    required String title,
-  }) => RustLib.instance.api.crateProviderProviderRenameTodo(
+  /// answered; show the sign-in, whose `begin` carries the offer.
+  Future<InvitationOffer?> openInvitation({
+    required Data data,
+    required DataSession session,
+    required String token,
+  }) => RustLib.instance.api.crateCustomAppAccountOpenInvitation(
     that: this,
-    todoId: todoId,
-    title: title,
+    data: data,
+    session: session,
+    token: token,
   );
 
-  /// Continues a session with a token kept from a login. `Unauthorized` when the service no
-  /// longer takes it: forget the token and show the login.
-  Future<SessionUser> resume({required String token}) => RustLib.instance.api
-      .crateProviderProviderResume(that: this, token: token);
+  /// A family's members, whether the user may invite, and (for an organiser) its invitations.
+  Future<FamilyPeople> people({
+    required Data data,
+    required DataSession session,
+    required PlatformInt64 familyId,
+  }) => RustLib.instance.api.crateCustomAppAccountPeople(
+    that: this,
+    data: data,
+    session: session,
+    familyId: familyId,
+  );
 
   /// Revokes an invitation that was not accepted. The family's people after it.
   Future<FamilyPeople> revokeInvitation({
+    required Data data,
+    required DataSession session,
     required PlatformInt64 familyId,
     required PlatformInt64 invitationId,
-  }) => RustLib.instance.api.crateProviderProviderRevokeInvitation(
+  }) => RustLib.instance.api.crateCustomAppAccountRevokeInvitation(
     that: this,
+    data: data,
+    session: session,
     familyId: familyId,
     invitationId: invitationId,
   );
 
-  Future<Todo> setTodoDone({
-    required PlatformInt64 todoId,
-    required bool done,
-  }) => RustLib.instance.api.crateProviderProviderSetTodoDone(
-    that: this,
-    todoId: todoId,
-    done: done,
-  );
-
   /// Which providers (Google, Apple, Facebook) the service can sign somebody in with, and the
-  /// public ids their SDKs need. Ask it before showing the sign-in.
+  /// public ids their SDKs need.
   Future<SignInConfig> signInConfig() =>
-      RustLib.instance.api.crateProviderProviderSignInConfig(that: this);
+      RustLib.instance.api.crateCustomAppAccountSignInConfig(that: this);
 
   /// Signs in with what a provider's SDK gave: `provider` is `google`, `apple` or `facebook`;
   /// `token` an ID token with the `nonce` it was asked with, or, without a nonce, a Facebook
-  /// access token. A session as a login's; what an invitation link that waited offers comes
-  /// with it (`offer` / `invitation_error` of the answer), for the person to accept or decline.
-  Future<Session> signInWith({
+  /// access token. As `login`.
+  Future<SignedIn> signInWith({
     required String provider,
     required String token,
     String? nonce,
-  }) => RustLib.instance.api.crateProviderProviderSignInWith(
+  }) => RustLib.instance.api.crateCustomAppAccountSignInWith(
     that: this,
     provider: provider,
     token: token,
     nonce: nonce,
   );
+}
 
-  /// The todos of a list, in Django's order.
-  Future<List<Todo>> todos({required PlatformInt64 listId}) => RustLib
+@sealed
+class DataImpl extends RustOpaque implements Data {
+  // Not to be used by end users
+  DataImpl.frbInternalDcoDecode(List<dynamic> wire)
+    : super.frbInternalDcoDecode(wire, _kStaticData);
+
+  // Not to be used by end users
+  DataImpl.frbInternalSseDecode(BigInt ptr, int externalSizeOnNative)
+    : super.frbInternalSseDecode(ptr, externalSizeOnNative, _kStaticData);
+
+  static final _kStaticData = RustArcStaticData(
+    rustArcIncrementStrongCount:
+        RustLib.instance.api.rust_arc_increment_strong_count_Data,
+    rustArcDecrementStrongCount:
+        RustLib.instance.api.rust_arc_decrement_strong_count_Data,
+    rustArcDecrementStrongCountPtr:
+        RustLib.instance.api.rust_arc_decrement_strong_count_DataPtr,
+  );
+
+  /// Ends the session (a sign-out). It waits for nothing, as [`Data::start`].
+  void end() => RustLib.instance.api.crateGeneratedDataDataEnd(that: this);
+
+  /// Whether `session` is still this provider's session: `false` once another has begun (a
+  /// sign-in, a sign-out: each is a session of its own, a session taken while signed out
+  /// included) or the service has ended it, after which every call of it is
+  /// `Superseded` or `Unauthorized`. It waits for nothing and asks nothing. What reads on
+  /// a session and is told `Superseded` learns here whether to read again, on the session
+  /// there is by now. On rows in memory there is no session: always `true`.
+  bool isCurrent({required DataSession session}) => RustLib.instance.api
+      .crateGeneratedDataDataIsCurrent(that: this, session: session);
+
+  /// The session there is now, taken at once: what a call is made on
+  /// (`data.session().todo_list(query)`). It waits for nothing and asks nothing (in Dart it
+  /// is a plain call, not a `Future`), so the call is this session's however much later its
+  /// work starts.
+  DataSession session() =>
+      RustLib.instance.api.crateGeneratedDataDataSession(that: this);
+
+  /// Begins a session with `token` (a sign-in), or with none ends the one there is. The
+  /// connection of the session before is closed at once, and every call made before ends
+  /// `Superseded`. On rows in memory there is no session: nothing happens. It waits for
+  /// nothing (in Dart it is a plain call, not a `Future`): what is called after it is in the
+  /// new session. An empty token is no token: a sign-out.
+  void start({String? token}) => RustLib.instance.api
+      .crateGeneratedDataDataStart(that: this, token: token);
+}
+
+@sealed
+class DataSessionImpl extends RustOpaque implements DataSession {
+  // Not to be used by end users
+  DataSessionImpl.frbInternalDcoDecode(List<dynamic> wire)
+    : super.frbInternalDcoDecode(wire, _kStaticData);
+
+  // Not to be used by end users
+  DataSessionImpl.frbInternalSseDecode(BigInt ptr, int externalSizeOnNative)
+    : super.frbInternalSseDecode(ptr, externalSizeOnNative, _kStaticData);
+
+  static final _kStaticData = RustArcStaticData(
+    rustArcIncrementStrongCount:
+        RustLib.instance.api.rust_arc_increment_strong_count_DataSession,
+    rustArcDecrementStrongCount:
+        RustLib.instance.api.rust_arc_decrement_strong_count_DataSession,
+    rustArcDecrementStrongCountPtr:
+        RustLib.instance.api.rust_arc_decrement_strong_count_DataSessionPtr,
+  );
+
+  /// `Todo.objects.create(list=..., title=...)` of what somebody typed: the title as Django's
+  /// rule takes it, or refused in its words before anything is sent. Everything else is
+  /// Django's default, and who created it is the service's to say.
+  Future<TodoView> addTodo({
+    required PlatformInt64 listId,
+    required String title,
+  }) => RustLib.instance.api.crateGeneratedDataDataSessionAddTodo(
+    that: this,
+    listId: listId,
+    title: title,
+  );
+
+  /// How many rows of families.Family a query has.
+  Future<PlatformInt64> familyCount({required String query}) => RustLib
       .instance
       .api
-      .crateProviderProviderTodos(that: this, listId: listId);
+      .crateGeneratedDataDataSessionFamilyCount(that: this, query: query);
+
+  /// Deletes the row of families.Family with the key `pk`, as Django does (its `on_delete`
+  /// rules): how many rows went in all, 0 when there is no such row.
+  Future<PlatformInt64> familyDelete({required PlatformInt64 pk}) => RustLib
+      .instance
+      .api
+      .crateGeneratedDataDataSessionFamilyDelete(that: this, pk: pk);
+
+  /// The row of families.Family with the key `pk`, if there is one the caller may see.
+  Future<FamilyView?> familyGet({required PlatformInt64 pk}) => RustLib
+      .instance
+      .api
+      .crateGeneratedDataDataSessionFamilyGet(that: this, pk: pk);
+
+  /// Inserts a row of families.Family; the row as stored.
+  Future<FamilyView> familyInsert({required FamilyNew row}) => RustLib
+      .instance
+      .api
+      .crateGeneratedDataDataSessionFamilyInsert(that: this, row: row);
+
+  /// The rows of families.Family a query gives, in its order: `query` is the JSON form of a query
+  /// (`{}` is every row, in the model's ordering).
+  Future<List<FamilyView>> familyList({required String query}) => RustLib
+      .instance
+      .api
+      .crateGeneratedDataDataSessionFamilyList(that: this, query: query);
+
+  /// Changes fields of the row of families.Family with the key `pk`; the row as stored.
+  Future<FamilyView> familyUpdate({
+    required PlatformInt64 pk,
+    required FamilyChanges changes,
+  }) => RustLib.instance.api.crateGeneratedDataDataSessionFamilyUpdate(
+    that: this,
+    pk: pk,
+    changes: changes,
+  );
+
+  /// How many rows of families.Invitation a query has.
+  Future<PlatformInt64> invitationCount({required String query}) => RustLib
+      .instance
+      .api
+      .crateGeneratedDataDataSessionInvitationCount(that: this, query: query);
+
+  /// Deletes the row of families.Invitation with the key `pk`, as Django does (its `on_delete`
+  /// rules): how many rows went in all, 0 when there is no such row.
+  Future<PlatformInt64> invitationDelete({required PlatformInt64 pk}) => RustLib
+      .instance
+      .api
+      .crateGeneratedDataDataSessionInvitationDelete(that: this, pk: pk);
+
+  /// The row of families.Invitation with the key `pk`, if there is one the caller may see.
+  Future<InvitationView?> invitationGet({required PlatformInt64 pk}) => RustLib
+      .instance
+      .api
+      .crateGeneratedDataDataSessionInvitationGet(that: this, pk: pk);
+
+  /// The rows of families.Invitation a query gives, in its order: `query` is the JSON form of a
+  /// query (`{}` is every row, in the model's ordering).
+  Future<List<InvitationView>> invitationList({required String query}) =>
+      RustLib.instance.api.crateGeneratedDataDataSessionInvitationList(
+        that: this,
+        query: query,
+      );
+
+  /// Changes fields of the row of families.Invitation with the key `pk`; the row as stored.
+  Future<InvitationView> invitationUpdate({
+    required PlatformInt64 pk,
+    required InvitationChanges changes,
+  }) => RustLib.instance.api.crateGeneratedDataDataSessionInvitationUpdate(
+    that: this,
+    pk: pk,
+    changes: changes,
+  );
+
+  /// How many rows of families.Membership a query has.
+  Future<PlatformInt64> membershipCount({required String query}) => RustLib
+      .instance
+      .api
+      .crateGeneratedDataDataSessionMembershipCount(that: this, query: query);
+
+  /// Deletes the row of families.Membership with the key `pk`, as Django does (its `on_delete`
+  /// rules): how many rows went in all, 0 when there is no such row.
+  Future<PlatformInt64> membershipDelete({required PlatformInt64 pk}) => RustLib
+      .instance
+      .api
+      .crateGeneratedDataDataSessionMembershipDelete(that: this, pk: pk);
+
+  /// The row of families.Membership with the key `pk`, if there is one the caller may see.
+  Future<MembershipView?> membershipGet({required PlatformInt64 pk}) => RustLib
+      .instance
+      .api
+      .crateGeneratedDataDataSessionMembershipGet(that: this, pk: pk);
+
+  /// Inserts a row of families.Membership; the row as stored.
+  Future<MembershipView> membershipInsert({required MembershipNew row}) =>
+      RustLib.instance.api.crateGeneratedDataDataSessionMembershipInsert(
+        that: this,
+        row: row,
+      );
+
+  /// The rows of families.Membership a query gives, in its order: `query` is the JSON form of a
+  /// query (`{}` is every row, in the model's ordering).
+  Future<List<MembershipView>> membershipList({required String query}) =>
+      RustLib.instance.api.crateGeneratedDataDataSessionMembershipList(
+        that: this,
+        query: query,
+      );
+
+  /// Changes fields of the row of families.Membership with the key `pk`; the row as stored.
+  Future<MembershipView> membershipUpdate({
+    required PlatformInt64 pk,
+    required MembershipChanges changes,
+  }) => RustLib.instance.api.crateGeneratedDataDataSessionMembershipUpdate(
+    that: this,
+    pk: pk,
+    changes: changes,
+  );
+
+  /// `todo.title = ...; todo.save(update_fields=["title"])` of what somebody typed, as
+  /// `add_todo` takes a title.
+  Future<TodoView> renameTodo({
+    required PlatformInt64 todoId,
+    required String title,
+  }) => RustLib.instance.api.crateGeneratedDataDataSessionRenameTodo(
+    that: this,
+    todoId: todoId,
+    title: title,
+  );
+
+  /// How many rows of todos.Todo a query has.
+  Future<PlatformInt64> todoCount({required String query}) => RustLib
+      .instance
+      .api
+      .crateGeneratedDataDataSessionTodoCount(that: this, query: query);
+
+  /// Deletes the row of todos.Todo with the key `pk`, as Django does (its `on_delete` rules): how
+  /// many rows went in all, 0 when there is no such row.
+  Future<PlatformInt64> todoDelete({required PlatformInt64 pk}) => RustLib
+      .instance
+      .api
+      .crateGeneratedDataDataSessionTodoDelete(that: this, pk: pk);
+
+  /// The row of todos.Todo with the key `pk`, if there is one the caller may see.
+  Future<TodoView?> todoGet({required PlatformInt64 pk}) => RustLib.instance.api
+      .crateGeneratedDataDataSessionTodoGet(that: this, pk: pk);
+
+  /// Inserts a row of todos.Todo; the row as stored.
+  Future<TodoView> todoInsert({required TodoNew row}) => RustLib.instance.api
+      .crateGeneratedDataDataSessionTodoInsert(that: this, row: row);
+
+  /// The rows of todos.Todo a query gives, in its order: `query` is the JSON form of a query
+  /// (`{}` is every row, in the model's ordering).
+  Future<List<TodoView>> todoList({required String query}) => RustLib
+      .instance
+      .api
+      .crateGeneratedDataDataSessionTodoList(that: this, query: query);
+
+  /// How many rows of todos.TodoList a query has.
+  Future<PlatformInt64> todoListCount({required String query}) => RustLib
+      .instance
+      .api
+      .crateGeneratedDataDataSessionTodoListCount(that: this, query: query);
+
+  /// Deletes the row of todos.TodoList with the key `pk`, as Django does (its `on_delete` rules):
+  /// how many rows went in all, 0 when there is no such row.
+  Future<PlatformInt64> todoListDelete({required PlatformInt64 pk}) => RustLib
+      .instance
+      .api
+      .crateGeneratedDataDataSessionTodoListDelete(that: this, pk: pk);
+
+  /// The row of todos.TodoList with the key `pk`, if there is one the caller may see.
+  Future<TodoListView?> todoListGet({required PlatformInt64 pk}) => RustLib
+      .instance
+      .api
+      .crateGeneratedDataDataSessionTodoListGet(that: this, pk: pk);
+
+  /// Inserts a row of todos.TodoList; the row as stored.
+  Future<TodoListView> todoListInsert({required TodoListNew row}) => RustLib
+      .instance
+      .api
+      .crateGeneratedDataDataSessionTodoListInsert(that: this, row: row);
+
+  /// The rows of todos.TodoList a query gives, in its order: `query` is the JSON form of a query
+  /// (`{}` is every row, in the model's ordering).
+  Future<List<TodoListView>> todoListList({required String query}) => RustLib
+      .instance
+      .api
+      .crateGeneratedDataDataSessionTodoListList(that: this, query: query);
+
+  /// Changes fields of the row of todos.TodoList with the key `pk`; the row as stored.
+  Future<TodoListView> todoListUpdate({
+    required PlatformInt64 pk,
+    required TodoListChanges changes,
+  }) => RustLib.instance.api.crateGeneratedDataDataSessionTodoListUpdate(
+    that: this,
+    pk: pk,
+    changes: changes,
+  );
+
+  /// Changes fields of the row of todos.Todo with the key `pk`; the row as stored.
+  Future<TodoView> todoUpdate({
+    required PlatformInt64 pk,
+    required TodoChanges changes,
+  }) => RustLib.instance.api.crateGeneratedDataDataSessionTodoUpdate(
+    that: this,
+    pk: pk,
+    changes: changes,
+  );
+
+  /// How many rows of auth.User a query has.
+  Future<PlatformInt64> userCount({required String query}) => RustLib
+      .instance
+      .api
+      .crateGeneratedDataDataSessionUserCount(that: this, query: query);
+
+  /// Deletes the row of auth.User with the key `pk`, as Django does (its `on_delete` rules): how
+  /// many rows went in all, 0 when there is no such row.
+  Future<PlatformInt64> userDelete({required int pk}) => RustLib.instance.api
+      .crateGeneratedDataDataSessionUserDelete(that: this, pk: pk);
+
+  /// The row of auth.User with the key `pk`, if there is one the caller may see.
+  Future<UserView?> userGet({required int pk}) => RustLib.instance.api
+      .crateGeneratedDataDataSessionUserGet(that: this, pk: pk);
+
+  /// The rows of auth.User a query gives, in its order: `query` is the JSON form of a query (`{}`
+  /// is every row, in the model's ordering).
+  Future<List<UserView>> userList({required String query}) => RustLib
+      .instance
+      .api
+      .crateGeneratedDataDataSessionUserList(that: this, query: query);
+
+  /// Changes fields of the row of auth.User with the key `pk`; the row as stored.
+  Future<UserView> userUpdate({
+    required int pk,
+    required UserChanges changes,
+  }) => RustLib.instance.api.crateGeneratedDataDataSessionUserUpdate(
+    that: this,
+    pk: pk,
+    changes: changes,
+  );
 }

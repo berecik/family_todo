@@ -4,12 +4,17 @@
 //!   service does (its JSON form, its error bodies): a `Transport`;
 //! - its data API: the bridge's real `serve`, under a policy like the service's, over a
 //!   loopback transport, on a store that does what the database does (defaults, `open_count`,
-//!   the cascade): a `Connect`. The provider's `RemoteStore` talks protocol 1 to it.
+//!   the cascade, the title's constraint), refusing an upgrade and closing a connection as the
+//!   service does (401, 429, 503; 4401, 1000, 1008, 1009). `AppConnect` connects to it when
+//!   `Data::open` is given the address it was registered under ([`FakeService::register`]).
 //!
-//! So the whole provider runs against it without a socket.
+//! So the whole provider, the generated `Data` on its `SessionStore` included, runs against it
+//! without a socket. And the rows in memory of `Data::in_memory`: [`fixture`].
 
 use std::sync::{Arc, Mutex};
 
+use django_orm_bridge::front::Verified;
+use django_orm_bridge::remote::close::SESSION_ENDED;
 use django_orm_bridge::remote::transport::{
     Loopback, Transport as DataTransport, TransportError, loopback,
 };
@@ -23,21 +28,33 @@ use serde_json::{Value, json};
 use tokio::sync::Notify;
 
 use crate::http::{Method, Request, Response, Transport, Unreachable};
-use crate::remote::{Connect, Connection};
+
+/// The rows in memory the fronts' tests and the provider's run on (`Data::in_memory`): the
+/// demo family, its lists and todos, with `open_count` for each list and for a list made here
+/// (`expression_defaults`).
+pub fn fixture() -> String {
+    include_str!("../../fixture.json").to_owned()
+}
 
 pub const PASSWORD: &str = "correct horse battery staple";
 
 #[derive(Default)]
 pub struct State {
     pub offline: bool,
+    /// The next upgrade of the data API is answered with this HTTP status (429: too many
+    /// connections of the user; 503: the session could not be checked), once.
+    pub refuse_next: Option<u16>,
+    /// Data connections open now (the service's end still serving).
+    pub open: usize,
     /// The service closes a data connection that asks nothing for this long (its
     /// `DATA_IDLE_TIMEOUT_SECS`); none: never.
     pub idle: Option<std::time::Duration>,
     /// The connection's allowance of requests is used up (the service's
-    /// `DATA_REQUESTS_PER_SECOND`): a request is answered "try again", not carried out.
+    /// `DATA_REQUESTS_PER_SECOND`): a request is answered `rate_limited`, not carried out.
     pub too_fast: bool,
     /// The service closes the connection at the next request with this close code (not 4401:
-    /// one about the connection, 1009 for a message over its limit, say), once.
+    /// one about the connection, 1009 for a message over its limit, 1008 a frame over the rate
+    /// without an id, say), once.
     pub close_next: Option<u16>,
     /// Every request: of an endpoint as `"GET /me"`, of the data API as its operation and
     /// model, `"insert todos.Todo"`, and a connection opened as `"CONNECT /ws"`.
@@ -534,19 +551,56 @@ fn policy() -> Policy<Caller> {
         .readonly_fields::<todo::Model>(["created", "updated"])
 }
 
-impl Connect for FakeService {
-    async fn connect(&self, token: &str) -> Result<Connection, StoreError> {
+/// The stand-ins `AppConnect` reaches, by the address each was registered under.
+static REGISTERED: Mutex<Vec<(String, Arc<FakeService>)>> = Mutex::new(Vec::new());
+
+/// The stand-in registered under `url`, for `AppConnect::new`.
+pub fn fake_at(url: &str) -> Option<Arc<FakeService>> {
+    let registered = REGISTERED.lock().unwrap_or_else(|e| e.into_inner());
+    registered
+        .iter()
+        .find(|(at, _)| at == url)
+        .map(|(_, fake)| fake.clone())
+}
+
+impl FakeService {
+    /// An address of its data API for `Data::open` (a loopback address: `AppConnect` takes it).
+    pub fn register(&self) -> String {
+        let mut registered = REGISTERED.lock().unwrap_or_else(|e| e.into_inner());
+        let url = format!("ws://127.0.0.1:9/fake-{}/ws", registered.len());
+        registered.push((url.clone(), Arc::new(self.clone())));
+        url
+    }
+
+    /// `verify` of `AppConnect`: `GET /me` with the token, as the service answers it.
+    pub async fn verify(&self, token: &str) -> Verified {
+        let mut state = self.state();
+        state.requests.push("GET /me".to_owned());
+        if state.offline {
+            Verified::Unknown
+        } else if state.tokens.iter().any(|(t, _)| t == token) {
+            Verified::Valid
+        } else {
+            Verified::Refused
+        }
+    }
+
+    /// `connect` of `AppConnect`: the upgrade, as the service answers a native front, and the
+    /// connection served on the loopback.
+    pub fn connect_data(&self, token: &str) -> Result<RemoteStore, TransportError> {
         let user = {
             let mut state = self.state();
             state.requests.push("CONNECT /ws".to_owned());
             if state.offline {
-                return Err(StoreError::Unavailable("connection refused".to_owned()));
+                return Err(TransportError::new("connection refused"));
+            }
+            if let Some(status) = state.refuse_next.take() {
+                return Err(TransportError::http(status, "refused by the test"));
             }
             let known = state.tokens.iter().find(|(t, _)| t == token);
-            // the upgrade is refused (401), which a front sees as a connection that did not open
-            known.map(|(_, user)| *user).ok_or_else(|| {
-                StoreError::Unavailable("the connection was not opened".to_owned())
-            })?
+            known
+                .map(|(_, user)| *user)
+                .ok_or_else(|| TransportError::http(401, "unauthorized"))?
         };
         let (client, server) = loopback();
         let closed = Arc::new(Mutex::new(None));
@@ -573,14 +627,26 @@ impl Connect for FakeService {
             Some(idle) => Limits::default().idle_timeout(idle),
             None => Limits::default(),
         };
+        let service = self.clone();
+        service.state().open += 1;
         tokio::spawn(async move {
             let _ = serve(guarded, &db, &Models, &policy(), caller, limits).await;
+            service.state().open -= 1;
         });
-        let (store, driver) =
-            RemoteStore::connect(client, family_todo_models::remote::SCHEMA).await?;
-        let (connection, driven) = Connection::new(store, driver);
-        tokio::spawn(driven);
-        Ok(connection)
+        let (store, driver) = RemoteStore::new(client, family_todo_models::remote::SCHEMA);
+        tokio::spawn(driver);
+        Ok(store)
+    }
+
+    /// Waits (at most 2 s) until `n` data connections are open.
+    pub async fn open_connections(&self, n: usize) -> usize {
+        for _ in 0..200 {
+            if self.state().open == n {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        self.state().open
     }
 }
 
@@ -655,8 +721,7 @@ impl DataTransport for Guarded {
                     .state()
                     .requests
                     .push(format!("{line} (too fast)"));
-                let error =
-                    json!({"kind": "unavailable", "message": crate::remote::TOO_MANY_REQUESTS});
+                let error = json!({"kind": "rate_limited", "retry_after_ms": 1500});
                 let answer = json!({"id": message["id"], "error": error});
                 self.inner.send(answer.to_string()).await?;
                 continue;
@@ -699,16 +764,18 @@ impl DataTransport for Guarded {
         }
         if ended {
             // the session ended: the connection is closed, as the service closes it
-            self.close_with(crate::remote::SESSION_ENDED, "the session has ended")
-                .await;
+            self.close_with(SESSION_ENDED, "session ended").await;
             return Ok(None);
         }
         Ok(Some(text))
     }
 
+    /// The first close frame is the connection's (`serve` closes again when it ends).
     async fn close_with(&mut self, code: u16, reason: &str) {
-        *self.closed.lock().unwrap_or_else(|e| e.into_inner()) =
-            Some(TransportError::closed(code, reason));
+        let mut closed = self.closed.lock().unwrap_or_else(|e| e.into_inner());
+        if closed.is_none() {
+            *closed = Some(TransportError::closed(code, reason));
+        }
     }
 }
 
@@ -734,11 +801,7 @@ impl Db {
     fn snapshot(&self) -> Result<MemoryStore, StoreError> {
         let state = self.0.state();
         let memory = MemoryStore::new(family_todo_models::registry());
-        let users = USERS.iter().map(|(id, _)| {
-            let mut user = user_out(*id);
-            user["last_login"] = Value::Null;
-            user
-        });
+        let users = USERS.iter().map(|(id, _)| user_out(*id));
         memory.load_json("auth.User", users)?;
         let families = FAMILIES
             .iter()
@@ -776,7 +839,9 @@ impl Db {
     fn title(row: &Value) -> Result<(), StoreError> {
         match row["title"].as_str() {
             Some(title) if !title.is_empty() && title.trim() == title => Ok(()),
-            _ => Err(StoreError::Backend("a check constraint".to_owned())),
+            _ => Err(StoreError::Constraint(
+                "todos_todo_title_trimmed".to_owned(),
+            )),
         }
     }
 }

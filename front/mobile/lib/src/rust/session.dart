@@ -9,11 +9,9 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 import 'views.dart';
 
-/// What a login gives: the token, to keep in the platform's secure storage and to give back to
-/// `resume` at the next start, when it expires (Django's text), and who logged in.
+/// A session begun (`Account::begin`): who is signed in, and what the invitation link that
+/// waited for this sign-in offers.
 class Session {
-  final String token;
-  final String expires;
   final SessionUser user;
 
   /// What the invitation link that waited for this sign-in offers: ask the person its
@@ -23,29 +21,16 @@ class Session {
   /// Why the link that waited cannot be used, in words to show; the sign-in stands.
   final String? invitationError;
 
-  const Session({
-    required this.token,
-    required this.expires,
-    required this.user,
-    this.offer,
-    this.invitationError,
-  });
+  const Session({required this.user, this.offer, this.invitationError});
 
   @override
-  int get hashCode =>
-      token.hashCode ^
-      expires.hashCode ^
-      user.hashCode ^
-      offer.hashCode ^
-      invitationError.hashCode;
+  int get hashCode => user.hashCode ^ offer.hashCode ^ invitationError.hashCode;
 
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is Session &&
           runtimeType == other.runtimeType &&
-          token == other.token &&
-          expires == other.expires &&
           user == other.user &&
           offer == other.offer &&
           invitationError == other.invitationError;
@@ -71,4 +56,25 @@ class SignInNonce {
           runtimeType == other.runtimeType &&
           nonce == other.nonce &&
           hashed == other.hashed;
+}
+
+/// What a login or a sign-in gives: the token, to keep in the platform's secure storage, and when
+/// it expires (Django's text). Nobody is signed in by it yet: the front starts the session with
+/// the token (`start(token)` of its data root) and then `Account::begin` with it.
+class SignedIn {
+  final String token;
+  final String expires;
+
+  const SignedIn({required this.token, required this.expires});
+
+  @override
+  int get hashCode => token.hashCode ^ expires.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SignedIn &&
+          runtimeType == other.runtimeType &&
+          token == other.token &&
+          expires == other.expires;
 }
