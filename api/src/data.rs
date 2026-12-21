@@ -2,31 +2,19 @@
 //! the bridge's `serve_with` under the policy ([`crate::policy::data`]); a front holds a
 //! `RemoteStore` on the other end (docs/design.md, "The data API").
 //!
-//! **The upgrade is the library's contract with the fronts** (django_orm_bridge's `new-layer
-//! rust-api` scaffold implements the same, and the generated fronts are written against it). The
-//! token travels on the upgrade request, never in the URL, in one of two places:
-//!
-//! - a native front (the Flutter app's provider) sends `Authorization: Bearer <token>`; a token
-//!   the service refuses is answered 401, before any WebSocket exists;
-//! - a browser's `WebSocket` sets no header, so a browser front offers the token as a second
-//!   subprotocol (`TOKEN_SUBPROTOCOL_PREFIX` and the token in base64url, read with
-//!   `token_from_subprotocols`). A page cannot read the status of a refused upgrade, so a token
-//!   refused there is answered by accepting the upgrade and closing it with 4401
-//!   (`close::SESSION_ENDED`), which a page does see. In the same way one connection too many of
-//!   a user is 429 for a native front, and for a page an accepted upgrade closed with 4429
-//!   (`close::TOO_MANY_CONNECTIONS`); a token that could not be checked (the database is away)
-//!   is 503, and for a page 1013 (`close::TRY_AGAIN_LATER`): the fronts keep the session on both.
-//!
-//! **The header wins**: a request with an `Authorization` header is judged by it alone, whatever
-//! it offers as subprotocols. The service selects the data API's subprotocol
-//! (`DATA_SUBPROTOCOL`) and never the token's entry, which would send the token back in a
-//! response header. A refused page is closed before anything of it is read (what still comes is
-//! read only to end the closing handshake, in frames of at most [`REFUSAL_BYTES`], and thrown
-//! away); at most [`REFUSALS_AT_ONCE`] such refusals are under way at once, and over that a page
-//! gets the HTTP status as a native front does. An `Origin` is not checked: the caller is the
-//! token a page must hold, not a cookie the browser attaches by itself. (A proxy in front of the
-//! service sees a page's token in `Sec-WebSocket-Protocol`: use `wss://`, and do not let the
-//! proxy log that header.)
+//! **The upgrade is the library's contract with the fronts**, kept by django_orm_bridge's
+//! `remote::axum::DataUpgrade` (the `new-layer rust-api` scaffold uses the same): the token on
+//! the upgrade request, never in the URL (a native front's `Authorization: Bearer`, a browser's
+//! token subprotocol entry; the header wins); the data API's subprotocol selected, never the
+//! token's entry; a refused token 401 for a native front and, for a page, an accepted upgrade
+//! closed with 4401; one connection too many of a user 429 / 4429; a token that could not be
+//! checked (the database is away) 503 / 1013, which the fronts take as "keep the session"; a
+//! refused page closed before anything of it is read, at most
+//! `remote::axum::REFUSALS_AT_ONCE` such refusals at once. The service gives it its check
+//! ([`check`], which reads the token's hash, never the token) and its caller ([`Session`]). An
+//! `Origin` is not checked: the caller is the token a page must hold, not a cookie the browser
+//! attaches by itself. (A proxy in front of the service sees a page's token in
+//! `Sec-WebSocket-Protocol`: use `wss://`, and do not let the proxy log that header.)
 //!
 //! **A session that ends, ends the connection.** [`Session`] is the connection's
 //! `remote::Caller`: before every request it checks the token again (deleted by a logout,
@@ -48,15 +36,12 @@ use std::sync::{Arc, Mutex};
 use axum::extract::State;
 use axum::extract::ws::WebSocketUpgrade;
 use axum::extract::ws::rejection::WebSocketUpgradeRejection;
-use axum::http::header::{AUTHORIZATION, SEC_WEBSOCKET_PROTOCOL};
-use axum::http::{HeaderMap, HeaderValue};
+use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use chrono::Utc;
-use django_orm_bridge::remote::axum::{Axum, upgrade};
-use django_orm_bridge::remote::close::{SESSION_ENDED, TOO_MANY_CONNECTIONS, TRY_AGAIN_LATER};
-use django_orm_bridge::remote::protocol::{
-    DATA_SUBPROTOCOL, TOKEN_SUBPROTOCOL_PREFIX, token_from_subprotocols,
-};
+use django_orm_bridge::remote::axum::Accepted;
+pub use django_orm_bridge::remote::axum::Unchecked;
+use django_orm_bridge::remote::close::SESSION_ENDED;
 use django_orm_bridge::remote::transport::Transport;
 use django_orm_bridge::remote::{
     Caller, Ending, ErrorEvent, Limits, ServeError, Verdict, serve_with,
@@ -77,111 +62,37 @@ use crate::auth::{self, token};
 use crate::error::{ApiError, store_error_kind};
 use crate::policy::{Member, MemberFamily, Ruled};
 
-/// How many refusals of a page may be under way at once: each is a WebSocket accepted only to
-/// be closed, held for at most twice `remote::axum::CLOSE_WAIT`. Over it a page is answered
-/// with the HTTP status, as a native front is (it then reads a connection that did not open).
-pub const REFUSALS_AT_ONCE: usize = 64;
-
-/// The largest frame and message a refused page's connection reads, to end the closing
-/// handshake (what it reads is thrown away).
-pub const REFUSAL_BYTES: usize = 1024;
-
 /// What a request of an open connection is answered while its session cannot be checked.
 pub const UNCHECKED: &str = "the session could not be checked: try again";
-
-/// The token of an upgrade request, and where it was.
-struct Presented {
-    /// The token, when the request holds one that reads as one of the service's.
-    token: Option<String>,
-    /// It was offered as a subprotocol: a browser's request, whose refusal is a close code.
-    by_subprotocol: bool,
-}
-
-/// What the request presents as its token. The header wins: with an `Authorization` header the
-/// subprotocols are not looked at, whether the header reads as a bearer token or not.
-fn presented(headers: &HeaderMap) -> Presented {
-    let mut authorization = headers.get_all(AUTHORIZATION).iter();
-    if let Some(first) = authorization.next() {
-        // two headers: which one is meant is not ours to guess
-        let token = match authorization.next() {
-            None => bearer(first),
-            Some(_) => None,
-        };
-        return Presented {
-            token,
-            by_subprotocol: false,
-        };
-    }
-    let offered: Vec<&str> = headers
-        .get_all(SEC_WEBSOCKET_PROTOCOL)
-        .iter()
-        .filter_map(|value| value.to_str().ok())
-        .collect();
-    // an entry that is a token's, even one that does not read (two of them, bad base64url)
-    let by_subprotocol = offered
-        .iter()
-        .flat_map(|text| text.split(','))
-        .map(|entry| entry.trim_matches([' ', '\t']))
-        .any(|entry| entry.starts_with(TOKEN_SUBPROTOCOL_PREFIX));
-    Presented {
-        token: token_from_subprotocols(&offered).filter(|t| token::looks_like_token(t)),
-        by_subprotocol,
-    }
-}
-
-/// The token of `Authorization: Bearer <token>`.
-fn bearer(value: &HeaderValue) -> Option<String> {
-    let (scheme, token) = value.to_str().ok()?.split_once(' ')?;
-    let token = token.trim();
-    (scheme.eq_ignore_ascii_case("bearer") && token::looks_like_token(token))
-        .then(|| token.to_owned())
-}
 
 pub async fn ws(
     State(state): State<AppState>,
     headers: HeaderMap,
     ws: Result<WebSocketUpgrade, WebSocketUpgradeRejection>,
 ) -> Response {
-    let Presented {
-        token,
-        by_subprotocol,
-    } = presented(&headers);
-    // the token first: without one, the answer is the 401 of every route, whatever else is asked
-    let Some(token) = token else {
-        return refuse(&state, ws, by_subprotocol, Refusal::NotSignedIn);
-    };
-    let token_hash = token::token_hash(&token);
-    let checked = match check(&state, &token_hash).await {
-        Ok(Some(checked)) => checked,
-        Ok(None) => return refuse(&state, ws, by_subprotocol, Refusal::NotSignedIn),
-        Err(Unchecked) => {
-            // the database's error is not logged: it can quote the statement and the token's hash
-            tracing::warn!("a data connection refused: its session could not be checked");
-            return refuse(&state, ws, by_subprotocol, Refusal::Unchecked);
-        }
-    };
-    let user_id = checked.member.user;
-    // the place is held until the connection ends, however it ends; an upgrade that never
-    // completes gives it back when it is dropped
-    let Some(slot) = state.data_connections.open(user_id) else {
-        tracing::info!(user_id, "a data connection refused: too many are open");
-        return refuse(&state, ws, by_subprotocol, Refusal::TooManyConnections);
-    };
-    let ws = match ws {
-        Ok(ws) => ws,
-        Err(_) => {
-            return ApiError::Validation(
-                "GET /ws is a WebSocket: ask for it with an upgrade request".into(),
-            )
-            .into_response();
-        }
-    };
     let limits = state.config.data.served;
-    let session = Session::new(state.clone(), token_hash, checked.expires);
-    // the data API's subprotocol when the front offered it; never the entry a token came in
-    upgrade(ws.protocols([DATA_SUBPROTOCOL]), &limits).on_upgrade(move |socket| async move {
-        let _slot = slot;
-        let served = serve_connection(&state, Axum(socket), &session, limits);
+    let checked_by = state.clone();
+    // the check of the token, and what the connection is served with: its hash, never the token
+    let check = |token: String| async move {
+        if !token::looks_like_token(&token) {
+            return Ok(None);
+        }
+        let token_hash = token::token_hash(&token);
+        match check(&checked_by, &token_hash).await {
+            Ok(checked) => Ok(checked.map(|checked| (checked, token_hash))),
+            Err(Unchecked) => {
+                // the database's error is not logged: it can quote the statement and the hash
+                tracing::warn!("a data connection refused: its session could not be checked");
+                Err(Unchecked)
+            }
+        }
+    };
+    let served = state.clone();
+    let serve = move |accepted: Accepted<(Checked, String)>| async move {
+        let (checked, token_hash) = accepted.caller;
+        let user_id = checked.member.user;
+        let session = Session::new(served.clone(), token_hash, checked.expires);
+        let served = serve_connection(&served, accepted.transport, &session, limits);
         // The reason is the protocol's (a limit, a handshake, a session ended), never a row or
         // a token. It may quote what the client sent (the schema text of its hello):
         // `ServeError` prints such text with control characters escaped and cut short.
@@ -203,7 +114,34 @@ pub async fn ws(
             }
             Err(error) => tracing::info!(user_id, %error, "a data connection ended"),
         }
-    })
+    };
+    // the library's contract of the upgrade (django_orm_bridge's `remote::axum::DataUpgrade`):
+    // where the token is read, the subprotocol, 401/4401, 429/4429, 503/1013; the place among
+    // the user's connections is held until the connection ends, however it ends
+    let an_upgrade = ws.is_ok();
+    let answer = state
+        .data_upgrade
+        .upgrade(
+            &headers,
+            ws,
+            check,
+            &state.data_connections,
+            |(checked, _): &(Checked, String)| checked.member.user,
+            &limits,
+            serve,
+        )
+        .await;
+    // a refusal is the library's status, with the error body of every route
+    match answer.status() {
+        StatusCode::UNAUTHORIZED => ApiError::Unauthorized.into_response(),
+        StatusCode::TOO_MANY_REQUESTS => ApiError::TooManyConnections.into_response(),
+        StatusCode::SERVICE_UNAVAILABLE => ApiError::SessionUnchecked.into_response(),
+        _ if !an_upgrade => ApiError::Validation(
+            "GET /ws is a WebSocket: ask for it with an upgrade request".into(),
+        )
+        .into_response(),
+        _ => answer,
+    }
 }
 
 /// One connection of the data API, served to `caller` (the service gives [`Session`]): the
@@ -223,64 +161,6 @@ pub async fn serve_connection<T: Transport>(
         limits,
     )
     .await
-}
-
-/// Why an upgrade is refused.
-#[derive(Clone, Copy)]
-enum Refusal {
-    /// No token, or one the service does not take: the session is over.
-    NotSignedIn,
-    /// The user holds `DATA_CONNECTIONS_PER_USER` connections already.
-    TooManyConnections,
-    /// The token could not be checked (the database is away): not a refusal of the session.
-    Unchecked,
-}
-
-impl Refusal {
-    /// What a native front reads: the HTTP status (and the error body of every route).
-    fn error(self) -> ApiError {
-        match self {
-            Refusal::NotSignedIn => ApiError::Unauthorized,
-            Refusal::TooManyConnections => ApiError::TooManyConnections,
-            Refusal::Unchecked => ApiError::SessionUnchecked,
-        }
-    }
-
-    /// What a page reads: the close code and the reason.
-    fn close(self) -> (u16, &'static str) {
-        match self {
-            Refusal::NotSignedIn => (SESSION_ENDED, "not signed in"),
-            Refusal::TooManyConnections => (TOO_MANY_CONNECTIONS, "too many connections"),
-            Refusal::Unchecked => (TRY_AGAIN_LATER, "the session could not be checked"),
-        }
-    }
-}
-
-/// An upgrade refused. A native front reads the HTTP status. A page reads none of a WebSocket
-/// that did not open, so its upgrade (`by_subprotocol`) is accepted, the data API's subprotocol
-/// selected as for any front, and closed at once with the refusal's code, before anything of it
-/// is read: nothing of it is served. It holds no place of the user's connections, but one of
-/// [`REFUSALS_AT_ONCE`]; with none left the page gets the status.
-fn refuse(
-    state: &AppState,
-    ws: Result<WebSocketUpgrade, WebSocketUpgradeRejection>,
-    by_subprotocol: bool,
-    refusal: Refusal,
-) -> Response {
-    let (Ok(ws), true) = (ws, by_subprotocol) else {
-        return refusal.error().into_response();
-    };
-    let Some(place) = state.data_refusals.open(()) else {
-        return refusal.error().into_response();
-    };
-    let (code, reason) = refusal.close();
-    ws.protocols([DATA_SUBPROTOCOL])
-        .max_message_size(REFUSAL_BYTES)
-        .max_frame_size(REFUSAL_BYTES)
-        .on_upgrade(move |socket| async move {
-            let _place = place;
-            Axum(socket).close_with(code, reason).await;
-        })
 }
 
 /// The caller of one connection of the data API: [`check`] asked again before each request,
@@ -352,12 +232,6 @@ fn deadline(expires: DateTime) -> Instant {
         .unwrap_or_default();
     Instant::now() + left
 }
-
-/// The check of a session could not be made: the database could not be asked, or its answer
-/// did not read. It carries no text on purpose: a database's error can quote the statement and
-/// its values, so nothing of it goes into an answer or a log.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Unchecked;
 
 /// What a connection learns each time it checks.
 struct Checked {
@@ -505,57 +379,5 @@ pub fn log_store_error(event: &ErrorEvent<'_>) {
             kind,
             "a data request was refused"
         ),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use django_orm_bridge::remote::protocol::token_subprotocol;
-
-    use super::*;
-
-    fn request(authorization: Option<&str>, protocols: Option<&str>) -> Presented {
-        let mut headers = HeaderMap::new();
-        if let Some(value) = authorization {
-            headers.insert(AUTHORIZATION, value.parse().unwrap());
-        }
-        if let Some(value) = protocols {
-            headers.insert(SEC_WEBSOCKET_PROTOCOL, value.parse().unwrap());
-        }
-        presented(&headers)
-    }
-
-    #[test]
-    fn the_header_wins() {
-        let (page, header) = (token::new_token(), token::new_token());
-        let offered = format!("{DATA_SUBPROTOCOL}, {}", token_subprotocol(&page));
-        let both = request(Some(&format!("Bearer {header}")), Some(&offered));
-        assert_eq!(both.token, Some(header));
-        assert!(!both.by_subprotocol);
-        // a header that is no bearer token is still the header: the subprotocol is not read
-        let both = request(Some("Basic dXNlcjpwYXNz"), Some(&offered));
-        assert_eq!(both.token, None);
-        assert!(!both.by_subprotocol);
-    }
-
-    #[test]
-    fn a_browsers_token_is_read_from_the_subprotocols() {
-        let token = token::new_token();
-        let offered = format!("{DATA_SUBPROTOCOL}, {}", token_subprotocol(&token));
-        let page = request(None, Some(&offered));
-        assert_eq!(page.token, Some(token));
-        assert!(page.by_subprotocol);
-        // an entry that does not read as a token is a browser's all the same
-        for offered in [
-            "orm-bridge.token.!, orm-bridge.data.2".to_owned(),
-            format!("{DATA_SUBPROTOCOL}, {}", token_subprotocol("short")),
-        ] {
-            let page = request(None, Some(&offered));
-            assert_eq!(page.token, None, "{offered}");
-            assert!(page.by_subprotocol, "{offered}");
-        }
-        let native = request(None, Some(DATA_SUBPROTOCOL));
-        assert_eq!(native.token, None);
-        assert!(!native.by_subprotocol);
     }
 }
