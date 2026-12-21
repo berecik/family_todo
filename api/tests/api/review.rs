@@ -7,10 +7,15 @@ use std::time::Duration;
 use axum::http::{Method, StatusCode};
 use django_orm_bridge::remote::protocol::PROTOCOL;
 use django_orm_bridge::remote::transport::Transport;
+use django_orm_bridge::remote::{Rate, close};
 use family_todo_models::todos::todo;
 use serde_json::{Value, json};
 
 use crate::support::{TestApp, new_password};
+
+/// `retry_after_ms` of a refusal over a rate of 0: no request ever comes back (2^53 - 1, the
+/// largest number every client reads exactly).
+const NEVER_BACK: u64 = (1 << 53) - 1;
 
 fn not_allowed(label: &str) -> Value {
     json!({"kind": "refused", "message": format!("{label}: not allowed")})
@@ -308,9 +313,8 @@ async fn a_user_holds_at_most_the_configured_data_connections() {
 async fn an_idle_data_connection_is_closed() {
     const IDLE: Duration = Duration::from_secs(2);
     let app = TestApp::start_tuned(|config| {
-        config.data.idle_timeout = IDLE;
         // the busy connection asks as fast as it can, for as long as the other takes to close
-        config.data.requests_burst = 100_000;
+        config.data.served = config.data.served.idle_timeout(IDLE).requests(100_000, 50);
     })
     .await;
     let carl = app.token("carl").await;
@@ -351,6 +355,14 @@ async fn an_idle_data_connection_is_closed() {
         closing["closing"].is_string(),
         "the bridge's closing message: {text}"
     );
+    // then the close frame: the service's own end, 1000 `idle` (a front opens a new connection
+    // at its next call), not a network loss
+    assert!(matches!(idle.socket.recv().await, Ok(None)));
+    let closed = idle.socket.closed_with().expect("a close frame");
+    assert_eq!(
+        (closed.close_code(), closed.close_reason()),
+        (Some(close::NORMAL), Some("idle"))
+    );
     // the one that kept asking is still there
     assert!(asked > 0);
     assert_eq!(busy.ask("count", count).await.unwrap(), json!({"count": 1}));
@@ -359,27 +371,25 @@ async fn an_idle_data_connection_is_closed() {
         family_todo_api::Config::from_lookup(|_| None)
             .unwrap()
             .data
+            .served
             .idle_timeout,
-        Duration::from_secs(300)
+        Some(Duration::from_secs(300))
     );
 }
 
 /// Review, Important 3 (Z3). A connection may send `DATA_REQUESTS_BURST` frames at once; a
-/// request over it is refused with an error to retry after, is not carried out, and the
-/// connection stays.
+/// request over it is refused `rate_limited` with the time to wait (the library's limiter,
+/// `Limits::requests`), is not carried out, and the connection stays.
 ///
 /// The allowance of this test never comes back (a rate of 0, which only code can set), so the
 /// numbers are exact on a machine of any speed: of a burst of 20 the hello took one, 19 requests
-/// are carried out, and every one after is refused. How the allowance comes back with time is
-/// arithmetic, tested at named moments in `api/src/data.rs`; that it does on a real connection
-/// is `the_allowance_of_a_connection_comes_back`.
+/// are carried out, and every one after is refused. That it comes back with time on a real
+/// connection is `the_allowance_of_a_connection_comes_back`.
 #[tokio::test]
 async fn requests_over_the_rate_are_refused_and_the_connection_stays() {
-    let app = TestApp::start_tuned(|config| {
-        config.data.requests_burst = 20;
-        config.data.requests_per_second = 0;
-    })
-    .await;
+    let app =
+        TestApp::start_tuned(|config| config.data.served = config.data.served.requests(20, 0))
+            .await;
     let carl = app.token("carl").await;
     let mut raw = app.raw(&carl).await;
     let secret = app.world.list("Secret");
@@ -402,10 +412,11 @@ async fn requests_over_the_rate_are_refused_and_the_connection_stays() {
         if answer.get("ok").is_some() {
             made.push(id);
         } else {
+            // the library's answer: not carried out, and when to send it again (with a rate
+            // of 0, never: the largest time the wire carries)
             assert_eq!(
                 answer["error"],
-                json!({"kind": "unavailable",
-                       "message": "too many requests on this connection: try again in a moment"}),
+                json!({"kind": "rate_limited", "retry_after_ms": NEVER_BACK}),
                 "{answer}"
             );
             refused.push(id);
@@ -434,13 +445,16 @@ async fn requests_over_the_rate_are_refused_and_the_connection_stays() {
         let answer: Value = serde_json::from_str(&text).unwrap();
         assert_eq!(
             (answer["id"].as_u64(), &answer["error"]["kind"]),
-            (Some(id), &json!("unavailable"))
+            (Some(id), &json!("rate_limited"))
         );
     }
     let defaults = family_todo_api::Config::from_lookup(|_| None).unwrap().data;
     assert_eq!(
-        (defaults.requests_burst, defaults.requests_per_second),
-        (100, 50)
+        defaults.served.rate,
+        Some(Rate {
+            burst: 100,
+            per_second: 50
+        })
     );
 }
 
@@ -449,11 +463,8 @@ async fn requests_over_the_rate_are_refused_and_the_connection_stays() {
 /// out again, however many were refused before (on a fast machine: all of them).
 #[tokio::test]
 async fn the_allowance_of_a_connection_comes_back() {
-    let app = TestApp::start_tuned(|config| {
-        config.data.requests_burst = 1;
-        config.data.requests_per_second = 1;
-    })
-    .await;
+    let app =
+        TestApp::start_tuned(|config| config.data.served = config.data.served.requests(1, 1)).await;
     let carl = app.token("carl").await;
     // the hello took the one frame of the burst
     let mut raw = app.raw(&carl).await;
@@ -531,11 +542,9 @@ async fn frames_over_the_rate_that_cannot_be_answered_close_the_connection_and_r
         json!({"hello": {"protocol": PROTOCOL, "schema": "x"}}).to_string(),
     ] {
         // an allowance that never comes back: the fifth frame is over it on any machine
-        let app = TestApp::start_tuned(|config| {
-            config.data.requests_burst = 4;
-            config.data.requests_per_second = 0;
-        })
-        .await;
+        let app =
+            TestApp::start_tuned(|config| config.data.served = config.data.served.requests(4, 0))
+                .await;
         let carl = app.token("carl").await;
         let mut stream = welcomed(&app, &carl).await;
         // the allowance: the hello was one frame, three requests are left
@@ -557,14 +566,24 @@ async fn frames_over_the_rate_that_cannot_be_answered_close_the_connection_and_r
                 break;
             }
         }
-        let closed = match tokio::time::timeout(Duration::from_secs(5), stream.next()).await {
-            Ok(Some(Ok(Message::Close(frame)))) => frame,
-            Ok(Some(Ok(other))) => panic!("{unanswerable}: answered {other:?}"),
-            Ok(Some(Err(_)) | None) => panic!("{unanswerable}: ended without a close frame"),
-            Err(_) => panic!("{unanswerable}: the connection stayed"),
+        // the library's last word (`closing`), and nothing else, then the close frame
+        let mut said = Vec::new();
+        let closed = loop {
+            match tokio::time::timeout(Duration::from_secs(5), stream.next()).await {
+                Ok(Some(Ok(Message::Close(frame)))) => break frame,
+                Ok(Some(Ok(Message::Text(text)))) => said.push(text.to_string()),
+                Ok(Some(Ok(other))) => panic!("{unanswerable}: answered {other:?}"),
+                Ok(Some(Err(_)) | None) => panic!("{unanswerable}: ended without a close frame"),
+                Err(_) => panic!("{unanswerable}: the connection stayed"),
+            }
         };
+        assert_eq!(said, [r#"{"closing":"over the rate"}"#], "{unanswerable}");
         let frame = closed.expect("a close frame with its code");
-        assert_eq!(u16::from(frame.code), 1008, "{unanswerable}");
+        assert_eq!(
+            (u16::from(frame.code), frame.reason.as_str()),
+            (close::POLICY, "over the rate"),
+            "{unanswerable}"
+        );
         // The connection is closed: the service read its last frame. Nothing was asked of the
         // database for any of them: not the session, not the request.
         assert_eq!(app.statements() - before, 0, "{unanswerable}");
@@ -582,11 +601,8 @@ async fn frames_over_the_rate_that_cannot_be_answered_close_the_connection_and_r
 #[tokio::test]
 async fn frames_over_the_rate_with_an_id_are_refused_and_the_connection_stays() {
     // an allowance that never comes back: every frame after the third is over it
-    let app = TestApp::start_tuned(|config| {
-        config.data.requests_burst = 3;
-        config.data.requests_per_second = 0;
-    })
-    .await;
+    let app =
+        TestApp::start_tuned(|config| config.data.served = config.data.served.requests(3, 0)).await;
     let carl = app.token("carl").await;
     let mut raw = app.raw(&carl).await;
     let count = json!({"model": "todos.Todo", "query": {}});
@@ -613,8 +629,7 @@ async fn frames_over_the_rate_with_an_id_are_refused_and_the_connection_stays() 
         let answer: Value = serde_json::from_str(&text).unwrap();
         assert_eq!(
             answer,
-            json!({"id": frame["id"], "error": {"kind": "unavailable",
-                   "message": "too many requests on this connection: try again in a moment"}}),
+            json!({"id": frame["id"], "error": {"kind": "rate_limited", "retry_after_ms": NEVER_BACK}}),
             "{frame}"
         );
     }
@@ -625,7 +640,7 @@ async fn frames_over_the_rate_with_an_id_are_refused_and_the_connection_stays() 
     );
     // the connection stays: it answers the next frame too (with the refusal: nothing comes back)
     let again = raw.ask("count", count).await.unwrap_err();
-    assert_eq!(again["kind"], "unavailable");
+    assert_eq!(again["kind"], "rate_limited");
 }
 
 /// And under the rate nothing changed: a frame without a readable id is the library's to

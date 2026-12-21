@@ -5,6 +5,7 @@ use std::net::SocketAddr;
 use std::time::Duration;
 
 use axum::http::{HeaderName, HeaderValue};
+use django_orm_bridge::remote::{CONNECTIONS_PER_CALLER, Limits, Rate};
 
 use crate::auth::identity::Providers;
 
@@ -81,37 +82,37 @@ pub struct Config {
     pub data: DataLimits,
 }
 
-/// The limits of the data API, beside the bridge's own (a message of 1 MiB, 32 requests in
-/// flight, 1 000 rows an answer). Each has a variable; the defaults are generous for a person
-/// with a few devices and tabs.
+/// The limits of the data API: what one user may hold, and what `serve` takes per connection
+/// (the bridge's `Limits`: a message of 1 MiB, 32 requests in flight, an answer taken within
+/// 30 s, and the two below). Each has a variable; the defaults are generous for a person with a
+/// few devices and tabs.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DataLimits {
-    /// `DATA_CONNECTIONS_PER_USER`: data connections one user may have open at once. An upgrade
-    /// over it is refused (429 `too_many_connections`); no older connection is closed for it.
+    /// `DATA_CONNECTIONS_PER_USER`: data connections one user may have open at once (the
+    /// bridge's `Connections`). An upgrade over it is refused (429 `too_many_connections`; a
+    /// page's accepted and closed with 4429); no older connection is closed for it.
     pub connections_per_user: usize,
-    /// `DATA_IDLE_TIMEOUT_SECS`: a connection with no request for this long is closed. A front
-    /// opens a new one at its next call.
-    pub idle_timeout: Duration,
-    /// `DATA_REQUESTS_BURST`: requests one connection may send at once, and
-    pub requests_burst: u32,
-    /// `DATA_REQUESTS_PER_SECOND`: how fast that allowance comes back. A request over it is
-    /// refused, retryable; the connection stays. (The variable takes 1 or more; 0, which only
-    /// code can set, means "never": the tests count frames exactly with it.)
-    pub requests_per_second: u32,
+    /// What `serve` is given for each connection:
+    ///
+    /// - `DATA_IDLE_TIMEOUT_SECS` (`Limits::idle_timeout`): a connection with no request for
+    ///   this long is closed, 1000 `idle`. A front opens a new one at its next call.
+    /// - `DATA_REQUESTS_BURST` and `DATA_REQUESTS_PER_SECOND` (`Limits::requests`): requests one
+    ///   connection may send at once, and how fast that allowance comes back. A request over it
+    ///   is answered `rate_limited` with the time to wait, not carried out; the connection stays.
+    ///   (The variable takes 1 or more; a rate of 0, which only code can set, means "never": the
+    ///   tests count frames exactly with it.)
+    pub served: Limits,
 }
 
-pub const DEFAULT_DATA_CONNECTIONS_PER_USER: usize = 8;
-pub const DEFAULT_DATA_IDLE_TIMEOUT: Duration = Duration::from_secs(300);
-pub const DEFAULT_DATA_REQUESTS_BURST: u32 = 100;
-pub const DEFAULT_DATA_REQUESTS_PER_SECOND: u32 = 50;
+pub const DEFAULT_DATA_CONNECTIONS_PER_USER: usize = CONNECTIONS_PER_CALLER;
 
 impl Default for DataLimits {
+    /// The bridge's defaults: 8 connections a user, 100 requests at once and 50 a second, closed
+    /// after 300 s idle.
     fn default() -> Self {
         DataLimits {
             connections_per_user: DEFAULT_DATA_CONNECTIONS_PER_USER,
-            idle_timeout: DEFAULT_DATA_IDLE_TIMEOUT,
-            requests_burst: DEFAULT_DATA_REQUESTS_BURST,
-            requests_per_second: DEFAULT_DATA_REQUESTS_PER_SECOND,
+            served: Limits::default().on_error(crate::data::log_store_error),
         }
     }
 }
@@ -250,27 +251,31 @@ impl Config {
             }
         };
         let defaults = DataLimits::default();
+        let rate = defaults.served.rate.unwrap_or(Rate {
+            burst: 100,
+            per_second: 50,
+        });
+        let idle = defaults
+            .served
+            .idle_timeout
+            .unwrap_or(Duration::from_secs(300));
         let data = DataLimits {
             connections_per_user: whole(
                 "DATA_CONNECTIONS_PER_USER",
                 defaults.connections_per_user as u64,
                 10_000,
             )? as usize,
-            idle_timeout: Duration::from_secs(whole(
-                "DATA_IDLE_TIMEOUT_SECS",
-                defaults.idle_timeout.as_secs(),
-                86_400,
-            )?),
-            requests_burst: whole(
-                "DATA_REQUESTS_BURST",
-                defaults.requests_burst.into(),
-                100_000,
-            )? as u32,
-            requests_per_second: whole(
-                "DATA_REQUESTS_PER_SECOND",
-                defaults.requests_per_second.into(),
-                100_000,
-            )? as u32,
+            served: defaults
+                .served
+                .idle_timeout(Duration::from_secs(whole(
+                    "DATA_IDLE_TIMEOUT_SECS",
+                    idle.as_secs(),
+                    86_400,
+                )?))
+                .requests(
+                    whole("DATA_REQUESTS_BURST", rate.burst.into(), 100_000)? as u32,
+                    whole("DATA_REQUESTS_PER_SECOND", rate.per_second.into(), 100_000)? as u32,
+                ),
         };
         Ok(Config {
             data,

@@ -25,12 +25,12 @@
 //!
 //! **What one user and one connection may take** ([`crate::config::DataLimits`]): a user has at
 //! most so many connections open (the bridge's `Connections`: the next upgrade is refused, 429);
-//! a connection that asks nothing for a while is closed (a front opens another at its next call); a connection that
-//! asks faster than a person does has its requests refused, to retry, and stays. Every frame
-//! counts; one over the rate is never handed to `serve`, and when it has no id to be answered
-//! under, the connection is closed (1008).
+//! `serve` closes a connection that asks nothing for a while (1000 `idle`; a front opens another
+//! at its next call) and refuses the requests of one that asks faster than a person does
+//! (`rate_limited`, with the time to wait; the connection stays). Every frame counts; one over
+//! the rate is never carried out, and when it has no id to be answered under, the connection is
+//! closed (1008).
 
-use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
 use axum::extract::State;
@@ -42,9 +42,8 @@ use axum::http::header::{AUTHORIZATION, SEC_WEBSOCKET_PROTOCOL};
 use axum::response::{IntoResponse, Response};
 use chrono::Utc;
 use django_orm_bridge::remote::close::SESSION_ENDED;
-use django_orm_bridge::remote::protocol::{self, WireError};
 use django_orm_bridge::remote::transport::{Transport, TransportError};
-use django_orm_bridge::remote::{Caller, Ending, Limits, Verdict, serve_with};
+use django_orm_bridge::remote::{Caller, Ending, ErrorEvent, Verdict, serve_with};
 use django_orm_bridge::types::DateTime;
 use django_orm_bridge::{BridgeModel, StoreError};
 use family_todo_models::accounts::auth_token;
@@ -59,7 +58,6 @@ use tokio::time::Instant;
 
 use crate::AppState;
 use crate::auth::{self, token};
-use crate::config::DataLimits;
 use crate::error::{ApiError, store_error_kind};
 use crate::policy::{Member, MemberFamily};
 
@@ -67,9 +65,6 @@ use crate::policy::{Member, MemberFamily};
 pub const PROTOCOL: &str = "family-todo.data.v1";
 /// Before the token, in the subprotocol a browser offers it as.
 pub const TOKEN_PROTOCOL_PREFIX: &str = "family-todo.token.";
-/// The close code of a connection that sent, over its rate, a frame that cannot be answered
-/// (RFC 6455: policy violation).
-pub const POLICY_VIOLATION: u16 = 1008;
 /// The close code of a connection that sent a binary frame (RFC 6455: unsupported data).
 const UNSUPPORTED_DATA: u16 = 1003;
 /// The close code of a connection that sent a message over the WebSocket's limit (RFC 6455).
@@ -78,10 +73,6 @@ const MESSAGE_TOO_BIG: u16 = 1009;
 pub const UNCHECKED: &str = "the session could not be checked: try again";
 /// How long a close waits for the peer's own close frame.
 const CLOSE_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
-/// What a request over the connection's rate is answered: `unavailable`, the kind a front
-/// retries, with these words (the fronts' provider knows them: `front/provider/src/remote.rs`).
-pub const TOO_MANY_REQUESTS: &str = "too many requests on this connection: try again in a moment";
-
 /// The token of the upgrade request, if it holds something that can be one.
 fn presented(headers: &HeaderMap) -> Option<&str> {
     let bearer = headers
@@ -116,7 +107,6 @@ pub async fn ws(
         Err(Unchecked) => return Err(ApiError::Internal),
     };
     let user_id = checked.member.user;
-    let limits = state.config.data;
     // counted from here (the bridge's `Connections`): the place is held until the connection
     // ends, however it ends; an upgrade that never completes gives it back when it is dropped
     let open = state.data_connections.open(user_id).ok_or_else(|| {
@@ -127,20 +117,13 @@ pub async fn ws(
         ApiError::Validation("GET /ws is a WebSocket: ask for it with an upgrade request".into())
     })?;
     let session = Session::new(state.clone(), token_hash, checked.expires);
-    // 0.6's `Limits::default()` has a rate of its own: the configured one, as the connection's
-    let served = Limits::default()
-        .idle_timeout(limits.idle_timeout)
-        .requests(limits.requests_burst, limits.requests_per_second);
+    let served = state.config.data.served;
     Ok(upgrade
         .protocols([PROTOCOL])
         .max_message_size(2 * served.message_bytes)
         .on_upgrade(move |socket| async move {
             let _open = open;
-            let guarded = Guarded {
-                socket,
-                refusals: VecDeque::new(),
-                allowance: Allowance::new(limits),
-            };
+            let guarded = Guarded { socket };
             let store = &*state.store;
             match serve_with(guarded, store, &Models, &*state.data, &session, served).await {
                 Ok(()) => tracing::debug!(user_id, "a data connection ended"),
@@ -361,64 +344,9 @@ async fn check(state: &AppState, token_hash: &str) -> Result<Option<Checked>, Un
     Ok(Some(Checked { member, expires }))
 }
 
-/// The requests a connection may still send: [`DataLimits::requests_burst`] at once, coming
-/// back at [`DataLimits::requests_per_second`].
-struct Allowance {
-    left: f64,
-    most: f64,
-    per_second: f64,
-    at: Instant,
-}
-
-impl Allowance {
-    fn new(limits: DataLimits) -> Allowance {
-        Allowance {
-            left: f64::from(limits.requests_burst),
-            most: f64::from(limits.requests_burst),
-            per_second: f64::from(limits.requests_per_second),
-            at: Instant::now(),
-        }
-    }
-
-    /// Takes one frame of the allowance, if one is left.
-    fn take(&mut self) -> bool {
-        self.take_at(Instant::now())
-    }
-
-    /// [`Allowance::take`] at the moment `now` (the tests give their own moments).
-    fn take_at(&mut self, now: Instant) -> bool {
-        let back = now.duration_since(self.at).as_secs_f64() * self.per_second;
-        self.left = (self.left + back).min(self.most);
-        self.at = now;
-        if self.left < 1.0 {
-            return false;
-        }
-        self.left -= 1.0;
-        true
-    }
-}
-
-/// axum's WebSocket as the bridge's `Transport`, which lets a request through only while the
-/// connection's allowance lasts.
+/// axum's WebSocket as the bridge's `Transport`.
 struct Guarded {
     socket: WebSocket,
-    /// The answers to requests over the allowance, not yet sent. Kept here, so that a `recv`
-    /// dropped while one is sent loses nothing (`serve` drops a pending `recv` to send).
-    refusals: VecDeque<String>,
-    allowance: Allowance,
-}
-
-/// The answer to the request `id` that came over the connection's rate: `unavailable`, in the
-/// bridge's own form of a response.
-fn refusal(id: u64) -> Option<String> {
-    let error = WireError::Unavailable {
-        message: TOO_MANY_REQUESTS.to_owned(),
-    };
-    serde_json::to_string(&protocol::Response {
-        id,
-        result: Err(error),
-    })
-    .ok()
 }
 
 impl Transport for Guarded {
@@ -429,19 +357,12 @@ impl Transport for Guarded {
 
     async fn recv(&mut self) -> Result<Option<String>, TransportError> {
         loop {
-            // an answer of this connection's own first: it stays in the queue until it is sent
-            while let Some(answer) = self.refusals.front() {
-                let sent = self.socket.send(Message::Text(answer.clone().into())).await;
-                sent.map_err(|e| TransportError::new(e.to_string()))?;
-                self.refusals.pop_front();
-            }
-            // cancel-safe: one `recv` of the socket per step
-            let text = match self.socket.recv().await {
-                None | Some(Ok(Message::Close(_))) => return Ok(None),
-                Some(Ok(Message::Text(text))) => text.to_string(),
+            return match self.socket.recv().await {
+                None | Some(Ok(Message::Close(_))) => Ok(None),
+                Some(Ok(Message::Text(text))) => Ok(Some(text.to_string())),
                 Some(Ok(Message::Binary(_))) => {
                     self.close_with(UNSUPPORTED_DATA, "a binary message").await;
-                    return Err(TransportError::new("a binary message"));
+                    Err(TransportError::new("a binary message"))
                 }
                 Some(Ok(_)) => continue, // ping, pong
                 Some(Err(e)) => {
@@ -449,30 +370,9 @@ impl Transport for Guarded {
                     if e.to_string().contains("too long") {
                         self.close_with(MESSAGE_TOO_BIG, "message too large").await;
                     }
-                    return Err(TransportError::new(e.to_string()));
+                    Err(TransportError::new(e.to_string()))
                 }
             };
-            // The allowance is taken for EVERY frame, whatever it holds. A frame over it is
-            // never handed to `serve`: not checked, not carried out.
-            if self.allowance.take() {
-                return Ok(Some(text));
-            } else if let Some(answer) = protocol::request_id(&text).and_then(refusal) {
-                // the id exactly as `serve` reads it
-                // it has an id: answered "try again", and the connection stays
-                self.refusals.push_back(answer);
-            } else {
-                // No id to answer under, so nothing can be said about it on this connection;
-                // dropping it silently would leave an honest client waiting for its timeout.
-                tracing::info!(
-                    "a data connection closed: over its rate with a frame without an id"
-                );
-                self.close_with(
-                    POLICY_VIOLATION,
-                    "too many frames, and one without a request id",
-                )
-                .await;
-                return Ok(None);
-            }
         }
     }
 
@@ -484,7 +384,7 @@ impl Transport for Guarded {
     /// `RemoteStore::closed_with`), then the peer's own close, at most [`CLOSE_WAIT`], so that
     /// the connection ends by the closing handshake and not by a reset. `serve` calls it with
     /// its own ends (1000 `idle`, 1008, 1009, and 4401 when the session ended); this connection
-    /// with [`POLICY_VIOLATION`], 1003 and 1009.
+    /// with 1003 and 1009.
     async fn close_with(&mut self, code: u16, reason: &str) {
         let reason: String = reason.chars().take(100).collect();
         let frame = CloseFrame {
@@ -498,47 +398,23 @@ impl Transport for Guarded {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use std::time::Duration;
-
-    use super::*;
-
-    fn allowance(burst: u32, per_second: u32) -> (Allowance, Instant) {
-        let limits = DataLimits {
-            requests_burst: burst,
-            requests_per_second: per_second,
-            ..DataLimits::default()
-        };
-        let allowance = Allowance::new(limits);
-        let start = allowance.at;
-        (allowance, start)
-    }
-
-    /// The arithmetic of the rate, at moments the test names: no clock of the machine is read.
-    #[test]
-    fn the_allowance_is_the_burst_at_once_and_comes_back_at_the_rate_up_to_the_burst() {
-        let (mut allowance, start) = allowance(5, 10);
-        let at = |millis: u64| start + Duration::from_millis(millis);
-        // the burst, at one moment, and not one more
-        assert_eq!((0..8).filter(|_| allowance.take_at(at(0))).count(), 5);
-        // 10 a second: nothing after 99 ms, one after 100 ms, and only that one
-        assert!(!allowance.take_at(at(99)));
-        assert!(allowance.take_at(at(100)));
-        assert!(!allowance.take_at(at(100)));
-        // 250 ms later two and a half came back: two are taken, the half stays for later
-        assert_eq!((0..5).filter(|_| allowance.take_at(at(350))).count(), 2);
-        assert!(allowance.take_at(at(400)));
-        // a long pause gives the burst back, never more
-        assert_eq!((0..50).filter(|_| allowance.take_at(at(60_000))).count(), 5);
-    }
-
-    /// A rate of nothing (the tests' way to count frames exactly): what is used never comes back.
-    #[test]
-    fn an_allowance_that_does_not_come_back() {
-        let (mut allowance, start) = allowance(3, 0);
-        let later = start + Duration::from_secs(86_400);
-        assert_eq!((0..10).filter(|_| allowance.take_at(later)).count(), 3);
-        assert!(!allowance.take_at(later + Duration::from_secs(86_400)));
+/// The operator's hook of the data API (`Limits::on_error`): every error of a request, before it
+/// is reduced for the wire, logged by its kind and its numbers only. Never its text: a store's
+/// error can quote a statement and the values of a row.
+pub fn log_store_error(event: &ErrorEvent<'_>) {
+    let kind = store_error_kind(event.error);
+    match event.error {
+        StoreError::Backend(_) => tracing::error!(
+            connection = event.connection,
+            request = event.request,
+            kind,
+            "a data request failed"
+        ),
+        _ => tracing::debug!(
+            connection = event.connection,
+            request = event.request,
+            kind,
+            "a data request was refused"
+        ),
     }
 }
