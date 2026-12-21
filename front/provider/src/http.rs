@@ -159,9 +159,10 @@ fn failure(response: Response) -> Failure {
 }
 
 /// Refuses a base URL over which a password would travel in clear text: https, or http to
-/// this machine only (loopback, and `10.0.2.2`, an Android emulator's name for its host). The
-/// platforms' own rules (iOS ATS, Android's cleartext policy) do not see a Rust client, so a
-/// phone would otherwise send it without any warning.
+/// this machine only (loopback; on Android also `10.0.2.2`, an emulator's name for its host,
+/// which anywhere else is an ordinary private address). The platforms' own rules (iOS ATS,
+/// Android's cleartext policy) do not see a Rust client, so a phone would otherwise send it
+/// without any warning.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn no_clear_text(base_url: &str) -> Result<(), String> {
     let refused =
@@ -169,7 +170,9 @@ pub fn no_clear_text(base_url: &str) -> Result<(), String> {
     let url = reqwest::Url::parse(base_url).map_err(|_| refused())?;
     let host = url.host_str().unwrap_or("").trim_matches(['[', ']']);
     let local = match host.parse::<std::net::IpAddr>() {
-        Ok(std::net::IpAddr::V4(ip)) => ip.is_loopback() || ip.octets() == [10, 0, 2, 2],
+        Ok(std::net::IpAddr::V4(ip)) => {
+            ip.is_loopback() || cfg!(target_os = "android") && ip.octets() == [10, 0, 2, 2]
+        }
         Ok(std::net::IpAddr::V6(ip)) => ip.is_loopback(),
         Err(_) => host == "localhost",
     };
@@ -278,6 +281,24 @@ mod tests {
             };
             assert_eq!(failure(bare).kind, FailureKind::Unreachable, "{status}");
         }
+    }
+
+    /// Review of Task 19 (M8): http is taken to this machine only, and `10.0.2.2` is this
+    /// machine only on Android (an emulator's host); elsewhere it is a LAN address.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn clear_text_only_to_this_machine() {
+        for local in ["http://127.0.0.1:8088", "http://localhost/api", "http://[::1]:8088"] {
+            assert!(no_clear_text(local).is_ok(), "{local}");
+        }
+        assert!(no_clear_text("https://todo.example.org/api").is_ok());
+        for remote in ["http://todo.example.org", "http://192.168.1.2:8088", "ftp://127.0.0.1"] {
+            assert!(no_clear_text(remote).is_err(), "{remote}");
+        }
+        assert_eq!(
+            no_clear_text("http://10.0.2.2:8088").is_ok(),
+            cfg!(target_os = "android")
+        );
     }
 
     #[test]
