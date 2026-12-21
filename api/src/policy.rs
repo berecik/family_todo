@@ -310,6 +310,24 @@ impl<S: Store> Ruled<'_, S> {
     }
 }
 
+/// What the bulk check reads of each locked todo: its key, its list and its assignee. A row
+/// whose keys do not read is refused, never written unchecked.
+fn bulk_rows(rows: &[Value]) -> Result<Vec<(i64, i64, Option<i32>)>, StoreError> {
+    rows.iter()
+        .map(|row| {
+            let assignee = match row.get("assigned_to_id") {
+                Some(Value::Null) => Some(None),
+                Some(other) => other.as_i64().and_then(|u| i32::try_from(u).ok()).map(Some),
+                None => None,
+            };
+            match (row["id"].as_i64(), row["list_id"].as_i64(), assignee) {
+                (Some(id), Some(list), Some(assignee)) => Ok((id, list, assignee)),
+                _ => Err(not_allowed(todo::Model::LABEL)),
+            }
+        })
+        .collect()
+}
+
 /// The rows whose keys are `pks`, and no other.
 fn by_keys<M: BridgeModel>(pks: Vec<M::Pk>) -> Result<Query<M>, StoreError> {
     let keys = pks.iter().map(json).collect::<Vec<_>>();
@@ -387,19 +405,7 @@ impl<S: Store> Store for Ruled<'_, S> {
                 // the rows taken locked, all checked at once, and ONLY those written: a row that
                 // matches the query only after this list is not this call's
                 let rows = self.store.list(query.select_for_update()).await?;
-                let stored: Vec<(i64, i64, Option<i32>)> = rows
-                    .iter()
-                    .filter_map(|row| {
-                        let row = json(row);
-                        Some((
-                            row["id"].as_i64()?,
-                            row["list_id"].as_i64()?,
-                            row["assigned_to_id"]
-                                .as_i64()
-                                .and_then(|u| i32::try_from(u).ok()),
-                        ))
-                    })
-                    .collect();
+                let stored = bulk_rows(&rows.iter().map(json).collect::<Vec<_>>())?;
                 self.bulk_changed(&stored, write).await?;
                 let checked = rows.iter().map(BridgeModel::pk).collect();
                 return self
@@ -538,5 +544,30 @@ mod tests {
     #[test]
     fn the_policy_can_be_served_with_the_models() {
         data().check_served(&Models).unwrap();
+    }
+
+    /// Review of Task 20 (Minor 6): a row whose keys do not read is refused, never written
+    /// unchecked.
+    #[test]
+    fn a_bulk_row_whose_keys_do_not_read_is_refused() {
+        let good = serde_json::json!({"id": 5, "list_id": 10, "assigned_to_id": 3});
+        let none = serde_json::json!({"id": 6, "list_id": 10, "assigned_to_id": null});
+        assert_eq!(
+            bulk_rows(&[good.clone(), none]).unwrap(),
+            vec![(5, 10, Some(3)), (6, 10, None)]
+        );
+        for bad in [
+            serde_json::json!({"id": "5", "list_id": 10, "assigned_to_id": null}),
+            serde_json::json!({"id": 5, "list_id": null, "assigned_to_id": null}),
+            serde_json::json!({"id": 5, "list_id": 10}),
+            serde_json::json!({"id": 5, "list_id": 10, "assigned_to_id": "x"}),
+            serde_json::json!({"id": 5, "list_id": 10, "assigned_to_id": 9_999_999_999_i64}),
+        ] {
+            let refused = bulk_rows(&[good.clone(), bad.clone()]);
+            assert!(
+                matches!(refused, Err(StoreError::Refused(_))),
+                "{bad}: {refused:?}"
+            );
+        }
     }
 }
