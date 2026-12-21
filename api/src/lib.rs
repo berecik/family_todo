@@ -217,13 +217,36 @@ fn cors(config: &Config) -> Option<CorsLayer> {
     )
 }
 
+/// Why the service does not start. **Nothing of the driver's error is kept**: for an address it
+/// cannot parse its text is the whole address, password and all, and this error is logged. What
+/// went wrong is told by the kind of the driver's error alone, as the bridge's `rust-api`
+/// scaffold does.
 #[derive(Debug, thiserror::Error)]
 pub enum StartupError {
-    #[error("cannot connect to the database: {0}")]
-    Connect(sea_orm::DbErr),
-    /// The database's applied Django migrations are not the ones `models_rs` was generated from.
-    #[error("{0}")]
+    #[error(
+        "DATABASE_URL cannot be parsed: a postgres:// address, the user and the password \
+         percent-encoded"
+    )]
+    Unparsable,
+    #[error(
+        "the database cannot be reached: the host, the port, the user and the password of \
+         DATABASE_URL (a blank or a % in the password is percent-encoded too)"
+    )]
+    Unreachable,
+    /// The database's applied Django migrations are not the ones `models_rs` was generated from
+    /// (or could not be read: then the driver's text is left out too).
+    #[error("{}", schema_text(.0))]
     Schema(django_orm_bridge::BridgeError),
+}
+
+/// What is said of the schema check: its own text (migration names), never the driver's.
+fn schema_text(error: &django_orm_bridge::BridgeError) -> String {
+    match error {
+        django_orm_bridge::BridgeError::Db(_) => {
+            "the database's applied migrations could not be read".to_owned()
+        }
+        other => other.to_string(),
+    }
 }
 
 /// Connects to `database_url` and refuses a database whose applied Django migrations are not
@@ -242,7 +265,10 @@ pub async fn connect_counted(
     options.sqlx_logging(false);
     let mut db = sea_orm::Database::connect(options)
         .await
-        .map_err(StartupError::Connect)?;
+        .map_err(|error| match error {
+            sea_orm::DbErr::Conn(sea_orm::RuntimeErr::Internal(_)) => StartupError::Unparsable,
+            _ => StartupError::Unreachable,
+        })?;
     django_orm_bridge::ensure_schema(&db, &family_todo_models::SCHEMA_VERSION)
         .await
         .map_err(StartupError::Schema)?;
