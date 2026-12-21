@@ -58,7 +58,9 @@ use django_orm_bridge::remote::protocol::{
     DATA_SUBPROTOCOL, TOKEN_SUBPROTOCOL_PREFIX, token_from_subprotocols,
 };
 use django_orm_bridge::remote::transport::Transport;
-use django_orm_bridge::remote::{Caller, Ending, ErrorEvent, ServeError, Verdict, serve_with};
+use django_orm_bridge::remote::{
+    Caller, Ending, ErrorEvent, Limits, ServeError, Verdict, serve_with,
+};
 use django_orm_bridge::types::DateTime;
 use django_orm_bridge::{BridgeModel, StoreError};
 use family_todo_models::accounts::auth_token;
@@ -74,7 +76,7 @@ use tokio::time::Instant;
 use crate::AppState;
 use crate::auth::{self, token};
 use crate::error::{ApiError, store_error_kind};
-use crate::policy::{Member, MemberFamily};
+use crate::policy::{Member, MemberFamily, Ruled};
 
 /// How many refusals of a page may be under way at once: each is a WebSocket accepted only to
 /// be closed, held for at most twice `remote::axum::CLOSE_WAIT`. Over it a page is answered
@@ -180,14 +182,7 @@ pub async fn ws(
     // the data API's subprotocol when the front offered it; never the entry a token came in
     upgrade(ws.protocols([DATA_SUBPROTOCOL]), &limits).on_upgrade(move |socket| async move {
         let _slot = slot;
-        let served = serve_with(
-            Axum(socket),
-            &*state.store,
-            &Models,
-            &*state.data,
-            &session,
-            limits,
-        );
+        let served = serve_connection(&state, Axum(socket), &session, limits);
         // The reason is the protocol's (a limit, a handshake, a session ended), never a row or
         // a token. It may quote what the client sent (the schema text of its hello):
         // `ServeError` prints such text with control characters escaped and cut short.
@@ -210,6 +205,25 @@ pub async fn ws(
             Err(error) => tracing::info!(user_id, %error, "a data connection ended"),
         }
     })
+}
+
+/// One connection of the data API, served to `caller` (the service gives [`Session`]): the
+/// models, under the policy, on the service's store as the data API serves it ([`Ruled`]).
+pub async fn serve_connection<T: Transport>(
+    state: &AppState,
+    transport: T,
+    caller: &impl Caller<Member>,
+    limits: Limits,
+) -> Result<(), ServeError> {
+    serve_with(
+        transport,
+        &Ruled::new(&*state.store),
+        &Models,
+        &*state.data,
+        caller,
+        limits,
+    )
+    .await
 }
 
 /// Why an upgrade is refused.
