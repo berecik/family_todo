@@ -9,8 +9,8 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 import 'views.dart';
 
-/// A session begun (`Account::begin`): who is signed in, and what the invitation link that
-/// waited for this sign-in offers.
+/// A session welcomed (`DataSession::welcome`): who is signed in, and what the invitation link
+/// that waited for this sign-in offers.
 class Session {
   final SessionUser user;
 
@@ -60,7 +60,7 @@ class SignInNonce {
 
 /// What a login or a sign-in gives: the token, to keep in the platform's secure storage, and when
 /// it expires (Django's text). Nobody is signed in by it yet: the front starts the session with
-/// the token (`start(token)` of its data root) and then `Account::begin` with it.
+/// the token (`start(token)` of its data root) and then asks the session's `welcome`.
 class SignedIn {
   final String token;
   final String expires;

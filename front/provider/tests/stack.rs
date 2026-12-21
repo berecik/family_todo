@@ -1,10 +1,9 @@
 //! The provider against the real stack (PostgreSQL, the Django seed, the Rust service), with the
 //! real transport: the generated `Data` on the bridge's WebSocket (the library's contract: the
-//! data subprotocol, the token in `Authorization: Bearer`) and `Account` on the service's
-//! endpoints. Run through `front/scripts/with-stack.sh` (`make front-test-stack`), which gives
+//! data subprotocol, the token in `Authorization: Bearer`) with the own functions of
+//! `custom/app.rs` on the service's endpoints. Run through `front/scripts/with-stack.sh` (`make front-test-stack`), which gives
 //! FRONT_API_URL, DEMO_USER and DEMO_PASSWORD.
 
-use family_todo_front::custom::app::Account;
 use family_todo_front::session::{Session, SignInNonce};
 use family_todo_front::views::{FamilyPeople, InvitationOffer, Joined, SessionUser, SignInConfig};
 use family_todo_front::{
@@ -23,14 +22,13 @@ fn filtered(field: &str, value: i64) -> String {
         .to_string()
 }
 
-/// What a front holds: its `Account` and its one `Data`, on the data API the account names.
-/// Every call takes the session when it is made.
+/// What a front holds: its one `Data` (`Data::connect`: the data API and the endpoints beside
+/// it). Every call takes the session when it is made.
 struct Provider {
-    account: Account,
     data: Data,
 }
 
-/// A sign-in, as a front keeps it: the token, and the begun session.
+/// A sign-in, as a front keeps it: the token, and the welcomed session.
 struct Signed {
     token: String,
     user: SessionUser,
@@ -49,22 +47,18 @@ impl std::fmt::Debug for Signed {
 
 impl Provider {
     fn open(url: String) -> Answer<Provider> {
-        let account = Account::open(url)?;
-        let data = Data::open(account.data_url())?;
-        Ok(Provider { account, data })
+        Ok(Provider {
+            data: Data::connect(url)?,
+        })
     }
 
     async fn begin(&self, token: String) -> Answer<Signed> {
         self.data.start(Some(token.clone()));
-        let session = self.data.session();
         let Session {
             user,
             offer,
             invitation_error,
-        } = self
-            .account
-            .begin(&self.data, &session, token.clone())
-            .await?;
+        } = self.data.session().welcome().await?;
         Ok(Signed {
             token,
             user,
@@ -74,7 +68,7 @@ impl Provider {
     }
 
     async fn login(&self, user: String, password: String) -> Answer<Signed> {
-        let signed = self.account.login(user, password).await?;
+        let signed = self.data.login(user, password).await?;
         self.begin(signed.token).await
     }
 
@@ -84,7 +78,7 @@ impl Provider {
         token: String,
         nonce: Option<String>,
     ) -> Answer<Signed> {
-        let signed = self.account.sign_in_with(provider, token, nonce).await?;
+        let signed = self.data.sign_in_with(provider, token, nonce).await?;
         self.begin(signed.token).await
     }
 
@@ -93,35 +87,35 @@ impl Provider {
     }
 
     async fn refresh(&self) -> Answer<SessionUser> {
-        self.account.me(&self.data, &self.data.session()).await
+        self.data.session().me().await
     }
 
     async fn logout(&self) -> Answer<()> {
         let session = self.data.session();
         self.data.end();
-        self.account.logout(&session).await
+        session.logout().await
     }
 
     async fn sign_in_config(&self) -> Answer<SignInConfig> {
-        self.account.sign_in_config().await
+        self.data.sign_in_config().await
     }
 
     fn new_nonce(&self) -> Answer<SignInNonce> {
-        self.account.new_nonce()
+        Data::new_nonce()
     }
 
     async fn families(&self) -> Answer<Vec<FamilyView>> {
-        self.data.session().family_list("{}".to_owned()).await
+        self.data.session().list_family("{}".to_owned()).await
     }
 
     async fn lists(&self, family: i64) -> Answer<Vec<TodoListView>> {
         let session = self.data.session();
-        session.todo_list_list(filtered("family_id", family)).await
+        session.list_todo_list(filtered("family_id", family)).await
     }
 
     async fn todos(&self, list: i64) -> Answer<Vec<TodoView>> {
         let session = self.data.session();
-        session.todo_list(filtered("list_id", list)).await
+        session.list_todo(filtered("list_id", list)).await
     }
 
     async fn add_todo(&self, list: i64, title: String) -> Answer<TodoView> {
@@ -137,16 +131,15 @@ impl Provider {
             done: Some(done),
             ..Default::default()
         };
-        self.data.session().todo_update(id, changes).await
+        self.data.session().update_todo(id, changes).await
     }
 
     async fn delete_todo(&self, id: i64) -> Answer<i64> {
-        self.data.session().todo_delete(id).await
+        self.data.session().delete_todo(id).await
     }
 
     async fn people(&self, family: i64) -> Answer<FamilyPeople> {
-        let session = self.data.session();
-        self.account.people(&self.data, &session, family).await
+        self.data.session().people(family).await
     }
 
     async fn invite(
@@ -155,46 +148,31 @@ impl Provider {
         email: String,
         role: Option<String>,
     ) -> Answer<FamilyPeople> {
-        let session = self.data.session();
-        self.account
-            .invite(&self.data, &session, family, email, role)
-            .await
+        self.data.session().invite(family, email, role).await
     }
 
     async fn revoke_invitation(&self, family: i64, id: i64) -> Answer<FamilyPeople> {
-        let session = self.data.session();
-        self.account
-            .revoke_invitation(&self.data, &session, family, id)
-            .await
+        self.data.session().revoke_invitation(family, id).await
     }
 
     async fn open_invitation(&self, link: String) -> Answer<Option<InvitationOffer>> {
-        let session = self.data.session();
-        self.account
-            .open_invitation(&self.data, &session, link)
-            .await
+        self.data.session().open_invitation(link).await
     }
 
     async fn accept_invitation(&self, offer_id: String) -> Answer<Joined> {
-        let session = self.data.session();
-        self.account
-            .accept_invitation(&self.data, &session, offer_id)
-            .await
+        self.data.session().accept_invitation(offer_id).await
     }
 
     fn decline_invitation(&self) {
-        self.account.decline_invitation();
+        self.data.decline_invitation();
     }
 
     fn has_pending_invitation(&self) -> bool {
-        self.account.has_pending_invitation()
+        self.data.has_pending_invitation()
     }
 
     async fn leave_family(&self, family: i64) -> Answer<()> {
-        let session = self.data.session();
-        self.account
-            .leave_family(&self.data, &session, family)
-            .await
+        self.data.session().leave_family(family).await
     }
 }
 

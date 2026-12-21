@@ -5,8 +5,8 @@
 //! - its data API: the bridge's real `serve`, under a policy like the service's, over a
 //!   loopback transport, on a store that does what the database does (defaults, `open_count`,
 //!   the cascade, the title's constraint), refusing an upgrade and closing a connection as the
-//!   service does (401, 429, 503; 4401, 1000, 1008, 1009). `AppConnect` connects to it when
-//!   `Data::open` is given the address it was registered under ([`FakeService::register`]).
+//!   service does (401, 429, 503; 4401, 1000, 1008, 1009). [`FakeService::data`] is a front's
+//!   `Data` on it (`Data::open_with` of `AppConnect::stand_in`, the endpoints held).
 //!
 //! So the whole provider, the generated `Data` on its `SessionStore` included, runs against it
 //! without a socket. And the rows in memory of `Data::in_memory`: [`fixture`].
@@ -551,25 +551,18 @@ fn policy() -> Policy<Caller> {
         .readonly_fields::<todo::Model>(["created", "updated"])
 }
 
-/// The stand-ins `AppConnect` reaches, by the address each was registered under.
-static REGISTERED: Mutex<Vec<(String, Arc<FakeService>)>> = Mutex::new(Vec::new());
-
-/// The stand-in registered under `url`, for `AppConnect::new`.
-pub fn fake_at(url: &str) -> Option<Arc<FakeService>> {
-    let registered = REGISTERED.lock().unwrap_or_else(|e| e.into_inner());
-    registered
-        .iter()
-        .find(|(at, _)| at == url)
-        .map(|(_, fake)| fake.clone())
-}
-
 impl FakeService {
-    /// An address of its data API for `Data::open` (a loopback address: `AppConnect` takes it).
-    pub fn register(&self) -> String {
-        let mut registered = REGISTERED.lock().unwrap_or_else(|e| e.into_inner());
-        let url = format!("ws://127.0.0.1:9/fake-{}/ws", registered.len());
-        registered.push((url.clone(), Arc::new(self.clone())));
-        url
+    /// A front's `Data` on this stand-in: its data API through `AppConnect::stand_in`
+    /// (`Data::open_with`), and its endpoints held as the account side (`Data::hold`), as
+    /// `Data::connect` holds them for the real service.
+    pub fn data(&self) -> crate::generated::data::Data {
+        let data = crate::generated::data::Data::open_with(
+            crate::custom::connect::AppConnect::stand_in(self.clone()),
+        );
+        let http = crate::http::AppHttp::StandIn(self.clone());
+        data.hold(crate::account::Accounts::new("http://service/", http))
+            .expect("held once");
+        data
     }
 
     /// `verify` of `AppConnect`: `GET /me` with the token, as the service answers it.

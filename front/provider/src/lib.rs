@@ -2,7 +2,7 @@
 //!
 //! ```text
 //! React (front/web)      wasm-bindgen + tsify   \
-//!                                                 >  Data (generated) + Account (custom)  ->  models_rs
+//!                                                 >  Data (generated) + own functions (custom)  ->  models_rs
 //! Flutter (front/mobile) flutter_rust_bridge    /           |
 //!                                                     SessionStore  <-  the service's data API
 //! ```

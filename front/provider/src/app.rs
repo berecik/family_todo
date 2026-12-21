@@ -3,59 +3,24 @@
 //! given: the session's store of the service, or rows in memory. Nothing here knows a URL, and
 //! no value of a decorated member is computed here: each is read from the generated member.
 
-// See views.rs: values only go out, and cannot fail to serialise.
-#![cfg_attr(target_arch = "wasm32", allow(deprecated))]
-
 use django_orm_bridge::Store;
 use family_todo_models::auth::user;
 use family_todo_models::families::family::{self, FamilyLike};
 use family_todo_models::families::membership::MembershipShared;
-use family_todo_models::todos::todo::{self, TodoShared};
-use serde::{Deserialize, Serialize};
+use family_todo_models::todos::todo;
 
 use crate::generated::error::{ErrorKind, ProviderError};
 use crate::views::{FamilyPeople, InvitationState, Member};
 
-/// What Django's rule says of a title somebody typed (`backend/todos/titles.py`): the title as
-/// it is stored (`cleaned_title`), and why it cannot be (`title_problem` of that title), in
-/// words to show. Both are the generated `@shared` members of `Todo`, asked of a row with the
-/// typed title, exactly as Django's `clean()` asks them: nothing of the rule is written here.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(target_arch = "wasm32", derive(tsify::Tsify))]
-#[cfg_attr(target_arch = "wasm32", tsify(into_wasm_abi))]
-pub struct TitleCheck {
-    pub cleaned: String,
-    pub problem: Option<String>,
-}
-
-/// A todo with nothing but `title`: what the generated members are asked of.
-fn titled(title: String) -> todo::Model {
-    todo::Model {
-        id: 0,
-        list_id: 0,
-        title,
-        done: false,
-        due: None,
-        assigned_to_id: None,
-        created_by_id: None,
-        created: Default::default(),
-        updated: Default::default(),
-    }
-}
-
-/// Django's rule of a todo's title, of what somebody typed ([`TitleCheck`]).
-pub fn todo_title(typed: &str) -> TitleCheck {
-    let cleaned = titled(typed.to_owned()).cleaned_title();
-    let problem = titled(cleaned.clone()).title_problem();
-    TitleCheck { cleaned, problem }
-}
-
-/// The title to store for what somebody typed, or its problem as a refusal in words to show,
-/// before anything is sent (the database refuses the same, in no words).
-pub fn title(typed: &str) -> Result<String, ProviderError> {
-    let check = todo_title(typed);
-    match check.problem {
-        None => Ok(check.cleaned),
+/// The title to store for what somebody typed into a todo of the list `list_id`, or its
+/// problem as a refusal in words to show, before anything is sent (the database refuses the
+/// same, in no words). Django's rule (`backend/todos/titles.py`) as the generated `@shared`
+/// members of a row to insert give it, asked as Django's `clean()` asks them: the cleaned title,
+/// then the problem of that; nothing of the rule is written here.
+pub fn title(list_id: i64, typed: &str) -> Result<String, ProviderError> {
+    let cleaned = todo::New::new(list_id, typed.to_owned()).cleaned_title();
+    match todo::New::new(list_id, cleaned.clone()).title_problem() {
+        None => Ok(cleaned),
         Some(problem) => {
             Err(ProviderError::new(ErrorKind::Refused, problem.clone()).with_message(problem))
         }
@@ -383,6 +348,7 @@ mod tests {
     /// and what the database would refuse refused here, in its words.
     #[test]
     fn a_title_is_the_generated_members_answer_to_what_was_typed() {
+        let title = |typed: &str| title(10, typed);
         assert_eq!(title("  Eggs ").unwrap(), "Eggs");
         for (bad, words) in [
             ("", "title: 1 to 200 characters"),
@@ -394,10 +360,6 @@ mod tests {
             let error = title(bad).unwrap_err();
             assert_eq!(error.kind, ErrorKind::Refused, "{bad:?}");
             assert!(error.message.starts_with(words), "{bad:?}: {error:?}");
-            assert_eq!(
-                todo_title(bad).problem.as_deref(),
-                Some(error.message.as_str())
-            );
         }
         assert_eq!(title(&"é".repeat(200)).unwrap().chars().count(), 200);
         // the rule is Django's (todos/titles.py): a no-break space at an end is a space, and a
@@ -410,7 +372,6 @@ mod tests {
                 "{unseen:?}: {error:?}"
             );
         }
-        let check = todo_title(" Milk ");
-        assert_eq!((check.cleaned.as_str(), check.problem), ("Milk", None));
+        assert_eq!(title(" Milk ").unwrap(), "Milk");
     }
 }

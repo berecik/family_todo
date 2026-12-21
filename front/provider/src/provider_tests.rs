@@ -12,21 +12,21 @@ use std::future::Future;
 use django_orm_bridge::{Store, StoreError};
 use family_todo_models::todos::todo::{self, TodoLike};
 
-use crate::account::{Accounts, INVALID_CREDENTIALS, NOT_THE_OFFER_SHOWN, SIGN_IN_REFUSED};
+use crate::account::{INVALID_CREDENTIALS, NOT_THE_OFFER_SHOWN, SIGN_IN_REFUSED};
 use crate::generated::data::Data;
 use crate::generated::error::{ErrorKind, ProviderError};
-use crate::generated::views::{FamilyView, TodoChanges, TodoListView, TodoView};
+use crate::generated::views::{FamilyView, TodoChanges, TodoListView, TodoNew, TodoView};
 use crate::session::SignedIn;
 use crate::testing::{FakeService, PASSWORD};
 use crate::views::{FamilyPeople, InvitationOffer, Joined, SessionUser};
 
-/// A front on the stand-in: its one `Data`, and its `Account`.
+/// A front on the stand-in: its one `Data` (`FakeService::data`: the data API and the
+/// account side held, as `Data::connect` makes it), driven as a front drives it.
 struct Fake {
     data: Data,
-    account: Accounts<FakeService>,
 }
 
-/// What a front holds after a sign-in: the token it keeps, and the begun session.
+/// What a front holds after a sign-in: the token it keeps, and the welcomed session.
 struct Signed {
     token: String,
     user: SessionUser,
@@ -54,19 +54,14 @@ type Answer<T> = Result<T, ProviderError>;
 impl Fake {
     fn new(service: &FakeService) -> Fake {
         Fake {
-            data: Data::open(service.register()).unwrap(),
-            account: Accounts::new("http://service/", service.clone()),
+            data: service.data(),
         }
     }
 
-    /// As a front does with a token: `start`, then `begin`, in the same turn.
+    /// As a front does with a token: `start`, then `welcome` on the session it started.
     async fn begin(&self, token: String) -> Answer<Signed> {
         self.data.start(Some(token.clone()));
-        let session = self.data.session();
-        let begun = self
-            .account
-            .begin(&self.data, &session, token.clone())
-            .await?;
+        let begun = self.data.session().welcome().await?;
         Ok(Signed {
             token,
             user: begun.user,
@@ -80,7 +75,10 @@ impl Fake {
     }
 
     async fn login(&self, username: &str, password: &str) -> Answer<Signed> {
-        let signed = self.account.login(username, password).await;
+        let signed = self
+            .data
+            .login(username.to_owned(), password.to_owned())
+            .await;
         self.signed(signed).await
     }
 
@@ -91,8 +89,8 @@ impl Fake {
         nonce: Option<String>,
     ) -> Answer<Signed> {
         let signed = self
-            .account
-            .sign_in_with(provider, token, nonce.as_deref())
+            .data
+            .sign_in_with(provider.to_owned(), token.to_owned(), nonce)
             .await;
         self.signed(signed).await
     }
@@ -101,37 +99,37 @@ impl Fake {
         Ok(self.begin(token).await?.user)
     }
 
-    /// Ends the session here at once, then tells the service.
+    /// Ends the session here at once, then tells the service with its token.
     async fn logout(&self) -> Answer<()> {
         let session = self.data.session();
         self.data.end();
-        self.account.logout(&session).await
+        session.logout().await
     }
 
     // Each call takes its session when it is made, as a front's.
 
-    fn refresh(&self) -> impl Future<Output = Answer<SessionUser>> + '_ {
+    fn refresh(&self) -> impl Future<Output = Answer<SessionUser>> + use<> {
         let session = self.data.session();
-        async move { self.account.me(&self.data, &session).await }
+        async move { session.me().await }
     }
 
     fn families(&self) -> impl Future<Output = Answer<Vec<FamilyView>>> + use<> {
         let session = self.data.session();
-        async move { session.family_list("{}".to_owned()).await }
+        async move { session.list_family("{}".to_owned()).await }
     }
 
     fn lists(&self, family_id: i64) -> impl Future<Output = Answer<Vec<TodoListView>>> + use<> {
         let session = self.data.session();
         async move {
             session
-                .todo_list_list(filtered("family_id", family_id))
+                .list_todo_list(filtered("family_id", family_id))
                 .await
         }
     }
 
     fn todos(&self, list_id: i64) -> impl Future<Output = Answer<Vec<TodoView>>> + use<> {
         let session = self.data.session();
-        async move { session.todo_list(filtered("list_id", list_id)).await }
+        async move { session.list_todo(filtered("list_id", list_id)).await }
     }
 
     fn add_todo(
@@ -154,55 +152,43 @@ impl Fake {
             done: Some(done),
             ..Default::default()
         };
-        async move { session.todo_update(id, changes).await }
+        async move { session.update_todo(id, changes).await }
     }
 
     fn delete_todo(&self, id: i64) -> impl Future<Output = Answer<i64>> + use<> {
         let session = self.data.session();
-        async move { session.todo_delete(id).await }
+        async move { session.delete_todo(id).await }
     }
 
     fn open_invitation(
         &self,
         link: String,
-    ) -> impl Future<Output = Answer<Option<InvitationOffer>>> + '_ {
+    ) -> impl Future<Output = Answer<Option<InvitationOffer>>> + use<> {
         let session = self.data.session();
-        async move {
-            self.account
-                .open_invitation(&self.data, &session, link)
-                .await
-        }
+        async move { session.open_invitation(link).await }
     }
 
-    fn accept_invitation(&self, offer_id: &str) -> impl Future<Output = Answer<Joined>> + '_ {
+    fn accept_invitation(&self, offer_id: &str) -> impl Future<Output = Answer<Joined>> + use<> {
         let (session, offer_id) = (self.data.session(), offer_id.to_owned());
-        async move {
-            self.account
-                .accept_invitation(&self.data, &session, &offer_id)
-                .await
-        }
+        async move { session.accept_invitation(offer_id).await }
     }
 
     fn decline_invitation(&self) {
-        self.account.decline_invitation();
+        self.data.decline_invitation();
     }
 
     fn has_pending_invitation(&self) -> bool {
-        self.account.has_pending_invitation()
+        self.data.has_pending_invitation()
     }
 
-    fn leave_family(&self, family_id: i64) -> impl Future<Output = Answer<()>> + '_ {
+    fn leave_family(&self, family_id: i64) -> impl Future<Output = Answer<()>> + use<> {
         let session = self.data.session();
-        async move {
-            self.account
-                .leave_family(&self.data, &session, family_id)
-                .await
-        }
+        async move { session.leave_family(family_id).await }
     }
 
-    fn people(&self, family_id: i64) -> impl Future<Output = Answer<FamilyPeople>> + '_ {
+    fn people(&self, family_id: i64) -> impl Future<Output = Answer<FamilyPeople>> + use<> {
         let session = self.data.session();
-        async move { self.account.people(&self.data, &session, family_id).await }
+        async move { session.people(family_id).await }
     }
 
     fn invite(
@@ -210,26 +196,18 @@ impl Fake {
         family_id: i64,
         email: &str,
         role: Option<String>,
-    ) -> impl Future<Output = Answer<FamilyPeople>> + '_ {
+    ) -> impl Future<Output = Answer<FamilyPeople>> + use<> {
         let (session, email) = (self.data.session(), email.to_owned());
-        async move {
-            self.account
-                .invite(&self.data, &session, family_id, &email, role)
-                .await
-        }
+        async move { session.invite(family_id, email, role).await }
     }
 
     fn revoke_invitation(
         &self,
         family_id: i64,
         invitation_id: i64,
-    ) -> impl Future<Output = Answer<FamilyPeople>> + '_ {
+    ) -> impl Future<Output = Answer<FamilyPeople>> + use<> {
         let session = self.data.session();
-        async move {
-            self.account
-                .revoke_invitation(&self.data, &session, family_id, invitation_id)
-                .await
-        }
+        async move { session.revoke_invitation(family_id, invitation_id).await }
     }
 }
 
@@ -371,7 +349,7 @@ async fn a_title_that_would_be_refused_is_refused_in_words_and_nothing_changes()
     let error = provider
         .data
         .session()
-        .todo_update(20, blank)
+        .update_todo(20, blank)
         .await
         .unwrap_err();
     assert_eq!(error.kind, ErrorKind::Constraint);
@@ -871,7 +849,11 @@ async fn a_write_answered_after_the_next_login_returns_nothing() {
 #[tokio::test]
 async fn a_call_made_before_the_next_sign_in_is_never_the_next_users() {
     let (provider, service) = logged_in().await;
-    let signed = provider.account.login("other_mom", PASSWORD).await.unwrap();
+    let signed = provider
+        .data
+        .login("other_mom".to_owned(), PASSWORD.to_owned())
+        .await
+        .unwrap();
     let made = provider.add_todo(30, "Balloons");
     provider.begin(signed.token).await.unwrap();
     assert_eq!(made.await.unwrap_err().kind, ErrorKind::Superseded);
@@ -942,42 +924,48 @@ async fn only_a_refusal_of_the_current_sessions_token_is_unauthorized() {
     let (provider, service) = logged_in().await;
     service.state().tokens.clear();
     let error = provider.refresh().await.unwrap_err();
-    assert_eq!(error.kind, ErrorKind::Unauthorized);
-    // not logged in at all is unauthorized too: there is no session to be superseded
+    // the service no longer takes the session's token: the session is over (the hooks and
+    // notifiers sign out on `session_ended`)
+    assert_eq!(
+        (error.kind, error.session_ended),
+        (ErrorKind::Unauthorized, true)
+    );
+    // not signed in at all is unauthorized too: there is no session to be superseded
+    provider.data.end();
     let error = provider.refresh().await.unwrap_err();
     assert_eq!(error.kind, ErrorKind::Unauthorized);
 }
 
-/// What is not data is sent only with the token of a session that was begun with it: a session
-/// started and not begun, or of nobody, is `Unauthorized`; one that is over, `Superseded`.
+/// Review of Task 19 (I-1): what is not data is sent with the token of the session the call was
+/// made on, taken from that session (`DataSession::token`), and no other: a front cannot pair a
+/// session with another user's token, because it gives none. A call of a session that is over
+/// is `Superseded` and sends nothing; one of nobody's session, `Unauthorized`.
 #[tokio::test]
-async fn an_account_call_uses_only_the_token_its_session_was_begun_with() {
+async fn an_account_call_is_sent_with_its_own_sessions_token_only() {
     let (provider, service) = logged_in().await;
     let first = provider.data.session();
-    // a session started without `begin`: nothing is sent with the token of the one before
-    provider.data.start(Some("token-1".to_owned()));
-    let error = provider.people(1).await.unwrap_err();
-    assert_eq!(error.kind, ErrorKind::Unauthorized);
-    // the earlier session is over
-    let error = provider
-        .account
-        .me(&provider.data, &first)
+    let signed = provider
+        .data
+        .login("other_mom".to_owned(), PASSWORD.to_owned())
         .await
-        .unwrap_err();
+        .unwrap();
+    // a session started without its welcome: its calls are sent with ITS token
+    provider.data.start(Some(signed.token));
+    service.state().requests.clear();
+    let me = provider.refresh().await.unwrap();
+    assert_eq!(me.username, "other_mom");
+    // the earlier session is over: its call sends nothing, with no token
+    service.state().requests.clear();
+    let error = first.me().await.unwrap_err();
     assert_eq!(error.kind, ErrorKind::Superseded);
+    let error = first.invite(1, "x@example.org".to_owned(), None).await;
+    assert_eq!(error.unwrap_err().kind, ErrorKind::Superseded);
     assert!(service.requests().is_empty(), "nothing was sent");
-    // nobody signed in
+    // nobody signed in: nothing to send it with
     provider.data.end();
-    let error = provider
-        .account
-        .begin(
-            &provider.data,
-            &provider.data.session(),
-            "token-1".to_owned(),
-        )
-        .await
-        .unwrap_err();
+    let error = provider.data.session().welcome().await.unwrap_err();
     assert_eq!(error.kind, ErrorKind::Unauthorized);
+    assert!(service.requests().is_empty(), "nothing was sent");
 }
 
 // --- Sign-in with a provider, and invitations
@@ -1014,7 +1002,7 @@ async fn invited(service: &FakeService, email: &str) -> String {
 #[tokio::test]
 async fn the_sign_in_screen_learns_which_providers_are_configured() {
     let (provider, service) = provider();
-    let config = provider.account.sign_in_config().await.unwrap();
+    let config = provider.data.sign_in_config().await.unwrap();
     assert!(config.google_configured && !config.apple_configured && !config.facebook_configured);
     assert_eq!(
         config.google_web_client_id.as_deref(),
@@ -1030,7 +1018,7 @@ async fn the_sign_in_screen_learns_which_providers_are_configured() {
     assert_eq!(service.requests(), ["GET /auth/config"]);
 
     service.state().google = false;
-    let config = provider.account.sign_in_config().await.unwrap();
+    let config = provider.data.sign_in_config().await.unwrap();
     assert_eq!(config.not_configured, ["Google", "Apple", "Facebook"]);
     assert!(!config.any_configured);
 }
@@ -1064,8 +1052,8 @@ async fn a_sign_in_with_a_provider_is_a_session_as_a_login_is() {
     assert_eq!(family_names(&provider).await, ["Demo family"]);
     // an access token (Facebook on the web) goes alone
     let _ = provider
-        .account
-        .sign_in_with("facebook", "EAAB", None)
+        .data
+        .sign_in_with("facebook".to_owned(), "EAAB".to_owned(), None)
         .await;
     assert_eq!(
         service.state().sign_ins[1],
@@ -1649,10 +1637,10 @@ fn in_memory() -> Data {
 async fn in_memory_the_rows_come_in_djangos_order_with_the_fixtures_open_count() {
     let data = in_memory();
     let session = data.session();
-    let families = session.family_list("{}".to_owned()).await.unwrap();
+    let families = session.list_family("{}".to_owned()).await.unwrap();
     assert_eq!(families[0].name, "Demo family");
     let lists = session
-        .todo_list_list(filtered("family_id", 1))
+        .list_todo_list(filtered("family_id", 1))
         .await
         .unwrap();
     let shown: Vec<(&str, i64)> = lists
@@ -1661,7 +1649,7 @@ async fn in_memory_the_rows_come_in_djangos_order_with_the_fixtures_open_count()
         .collect();
     // TodoList.Meta.ordering, and the fixture's value (no count of the rows held)
     assert_eq!(shown, [("Chores", 1), ("Groceries", 2)]);
-    let todos = session.todo_list(filtered("list_id", 10)).await.unwrap();
+    let todos = session.list_todo(filtered("list_id", 10)).await.unwrap();
     let labels: Vec<&str> = todos.iter().map(|t| t.label.as_str()).collect();
     // Todo.Meta.ordering: done, due (NULLs last), created, id; the generated label
     assert_eq!(labels, ["Bread", "Milk", "✓ Apples"]);
@@ -1681,7 +1669,7 @@ async fn in_memory_a_new_list_has_the_fixtures_default_open_count() {
     let data = in_memory();
     let made = data
         .session()
-        .todo_list_insert(crate::generated::views::TodoListNew {
+        .insert_todo_list(crate::generated::views::TodoListNew {
             id: Some(12),
             family_id: 1,
             title: "Garden".to_owned(),
@@ -1695,7 +1683,7 @@ async fn in_memory_a_new_list_has_the_fixtures_default_open_count() {
     assert_eq!(made.open_count, 0);
     let lists = data
         .session()
-        .todo_list_list(filtered("family_id", 1))
+        .list_todo_list(filtered("family_id", 1))
         .await
         .unwrap();
     assert_eq!(lists.len(), 3);
@@ -1709,7 +1697,7 @@ async fn in_memory_completing_renaming_and_deleting_change_the_rows() {
         done: Some(true),
         ..Default::default()
     };
-    let milk = session.todo_update(20, done).await.unwrap();
+    let milk = session.update_todo(20, done).await.unwrap();
     assert_eq!((milk.done, milk.label.as_str()), (true, "✓ Milk"));
     let renamed = session
         .rename_todo(20, "  Oat milk ".to_owned())
@@ -1718,10 +1706,10 @@ async fn in_memory_completing_renaming_and_deleting_change_the_rows() {
     assert_eq!(renamed.label, "✓ Oat milk");
     let error = session.rename_todo(20, "   ".to_owned()).await.unwrap_err();
     assert!(error.message.starts_with("title: 1 to 200 characters"));
-    assert_eq!(session.todo_delete(20).await.unwrap(), 1);
-    assert_eq!(session.todo_delete(20).await.unwrap(), 0);
+    assert_eq!(session.delete_todo(20).await.unwrap(), 1);
+    assert_eq!(session.delete_todo(20).await.unwrap(), 0);
     let ids: Vec<i64> = session
-        .todo_list(filtered("list_id", 10))
+        .list_todo(filtered("list_id", 10))
         .await
         .unwrap()
         .iter()
@@ -1733,18 +1721,28 @@ async fn in_memory_completing_renaming_and_deleting_change_the_rows() {
     assert_eq!(error.kind, ErrorKind::Refused, "{error:?}");
 }
 
-/// What `todo_title` gives a form is the generated members' answer, as a stored row's view has.
+/// What a form asks of a typed title (`Data::new_todo_cleaned_title`, `new_todo_title_problem`
+/// of the row to insert) is the generated members' answer, as a stored row's view has it.
 #[test]
 fn a_form_asks_the_title_rule_of_what_was_typed() {
-    let check = Data::todo_title("  Eggs ".to_owned());
-    assert_eq!((check.cleaned.as_str(), check.problem), ("Eggs", None));
-    let check = Data::todo_title("\u{200b}".to_owned());
-    assert!(
-        check
-            .problem
-            .unwrap()
-            .starts_with("title: 1 to 200 characters")
+    let typed = |title: &str| TodoNew {
+        id: None,
+        list_id: 10,
+        title: title.to_owned(),
+        done: None,
+        due: None,
+        assigned_to_id: None,
+        created_by_id: None,
+        created: None,
+        updated: None,
+    };
+    assert_eq!(
+        Data::new_todo_cleaned_title(typed("  Eggs ")).unwrap(),
+        "Eggs"
     );
+    assert_eq!(Data::new_todo_title_problem(typed("Eggs")).unwrap(), None);
+    let problem = Data::new_todo_title_problem(typed("\u{200b}")).unwrap();
+    assert!(problem.unwrap().starts_with("title: 1 to 200 characters"));
     let row: todo::Model = serde_json::from_value(serde_json::json!({
         "id": 1, "list_id": 1, "title": " x", "done": false, "due": null, "assigned_to_id": null,
         "created_by_id": null, "created": "2026-12-21T10:00:00+00:00",

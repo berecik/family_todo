@@ -20,7 +20,7 @@ use crate::views::{InvitationOffer, SessionUser, SignInConfig};
 
 /// What a login or a sign-in gives: the token, to keep in the platform's secure storage, and when
 /// it expires (Django's text). Nobody is signed in by it yet: the front starts the session with
-/// the token (`start(token)` of its data root) and then `Account::begin` with it.
+/// the token (`start(token)` of its data root) and then asks the session's `welcome`.
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(target_arch = "wasm32", derive(tsify::Tsify))]
 #[cfg_attr(target_arch = "wasm32", tsify(into_wasm_abi))]
@@ -39,8 +39,8 @@ impl fmt::Debug for SignedIn {
     }
 }
 
-/// A session begun (`Account::begin`): who is signed in, and what the invitation link that
-/// waited for this sign-in offers.
+/// A session welcomed (`DataSession::welcome`): who is signed in, and what the invitation link
+/// that waited for this sign-in offers.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(target_arch = "wasm32", derive(tsify::Tsify))]
 #[cfg_attr(target_arch = "wasm32", tsify(into_wasm_abi))]
@@ -59,7 +59,8 @@ pub fn failed(failure: Failure) -> ProviderError {
         FailureKind::Unreachable | FailureKind::Busy => {
             ProviderError::new(ErrorKind::Unavailable, failure.message)
         }
-        FailureKind::Unauthorized => ProviderError::new(ErrorKind::Unauthorized, failure.message),
+        // the service no longer takes the session's token: the session is over
+        FailureKind::Unauthorized => ProviderError::session_end(failure.message),
         FailureKind::InvalidCredentials => {
             ProviderError::app(crate::account::INVALID_CREDENTIALS, failure.message)
         }

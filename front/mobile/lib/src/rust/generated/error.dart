@@ -63,12 +63,20 @@ class ProviderError implements FrbException {
   /// For [`ErrorKind::App`]: the code the application's own function gave.
   final String? code;
 
+  /// The session is over (or there is none): the store said so (the service ended the session
+  /// with 4401, or refused its token), or an own function said so with
+  /// [`ProviderError::session_end`]. The generated hooks and notifiers sign out on it, and on
+  /// nothing else: an own function's `Unauthorized` for a reason of its own ends no session.
+  /// In JavaScript and Dart `sessionEnded`.
+  final bool sessionEnded;
+
   const ProviderError({
     required this.kind,
     required this.message,
     this.retryAfterSecs,
     this.detail,
     this.code,
+    required this.sessionEnded,
   });
 
   @override
@@ -77,7 +85,8 @@ class ProviderError implements FrbException {
       message.hashCode ^
       retryAfterSecs.hashCode ^
       detail.hashCode ^
-      code.hashCode;
+      code.hashCode ^
+      sessionEnded.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -88,5 +97,6 @@ class ProviderError implements FrbException {
           message == other.message &&
           retryAfterSecs == other.retryAfterSecs &&
           detail == other.detail &&
-          code == other.code;
+          code == other.code &&
+          sessionEnded == other.sessionEnded;
 }

@@ -3,9 +3,6 @@
 
 // ignore_for_file: unused_import, unused_element, unnecessary_import, duplicate_ignore, invalid_use_of_internal_member, annotate_overrides, non_constant_identifier_names, curly_braces_in_flow_control_structures, prefer_const_literals_to_create_immutables, unused_field
 
-import 'app.dart';
-import 'custom/app.dart';
-
 import 'dart:async';
 import 'dart:convert';
 
@@ -74,7 +71,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.11.1';
 
   @override
-  int get rustContentHash => 1485410951;
+  int get rustContentHash => -1652916063;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -85,94 +82,9 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
 }
 
 abstract class RustLibApi extends BaseApi {
-  Future<Joined> crateCustomAppAccountAcceptInvitation({
-    required Account that,
-    required Data data,
-    required DataSession session,
+  Future<Joined> crateGeneratedDataDataSessionAcceptInvitation({
+    required DataSession that,
     required String offerId,
-  });
-
-  Future<Session> crateCustomAppAccountBegin({
-    required Account that,
-    required Data data,
-    required DataSession session,
-    required String token,
-  });
-
-  String crateCustomAppAccountDataUrl({required Account that});
-
-  void crateCustomAppAccountDeclineInvitation({required Account that});
-
-  bool crateCustomAppAccountHasPendingInvitation({required Account that});
-
-  Future<FamilyPeople> crateCustomAppAccountInvite({
-    required Account that,
-    required Data data,
-    required DataSession session,
-    required PlatformInt64 familyId,
-    required String email,
-    String? role,
-  });
-
-  Future<void> crateCustomAppAccountLeaveFamily({
-    required Account that,
-    required Data data,
-    required DataSession session,
-    required PlatformInt64 familyId,
-  });
-
-  Future<SignedIn> crateCustomAppAccountLogin({
-    required Account that,
-    required String username,
-    required String password,
-  });
-
-  Future<void> crateCustomAppAccountLogout({
-    required Account that,
-    required DataSession session,
-  });
-
-  Future<SessionUser> crateCustomAppAccountMe({
-    required Account that,
-    required Data data,
-    required DataSession session,
-  });
-
-  SignInNonce crateCustomAppAccountNewNonce({required Account that});
-
-  Account crateCustomAppAccountOpen({required String baseUrl});
-
-  Future<InvitationOffer?> crateCustomAppAccountOpenInvitation({
-    required Account that,
-    required Data data,
-    required DataSession session,
-    required String token,
-  });
-
-  Future<FamilyPeople> crateCustomAppAccountPeople({
-    required Account that,
-    required Data data,
-    required DataSession session,
-    required PlatformInt64 familyId,
-  });
-
-  Future<FamilyPeople> crateCustomAppAccountRevokeInvitation({
-    required Account that,
-    required Data data,
-    required DataSession session,
-    required PlatformInt64 familyId,
-    required PlatformInt64 invitationId,
-  });
-
-  Future<SignInConfig> crateCustomAppAccountSignInConfig({
-    required Account that,
-  });
-
-  Future<SignedIn> crateCustomAppAccountSignInWith({
-    required Account that,
-    required String provider,
-    required String token,
-    String? nonce,
   });
 
   Future<TodoView> crateGeneratedDataDataSessionAddTodo({
@@ -181,92 +93,172 @@ abstract class RustLibApi extends BaseApi {
     required String title,
   });
 
-  Future<PlatformInt64> crateGeneratedDataDataSessionFamilyCount({
+  Future<PlatformInt64> crateGeneratedDataDataSessionCountFamily({
     required DataSession that,
     required String query,
   });
 
-  Future<PlatformInt64> crateGeneratedDataDataSessionFamilyDelete({
+  Future<PlatformInt64> crateGeneratedDataDataSessionCountInvitation({
+    required DataSession that,
+    required String query,
+  });
+
+  Future<PlatformInt64> crateGeneratedDataDataSessionCountMembership({
+    required DataSession that,
+    required String query,
+  });
+
+  Future<PlatformInt64> crateGeneratedDataDataSessionCountTodo({
+    required DataSession that,
+    required String query,
+  });
+
+  Future<PlatformInt64> crateGeneratedDataDataSessionCountTodoList({
+    required DataSession that,
+    required String query,
+  });
+
+  Future<PlatformInt64> crateGeneratedDataDataSessionCountUser({
+    required DataSession that,
+    required String query,
+  });
+
+  Future<PlatformInt64> crateGeneratedDataDataSessionDeleteFamily({
     required DataSession that,
     required PlatformInt64 pk,
   });
 
-  Future<FamilyView?> crateGeneratedDataDataSessionFamilyGet({
+  Future<PlatformInt64> crateGeneratedDataDataSessionDeleteInvitation({
     required DataSession that,
     required PlatformInt64 pk,
   });
 
-  Future<FamilyView> crateGeneratedDataDataSessionFamilyInsert({
+  Future<PlatformInt64> crateGeneratedDataDataSessionDeleteMembership({
+    required DataSession that,
+    required PlatformInt64 pk,
+  });
+
+  Future<PlatformInt64> crateGeneratedDataDataSessionDeleteTodo({
+    required DataSession that,
+    required PlatformInt64 pk,
+  });
+
+  Future<PlatformInt64> crateGeneratedDataDataSessionDeleteTodoList({
+    required DataSession that,
+    required PlatformInt64 pk,
+  });
+
+  Future<PlatformInt64> crateGeneratedDataDataSessionDeleteUser({
+    required DataSession that,
+    required int pk,
+  });
+
+  Future<FamilyView?> crateGeneratedDataDataSessionGetFamily({
+    required DataSession that,
+    required PlatformInt64 pk,
+  });
+
+  Future<InvitationView?> crateGeneratedDataDataSessionGetInvitation({
+    required DataSession that,
+    required PlatformInt64 pk,
+  });
+
+  Future<MembershipView?> crateGeneratedDataDataSessionGetMembership({
+    required DataSession that,
+    required PlatformInt64 pk,
+  });
+
+  Future<TodoView?> crateGeneratedDataDataSessionGetTodo({
+    required DataSession that,
+    required PlatformInt64 pk,
+  });
+
+  Future<TodoListView?> crateGeneratedDataDataSessionGetTodoList({
+    required DataSession that,
+    required PlatformInt64 pk,
+  });
+
+  Future<UserView?> crateGeneratedDataDataSessionGetUser({
+    required DataSession that,
+    required int pk,
+  });
+
+  Future<FamilyView> crateGeneratedDataDataSessionInsertFamily({
     required DataSession that,
     required FamilyNew row,
   });
 
-  Future<List<FamilyView>> crateGeneratedDataDataSessionFamilyList({
-    required DataSession that,
-    required String query,
-  });
-
-  Future<FamilyView> crateGeneratedDataDataSessionFamilyUpdate({
-    required DataSession that,
-    required PlatformInt64 pk,
-    required FamilyChanges changes,
-  });
-
-  Future<PlatformInt64> crateGeneratedDataDataSessionInvitationCount({
-    required DataSession that,
-    required String query,
-  });
-
-  Future<PlatformInt64> crateGeneratedDataDataSessionInvitationDelete({
-    required DataSession that,
-    required PlatformInt64 pk,
-  });
-
-  Future<InvitationView?> crateGeneratedDataDataSessionInvitationGet({
-    required DataSession that,
-    required PlatformInt64 pk,
-  });
-
-  Future<List<InvitationView>> crateGeneratedDataDataSessionInvitationList({
-    required DataSession that,
-    required String query,
-  });
-
-  Future<InvitationView> crateGeneratedDataDataSessionInvitationUpdate({
-    required DataSession that,
-    required PlatformInt64 pk,
-    required InvitationChanges changes,
-  });
-
-  Future<PlatformInt64> crateGeneratedDataDataSessionMembershipCount({
-    required DataSession that,
-    required String query,
-  });
-
-  Future<PlatformInt64> crateGeneratedDataDataSessionMembershipDelete({
-    required DataSession that,
-    required PlatformInt64 pk,
-  });
-
-  Future<MembershipView?> crateGeneratedDataDataSessionMembershipGet({
-    required DataSession that,
-    required PlatformInt64 pk,
-  });
-
-  Future<MembershipView> crateGeneratedDataDataSessionMembershipInsert({
+  Future<MembershipView> crateGeneratedDataDataSessionInsertMembership({
     required DataSession that,
     required MembershipNew row,
   });
 
-  Future<List<MembershipView>> crateGeneratedDataDataSessionMembershipList({
+  Future<TodoView> crateGeneratedDataDataSessionInsertTodo({
+    required DataSession that,
+    required TodoNew row,
+  });
+
+  Future<TodoListView> crateGeneratedDataDataSessionInsertTodoList({
+    required DataSession that,
+    required TodoListNew row,
+  });
+
+  Future<FamilyPeople> crateGeneratedDataDataSessionInvite({
+    required DataSession that,
+    required PlatformInt64 familyId,
+    required String email,
+    String? role,
+  });
+
+  Future<void> crateGeneratedDataDataSessionLeaveFamily({
+    required DataSession that,
+    required PlatformInt64 familyId,
+  });
+
+  Future<List<FamilyView>> crateGeneratedDataDataSessionListFamily({
     required DataSession that,
     required String query,
   });
 
-  Future<MembershipView> crateGeneratedDataDataSessionMembershipUpdate({
+  Future<List<InvitationView>> crateGeneratedDataDataSessionListInvitation({
     required DataSession that,
-    required PlatformInt64 pk,
-    required MembershipChanges changes,
+    required String query,
+  });
+
+  Future<List<MembershipView>> crateGeneratedDataDataSessionListMembership({
+    required DataSession that,
+    required String query,
+  });
+
+  Future<List<TodoView>> crateGeneratedDataDataSessionListTodo({
+    required DataSession that,
+    required String query,
+  });
+
+  Future<List<TodoListView>> crateGeneratedDataDataSessionListTodoList({
+    required DataSession that,
+    required String query,
+  });
+
+  Future<List<UserView>> crateGeneratedDataDataSessionListUser({
+    required DataSession that,
+    required String query,
+  });
+
+  Future<void> crateGeneratedDataDataSessionLogout({required DataSession that});
+
+  Future<SessionUser> crateGeneratedDataDataSessionMe({
+    required DataSession that,
+  });
+
+  Future<InvitationOffer?> crateGeneratedDataDataSessionOpenInvitation({
+    required DataSession that,
+    required String token,
+  });
+
+  Future<FamilyPeople> crateGeneratedDataDataSessionPeople({
+    required DataSession that,
+    required PlatformInt64 familyId,
   });
 
   Future<TodoView> crateGeneratedDataDataSessionRenameTodo({
@@ -275,95 +267,59 @@ abstract class RustLibApi extends BaseApi {
     required String title,
   });
 
-  Future<PlatformInt64> crateGeneratedDataDataSessionTodoCount({
+  Future<FamilyPeople> crateGeneratedDataDataSessionRevokeInvitation({
     required DataSession that,
-    required String query,
+    required PlatformInt64 familyId,
+    required PlatformInt64 invitationId,
   });
 
-  Future<PlatformInt64> crateGeneratedDataDataSessionTodoDelete({
-    required DataSession that,
-    required PlatformInt64 pk,
-  });
-
-  Future<TodoView?> crateGeneratedDataDataSessionTodoGet({
+  Future<FamilyView> crateGeneratedDataDataSessionUpdateFamily({
     required DataSession that,
     required PlatformInt64 pk,
+    required FamilyChanges changes,
   });
 
-  Future<TodoView> crateGeneratedDataDataSessionTodoInsert({
-    required DataSession that,
-    required TodoNew row,
-  });
-
-  Future<List<TodoView>> crateGeneratedDataDataSessionTodoList({
-    required DataSession that,
-    required String query,
-  });
-
-  Future<PlatformInt64> crateGeneratedDataDataSessionTodoListCount({
-    required DataSession that,
-    required String query,
-  });
-
-  Future<PlatformInt64> crateGeneratedDataDataSessionTodoListDelete({
+  Future<InvitationView> crateGeneratedDataDataSessionUpdateInvitation({
     required DataSession that,
     required PlatformInt64 pk,
+    required InvitationChanges changes,
   });
 
-  Future<TodoListView?> crateGeneratedDataDataSessionTodoListGet({
+  Future<MembershipView> crateGeneratedDataDataSessionUpdateMembership({
     required DataSession that,
     required PlatformInt64 pk,
+    required MembershipChanges changes,
   });
 
-  Future<TodoListView> crateGeneratedDataDataSessionTodoListInsert({
-    required DataSession that,
-    required TodoListNew row,
-  });
-
-  Future<List<TodoListView>> crateGeneratedDataDataSessionTodoListList({
-    required DataSession that,
-    required String query,
-  });
-
-  Future<TodoListView> crateGeneratedDataDataSessionTodoListUpdate({
-    required DataSession that,
-    required PlatformInt64 pk,
-    required TodoListChanges changes,
-  });
-
-  Future<TodoView> crateGeneratedDataDataSessionTodoUpdate({
+  Future<TodoView> crateGeneratedDataDataSessionUpdateTodo({
     required DataSession that,
     required PlatformInt64 pk,
     required TodoChanges changes,
   });
 
-  Future<PlatformInt64> crateGeneratedDataDataSessionUserCount({
+  Future<TodoListView> crateGeneratedDataDataSessionUpdateTodoList({
     required DataSession that,
-    required String query,
+    required PlatformInt64 pk,
+    required TodoListChanges changes,
   });
 
-  Future<PlatformInt64> crateGeneratedDataDataSessionUserDelete({
-    required DataSession that,
-    required int pk,
-  });
-
-  Future<UserView?> crateGeneratedDataDataSessionUserGet({
-    required DataSession that,
-    required int pk,
-  });
-
-  Future<List<UserView>> crateGeneratedDataDataSessionUserList({
-    required DataSession that,
-    required String query,
-  });
-
-  Future<UserView> crateGeneratedDataDataSessionUserUpdate({
+  Future<UserView> crateGeneratedDataDataSessionUpdateUser({
     required DataSession that,
     required int pk,
     required UserChanges changes,
   });
 
+  Future<Session> crateGeneratedDataDataSessionWelcome({
+    required DataSession that,
+  });
+
+  Data crateGeneratedDataDataConnect({required String baseUrl});
+
+  void crateGeneratedDataDataDeclineInvitation({required Data that});
+
   void crateGeneratedDataDataEnd({required Data that});
+
+  bool crateGeneratedDataDataHasPendingInvitation({required Data that});
 
   Future<Data> crateGeneratedDataDataInMemory({required String fixture});
 
@@ -372,19 +328,44 @@ abstract class RustLibApi extends BaseApi {
     required DataSession session,
   });
 
+  Future<SignedIn> crateGeneratedDataDataLogin({
+    required Data that,
+    required String username,
+    required String password,
+  });
+
+  bool crateGeneratedDataDataNewMembershipIsOrganiser({
+    required MembershipNew row,
+  });
+
+  SignInNonce crateGeneratedDataDataNewNonce();
+
+  String crateGeneratedDataDataNewTodoCleanedTitle({required TodoNew row});
+
+  String crateGeneratedDataDataNewTodoListCleanedTitle({
+    required TodoListNew row,
+  });
+
+  String? crateGeneratedDataDataNewTodoListTitleProblem({
+    required TodoListNew row,
+  });
+
+  String? crateGeneratedDataDataNewTodoTitleProblem({required TodoNew row});
+
   Data crateGeneratedDataDataOpen({required String url});
 
   DataSession crateGeneratedDataDataSession({required Data that});
 
+  Future<SignInConfig> crateGeneratedDataDataSignInConfig({required Data that});
+
+  Future<SignedIn> crateGeneratedDataDataSignInWith({
+    required Data that,
+    required String provider,
+    required String token,
+    String? nonce,
+  });
+
   void crateGeneratedDataDataStart({required Data that, String? token});
-
-  TitleCheck crateGeneratedDataDataTodoTitle({required String typed});
-
-  RustArcIncrementStrongCountFnType get rust_arc_increment_strong_count_Account;
-
-  RustArcDecrementStrongCountFnType get rust_arc_decrement_strong_count_Account;
-
-  CrossPlatformFinalizerArg get rust_arc_decrement_strong_count_AccountPtr;
 
   RustArcIncrementStrongCountFnType get rust_arc_increment_strong_count_Data;
 
@@ -410,26 +391,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   });
 
   @override
-  Future<Joined> crateCustomAppAccountAcceptInvitation({
-    required Account that,
-    required Data data,
-    required DataSession session,
+  Future<Joined> crateGeneratedDataDataSessionAcceptInvitation({
+    required DataSession that,
     required String offerId,
   }) {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAccount(
-            that,
-            serializer,
-          );
-          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerData(
-            data,
-            serializer,
-          );
           sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
-            session,
+            that,
             serializer,
           );
           sse_encode_String(offerId, serializer);
@@ -444,647 +415,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeSuccessData: sse_decode_joined,
           decodeErrorData: sse_decode_provider_error,
         ),
-        constMeta: kCrateCustomAppAccountAcceptInvitationConstMeta,
-        argValues: [that, data, session, offerId],
+        constMeta: kCrateGeneratedDataDataSessionAcceptInvitationConstMeta,
+        argValues: [that, offerId],
         apiImpl: this,
       ),
     );
   }
 
-  TaskConstMeta get kCrateCustomAppAccountAcceptInvitationConstMeta =>
+  TaskConstMeta get kCrateGeneratedDataDataSessionAcceptInvitationConstMeta =>
       const TaskConstMeta(
-        debugName: "Account_accept_invitation",
-        argNames: ["that", "data", "session", "offerId"],
-      );
-
-  @override
-  Future<Session> crateCustomAppAccountBegin({
-    required Account that,
-    required Data data,
-    required DataSession session,
-    required String token,
-  }) {
-    return handler.executeNormal(
-      NormalTask(
-        callFfi: (port_) {
-          final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAccount(
-            that,
-            serializer,
-          );
-          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerData(
-            data,
-            serializer,
-          );
-          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
-            session,
-            serializer,
-          );
-          sse_encode_String(token, serializer);
-          pdeCallFfi(
-            generalizedFrbRustBinding,
-            serializer,
-            funcId: 2,
-            port: port_,
-          );
-        },
-        codec: SseCodec(
-          decodeSuccessData: sse_decode_session,
-          decodeErrorData: sse_decode_provider_error,
-        ),
-        constMeta: kCrateCustomAppAccountBeginConstMeta,
-        argValues: [that, data, session, token],
-        apiImpl: this,
-      ),
-    );
-  }
-
-  TaskConstMeta get kCrateCustomAppAccountBeginConstMeta => const TaskConstMeta(
-    debugName: "Account_begin",
-    argNames: ["that", "data", "session", "token"],
-  );
-
-  @override
-  String crateCustomAppAccountDataUrl({required Account that}) {
-    return handler.executeSync(
-      SyncTask(
-        callFfi: () {
-          final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAccount(
-            that,
-            serializer,
-          );
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 3)!;
-        },
-        codec: SseCodec(
-          decodeSuccessData: sse_decode_String,
-          decodeErrorData: null,
-        ),
-        constMeta: kCrateCustomAppAccountDataUrlConstMeta,
-        argValues: [that],
-        apiImpl: this,
-      ),
-    );
-  }
-
-  TaskConstMeta get kCrateCustomAppAccountDataUrlConstMeta =>
-      const TaskConstMeta(debugName: "Account_data_url", argNames: ["that"]);
-
-  @override
-  void crateCustomAppAccountDeclineInvitation({required Account that}) {
-    return handler.executeSync(
-      SyncTask(
-        callFfi: () {
-          final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAccount(
-            that,
-            serializer,
-          );
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 4)!;
-        },
-        codec: SseCodec(
-          decodeSuccessData: sse_decode_unit,
-          decodeErrorData: null,
-        ),
-        constMeta: kCrateCustomAppAccountDeclineInvitationConstMeta,
-        argValues: [that],
-        apiImpl: this,
-      ),
-    );
-  }
-
-  TaskConstMeta get kCrateCustomAppAccountDeclineInvitationConstMeta =>
-      const TaskConstMeta(
-        debugName: "Account_decline_invitation",
-        argNames: ["that"],
-      );
-
-  @override
-  bool crateCustomAppAccountHasPendingInvitation({required Account that}) {
-    return handler.executeSync(
-      SyncTask(
-        callFfi: () {
-          final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAccount(
-            that,
-            serializer,
-          );
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 5)!;
-        },
-        codec: SseCodec(
-          decodeSuccessData: sse_decode_bool,
-          decodeErrorData: null,
-        ),
-        constMeta: kCrateCustomAppAccountHasPendingInvitationConstMeta,
-        argValues: [that],
-        apiImpl: this,
-      ),
-    );
-  }
-
-  TaskConstMeta get kCrateCustomAppAccountHasPendingInvitationConstMeta =>
-      const TaskConstMeta(
-        debugName: "Account_has_pending_invitation",
-        argNames: ["that"],
-      );
-
-  @override
-  Future<FamilyPeople> crateCustomAppAccountInvite({
-    required Account that,
-    required Data data,
-    required DataSession session,
-    required PlatformInt64 familyId,
-    required String email,
-    String? role,
-  }) {
-    return handler.executeNormal(
-      NormalTask(
-        callFfi: (port_) {
-          final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAccount(
-            that,
-            serializer,
-          );
-          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerData(
-            data,
-            serializer,
-          );
-          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
-            session,
-            serializer,
-          );
-          sse_encode_i_64(familyId, serializer);
-          sse_encode_String(email, serializer);
-          sse_encode_opt_String(role, serializer);
-          pdeCallFfi(
-            generalizedFrbRustBinding,
-            serializer,
-            funcId: 6,
-            port: port_,
-          );
-        },
-        codec: SseCodec(
-          decodeSuccessData: sse_decode_family_people,
-          decodeErrorData: sse_decode_provider_error,
-        ),
-        constMeta: kCrateCustomAppAccountInviteConstMeta,
-        argValues: [that, data, session, familyId, email, role],
-        apiImpl: this,
-      ),
-    );
-  }
-
-  TaskConstMeta get kCrateCustomAppAccountInviteConstMeta =>
-      const TaskConstMeta(
-        debugName: "Account_invite",
-        argNames: ["that", "data", "session", "familyId", "email", "role"],
-      );
-
-  @override
-  Future<void> crateCustomAppAccountLeaveFamily({
-    required Account that,
-    required Data data,
-    required DataSession session,
-    required PlatformInt64 familyId,
-  }) {
-    return handler.executeNormal(
-      NormalTask(
-        callFfi: (port_) {
-          final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAccount(
-            that,
-            serializer,
-          );
-          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerData(
-            data,
-            serializer,
-          );
-          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
-            session,
-            serializer,
-          );
-          sse_encode_i_64(familyId, serializer);
-          pdeCallFfi(
-            generalizedFrbRustBinding,
-            serializer,
-            funcId: 7,
-            port: port_,
-          );
-        },
-        codec: SseCodec(
-          decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_provider_error,
-        ),
-        constMeta: kCrateCustomAppAccountLeaveFamilyConstMeta,
-        argValues: [that, data, session, familyId],
-        apiImpl: this,
-      ),
-    );
-  }
-
-  TaskConstMeta get kCrateCustomAppAccountLeaveFamilyConstMeta =>
-      const TaskConstMeta(
-        debugName: "Account_leave_family",
-        argNames: ["that", "data", "session", "familyId"],
-      );
-
-  @override
-  Future<SignedIn> crateCustomAppAccountLogin({
-    required Account that,
-    required String username,
-    required String password,
-  }) {
-    return handler.executeNormal(
-      NormalTask(
-        callFfi: (port_) {
-          final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAccount(
-            that,
-            serializer,
-          );
-          sse_encode_String(username, serializer);
-          sse_encode_String(password, serializer);
-          pdeCallFfi(
-            generalizedFrbRustBinding,
-            serializer,
-            funcId: 8,
-            port: port_,
-          );
-        },
-        codec: SseCodec(
-          decodeSuccessData: sse_decode_signed_in,
-          decodeErrorData: sse_decode_provider_error,
-        ),
-        constMeta: kCrateCustomAppAccountLoginConstMeta,
-        argValues: [that, username, password],
-        apiImpl: this,
-      ),
-    );
-  }
-
-  TaskConstMeta get kCrateCustomAppAccountLoginConstMeta => const TaskConstMeta(
-    debugName: "Account_login",
-    argNames: ["that", "username", "password"],
-  );
-
-  @override
-  Future<void> crateCustomAppAccountLogout({
-    required Account that,
-    required DataSession session,
-  }) {
-    return handler.executeNormal(
-      NormalTask(
-        callFfi: (port_) {
-          final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAccount(
-            that,
-            serializer,
-          );
-          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
-            session,
-            serializer,
-          );
-          pdeCallFfi(
-            generalizedFrbRustBinding,
-            serializer,
-            funcId: 9,
-            port: port_,
-          );
-        },
-        codec: SseCodec(
-          decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_provider_error,
-        ),
-        constMeta: kCrateCustomAppAccountLogoutConstMeta,
-        argValues: [that, session],
-        apiImpl: this,
-      ),
-    );
-  }
-
-  TaskConstMeta get kCrateCustomAppAccountLogoutConstMeta =>
-      const TaskConstMeta(
-        debugName: "Account_logout",
-        argNames: ["that", "session"],
-      );
-
-  @override
-  Future<SessionUser> crateCustomAppAccountMe({
-    required Account that,
-    required Data data,
-    required DataSession session,
-  }) {
-    return handler.executeNormal(
-      NormalTask(
-        callFfi: (port_) {
-          final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAccount(
-            that,
-            serializer,
-          );
-          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerData(
-            data,
-            serializer,
-          );
-          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
-            session,
-            serializer,
-          );
-          pdeCallFfi(
-            generalizedFrbRustBinding,
-            serializer,
-            funcId: 10,
-            port: port_,
-          );
-        },
-        codec: SseCodec(
-          decodeSuccessData: sse_decode_session_user,
-          decodeErrorData: sse_decode_provider_error,
-        ),
-        constMeta: kCrateCustomAppAccountMeConstMeta,
-        argValues: [that, data, session],
-        apiImpl: this,
-      ),
-    );
-  }
-
-  TaskConstMeta get kCrateCustomAppAccountMeConstMeta => const TaskConstMeta(
-    debugName: "Account_me",
-    argNames: ["that", "data", "session"],
-  );
-
-  @override
-  SignInNonce crateCustomAppAccountNewNonce({required Account that}) {
-    return handler.executeSync(
-      SyncTask(
-        callFfi: () {
-          final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAccount(
-            that,
-            serializer,
-          );
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 11)!;
-        },
-        codec: SseCodec(
-          decodeSuccessData: sse_decode_sign_in_nonce,
-          decodeErrorData: sse_decode_provider_error,
-        ),
-        constMeta: kCrateCustomAppAccountNewNonceConstMeta,
-        argValues: [that],
-        apiImpl: this,
-      ),
-    );
-  }
-
-  TaskConstMeta get kCrateCustomAppAccountNewNonceConstMeta =>
-      const TaskConstMeta(debugName: "Account_new_nonce", argNames: ["that"]);
-
-  @override
-  Account crateCustomAppAccountOpen({required String baseUrl}) {
-    return handler.executeSync(
-      SyncTask(
-        callFfi: () {
-          final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_String(baseUrl, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 12)!;
-        },
-        codec: SseCodec(
-          decodeSuccessData:
-              sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAccount,
-          decodeErrorData: sse_decode_provider_error,
-        ),
-        constMeta: kCrateCustomAppAccountOpenConstMeta,
-        argValues: [baseUrl],
-        apiImpl: this,
-      ),
-    );
-  }
-
-  TaskConstMeta get kCrateCustomAppAccountOpenConstMeta =>
-      const TaskConstMeta(debugName: "Account_open", argNames: ["baseUrl"]);
-
-  @override
-  Future<InvitationOffer?> crateCustomAppAccountOpenInvitation({
-    required Account that,
-    required Data data,
-    required DataSession session,
-    required String token,
-  }) {
-    return handler.executeNormal(
-      NormalTask(
-        callFfi: (port_) {
-          final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAccount(
-            that,
-            serializer,
-          );
-          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerData(
-            data,
-            serializer,
-          );
-          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
-            session,
-            serializer,
-          );
-          sse_encode_String(token, serializer);
-          pdeCallFfi(
-            generalizedFrbRustBinding,
-            serializer,
-            funcId: 13,
-            port: port_,
-          );
-        },
-        codec: SseCodec(
-          decodeSuccessData: sse_decode_opt_box_autoadd_invitation_offer,
-          decodeErrorData: sse_decode_provider_error,
-        ),
-        constMeta: kCrateCustomAppAccountOpenInvitationConstMeta,
-        argValues: [that, data, session, token],
-        apiImpl: this,
-      ),
-    );
-  }
-
-  TaskConstMeta get kCrateCustomAppAccountOpenInvitationConstMeta =>
-      const TaskConstMeta(
-        debugName: "Account_open_invitation",
-        argNames: ["that", "data", "session", "token"],
-      );
-
-  @override
-  Future<FamilyPeople> crateCustomAppAccountPeople({
-    required Account that,
-    required Data data,
-    required DataSession session,
-    required PlatformInt64 familyId,
-  }) {
-    return handler.executeNormal(
-      NormalTask(
-        callFfi: (port_) {
-          final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAccount(
-            that,
-            serializer,
-          );
-          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerData(
-            data,
-            serializer,
-          );
-          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
-            session,
-            serializer,
-          );
-          sse_encode_i_64(familyId, serializer);
-          pdeCallFfi(
-            generalizedFrbRustBinding,
-            serializer,
-            funcId: 14,
-            port: port_,
-          );
-        },
-        codec: SseCodec(
-          decodeSuccessData: sse_decode_family_people,
-          decodeErrorData: sse_decode_provider_error,
-        ),
-        constMeta: kCrateCustomAppAccountPeopleConstMeta,
-        argValues: [that, data, session, familyId],
-        apiImpl: this,
-      ),
-    );
-  }
-
-  TaskConstMeta get kCrateCustomAppAccountPeopleConstMeta =>
-      const TaskConstMeta(
-        debugName: "Account_people",
-        argNames: ["that", "data", "session", "familyId"],
-      );
-
-  @override
-  Future<FamilyPeople> crateCustomAppAccountRevokeInvitation({
-    required Account that,
-    required Data data,
-    required DataSession session,
-    required PlatformInt64 familyId,
-    required PlatformInt64 invitationId,
-  }) {
-    return handler.executeNormal(
-      NormalTask(
-        callFfi: (port_) {
-          final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAccount(
-            that,
-            serializer,
-          );
-          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerData(
-            data,
-            serializer,
-          );
-          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
-            session,
-            serializer,
-          );
-          sse_encode_i_64(familyId, serializer);
-          sse_encode_i_64(invitationId, serializer);
-          pdeCallFfi(
-            generalizedFrbRustBinding,
-            serializer,
-            funcId: 15,
-            port: port_,
-          );
-        },
-        codec: SseCodec(
-          decodeSuccessData: sse_decode_family_people,
-          decodeErrorData: sse_decode_provider_error,
-        ),
-        constMeta: kCrateCustomAppAccountRevokeInvitationConstMeta,
-        argValues: [that, data, session, familyId, invitationId],
-        apiImpl: this,
-      ),
-    );
-  }
-
-  TaskConstMeta get kCrateCustomAppAccountRevokeInvitationConstMeta =>
-      const TaskConstMeta(
-        debugName: "Account_revoke_invitation",
-        argNames: ["that", "data", "session", "familyId", "invitationId"],
-      );
-
-  @override
-  Future<SignInConfig> crateCustomAppAccountSignInConfig({
-    required Account that,
-  }) {
-    return handler.executeNormal(
-      NormalTask(
-        callFfi: (port_) {
-          final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAccount(
-            that,
-            serializer,
-          );
-          pdeCallFfi(
-            generalizedFrbRustBinding,
-            serializer,
-            funcId: 16,
-            port: port_,
-          );
-        },
-        codec: SseCodec(
-          decodeSuccessData: sse_decode_sign_in_config,
-          decodeErrorData: sse_decode_provider_error,
-        ),
-        constMeta: kCrateCustomAppAccountSignInConfigConstMeta,
-        argValues: [that],
-        apiImpl: this,
-      ),
-    );
-  }
-
-  TaskConstMeta get kCrateCustomAppAccountSignInConfigConstMeta =>
-      const TaskConstMeta(
-        debugName: "Account_sign_in_config",
-        argNames: ["that"],
-      );
-
-  @override
-  Future<SignedIn> crateCustomAppAccountSignInWith({
-    required Account that,
-    required String provider,
-    required String token,
-    String? nonce,
-  }) {
-    return handler.executeNormal(
-      NormalTask(
-        callFfi: (port_) {
-          final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAccount(
-            that,
-            serializer,
-          );
-          sse_encode_String(provider, serializer);
-          sse_encode_String(token, serializer);
-          sse_encode_opt_String(nonce, serializer);
-          pdeCallFfi(
-            generalizedFrbRustBinding,
-            serializer,
-            funcId: 17,
-            port: port_,
-          );
-        },
-        codec: SseCodec(
-          decodeSuccessData: sse_decode_signed_in,
-          decodeErrorData: sse_decode_provider_error,
-        ),
-        constMeta: kCrateCustomAppAccountSignInWithConstMeta,
-        argValues: [that, provider, token, nonce],
-        apiImpl: this,
-      ),
-    );
-  }
-
-  TaskConstMeta get kCrateCustomAppAccountSignInWithConstMeta =>
-      const TaskConstMeta(
-        debugName: "Account_sign_in_with",
-        argNames: ["that", "provider", "token", "nonce"],
+        debugName: "DataSession_accept_invitation",
+        argNames: ["that", "offerId"],
       );
 
   @override
@@ -1106,7 +447,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 18,
+            funcId: 2,
             port: port_,
           );
         },
@@ -1128,7 +469,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
-  Future<PlatformInt64> crateGeneratedDataDataSessionFamilyCount({
+  Future<PlatformInt64> crateGeneratedDataDataSessionCountFamily({
     required DataSession that,
     required String query,
   }) {
@@ -1144,7 +485,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 19,
+            funcId: 3,
             port: port_,
           );
         },
@@ -1152,21 +493,211 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeSuccessData: sse_decode_i_64,
           decodeErrorData: sse_decode_provider_error,
         ),
-        constMeta: kCrateGeneratedDataDataSessionFamilyCountConstMeta,
+        constMeta: kCrateGeneratedDataDataSessionCountFamilyConstMeta,
         argValues: [that, query],
         apiImpl: this,
       ),
     );
   }
 
-  TaskConstMeta get kCrateGeneratedDataDataSessionFamilyCountConstMeta =>
+  TaskConstMeta get kCrateGeneratedDataDataSessionCountFamilyConstMeta =>
       const TaskConstMeta(
-        debugName: "DataSession_family_count",
+        debugName: "DataSession_count_family",
         argNames: ["that", "query"],
       );
 
   @override
-  Future<PlatformInt64> crateGeneratedDataDataSessionFamilyDelete({
+  Future<PlatformInt64> crateGeneratedDataDataSessionCountInvitation({
+    required DataSession that,
+    required String query,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
+            that,
+            serializer,
+          );
+          sse_encode_String(query, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 4,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_i_64,
+          decodeErrorData: sse_decode_provider_error,
+        ),
+        constMeta: kCrateGeneratedDataDataSessionCountInvitationConstMeta,
+        argValues: [that, query],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateGeneratedDataDataSessionCountInvitationConstMeta =>
+      const TaskConstMeta(
+        debugName: "DataSession_count_invitation",
+        argNames: ["that", "query"],
+      );
+
+  @override
+  Future<PlatformInt64> crateGeneratedDataDataSessionCountMembership({
+    required DataSession that,
+    required String query,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
+            that,
+            serializer,
+          );
+          sse_encode_String(query, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 5,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_i_64,
+          decodeErrorData: sse_decode_provider_error,
+        ),
+        constMeta: kCrateGeneratedDataDataSessionCountMembershipConstMeta,
+        argValues: [that, query],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateGeneratedDataDataSessionCountMembershipConstMeta =>
+      const TaskConstMeta(
+        debugName: "DataSession_count_membership",
+        argNames: ["that", "query"],
+      );
+
+  @override
+  Future<PlatformInt64> crateGeneratedDataDataSessionCountTodo({
+    required DataSession that,
+    required String query,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
+            that,
+            serializer,
+          );
+          sse_encode_String(query, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 6,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_i_64,
+          decodeErrorData: sse_decode_provider_error,
+        ),
+        constMeta: kCrateGeneratedDataDataSessionCountTodoConstMeta,
+        argValues: [that, query],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateGeneratedDataDataSessionCountTodoConstMeta =>
+      const TaskConstMeta(
+        debugName: "DataSession_count_todo",
+        argNames: ["that", "query"],
+      );
+
+  @override
+  Future<PlatformInt64> crateGeneratedDataDataSessionCountTodoList({
+    required DataSession that,
+    required String query,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
+            that,
+            serializer,
+          );
+          sse_encode_String(query, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 7,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_i_64,
+          decodeErrorData: sse_decode_provider_error,
+        ),
+        constMeta: kCrateGeneratedDataDataSessionCountTodoListConstMeta,
+        argValues: [that, query],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateGeneratedDataDataSessionCountTodoListConstMeta =>
+      const TaskConstMeta(
+        debugName: "DataSession_count_todo_list",
+        argNames: ["that", "query"],
+      );
+
+  @override
+  Future<PlatformInt64> crateGeneratedDataDataSessionCountUser({
+    required DataSession that,
+    required String query,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
+            that,
+            serializer,
+          );
+          sse_encode_String(query, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 8,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_i_64,
+          decodeErrorData: sse_decode_provider_error,
+        ),
+        constMeta: kCrateGeneratedDataDataSessionCountUserConstMeta,
+        argValues: [that, query],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateGeneratedDataDataSessionCountUserConstMeta =>
+      const TaskConstMeta(
+        debugName: "DataSession_count_user",
+        argNames: ["that", "query"],
+      );
+
+  @override
+  Future<PlatformInt64> crateGeneratedDataDataSessionDeleteFamily({
     required DataSession that,
     required PlatformInt64 pk,
   }) {
@@ -1179,6 +710,424 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             serializer,
           );
           sse_encode_i_64(pk, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 9,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_i_64,
+          decodeErrorData: sse_decode_provider_error,
+        ),
+        constMeta: kCrateGeneratedDataDataSessionDeleteFamilyConstMeta,
+        argValues: [that, pk],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateGeneratedDataDataSessionDeleteFamilyConstMeta =>
+      const TaskConstMeta(
+        debugName: "DataSession_delete_family",
+        argNames: ["that", "pk"],
+      );
+
+  @override
+  Future<PlatformInt64> crateGeneratedDataDataSessionDeleteInvitation({
+    required DataSession that,
+    required PlatformInt64 pk,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
+            that,
+            serializer,
+          );
+          sse_encode_i_64(pk, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 10,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_i_64,
+          decodeErrorData: sse_decode_provider_error,
+        ),
+        constMeta: kCrateGeneratedDataDataSessionDeleteInvitationConstMeta,
+        argValues: [that, pk],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateGeneratedDataDataSessionDeleteInvitationConstMeta =>
+      const TaskConstMeta(
+        debugName: "DataSession_delete_invitation",
+        argNames: ["that", "pk"],
+      );
+
+  @override
+  Future<PlatformInt64> crateGeneratedDataDataSessionDeleteMembership({
+    required DataSession that,
+    required PlatformInt64 pk,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
+            that,
+            serializer,
+          );
+          sse_encode_i_64(pk, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 11,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_i_64,
+          decodeErrorData: sse_decode_provider_error,
+        ),
+        constMeta: kCrateGeneratedDataDataSessionDeleteMembershipConstMeta,
+        argValues: [that, pk],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateGeneratedDataDataSessionDeleteMembershipConstMeta =>
+      const TaskConstMeta(
+        debugName: "DataSession_delete_membership",
+        argNames: ["that", "pk"],
+      );
+
+  @override
+  Future<PlatformInt64> crateGeneratedDataDataSessionDeleteTodo({
+    required DataSession that,
+    required PlatformInt64 pk,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
+            that,
+            serializer,
+          );
+          sse_encode_i_64(pk, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 12,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_i_64,
+          decodeErrorData: sse_decode_provider_error,
+        ),
+        constMeta: kCrateGeneratedDataDataSessionDeleteTodoConstMeta,
+        argValues: [that, pk],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateGeneratedDataDataSessionDeleteTodoConstMeta =>
+      const TaskConstMeta(
+        debugName: "DataSession_delete_todo",
+        argNames: ["that", "pk"],
+      );
+
+  @override
+  Future<PlatformInt64> crateGeneratedDataDataSessionDeleteTodoList({
+    required DataSession that,
+    required PlatformInt64 pk,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
+            that,
+            serializer,
+          );
+          sse_encode_i_64(pk, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 13,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_i_64,
+          decodeErrorData: sse_decode_provider_error,
+        ),
+        constMeta: kCrateGeneratedDataDataSessionDeleteTodoListConstMeta,
+        argValues: [that, pk],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateGeneratedDataDataSessionDeleteTodoListConstMeta =>
+      const TaskConstMeta(
+        debugName: "DataSession_delete_todo_list",
+        argNames: ["that", "pk"],
+      );
+
+  @override
+  Future<PlatformInt64> crateGeneratedDataDataSessionDeleteUser({
+    required DataSession that,
+    required int pk,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
+            that,
+            serializer,
+          );
+          sse_encode_i_32(pk, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 14,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_i_64,
+          decodeErrorData: sse_decode_provider_error,
+        ),
+        constMeta: kCrateGeneratedDataDataSessionDeleteUserConstMeta,
+        argValues: [that, pk],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateGeneratedDataDataSessionDeleteUserConstMeta =>
+      const TaskConstMeta(
+        debugName: "DataSession_delete_user",
+        argNames: ["that", "pk"],
+      );
+
+  @override
+  Future<FamilyView?> crateGeneratedDataDataSessionGetFamily({
+    required DataSession that,
+    required PlatformInt64 pk,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
+            that,
+            serializer,
+          );
+          sse_encode_i_64(pk, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 15,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_opt_box_autoadd_family_view,
+          decodeErrorData: sse_decode_provider_error,
+        ),
+        constMeta: kCrateGeneratedDataDataSessionGetFamilyConstMeta,
+        argValues: [that, pk],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateGeneratedDataDataSessionGetFamilyConstMeta =>
+      const TaskConstMeta(
+        debugName: "DataSession_get_family",
+        argNames: ["that", "pk"],
+      );
+
+  @override
+  Future<InvitationView?> crateGeneratedDataDataSessionGetInvitation({
+    required DataSession that,
+    required PlatformInt64 pk,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
+            that,
+            serializer,
+          );
+          sse_encode_i_64(pk, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 16,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_opt_box_autoadd_invitation_view,
+          decodeErrorData: sse_decode_provider_error,
+        ),
+        constMeta: kCrateGeneratedDataDataSessionGetInvitationConstMeta,
+        argValues: [that, pk],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateGeneratedDataDataSessionGetInvitationConstMeta =>
+      const TaskConstMeta(
+        debugName: "DataSession_get_invitation",
+        argNames: ["that", "pk"],
+      );
+
+  @override
+  Future<MembershipView?> crateGeneratedDataDataSessionGetMembership({
+    required DataSession that,
+    required PlatformInt64 pk,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
+            that,
+            serializer,
+          );
+          sse_encode_i_64(pk, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 17,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_opt_box_autoadd_membership_view,
+          decodeErrorData: sse_decode_provider_error,
+        ),
+        constMeta: kCrateGeneratedDataDataSessionGetMembershipConstMeta,
+        argValues: [that, pk],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateGeneratedDataDataSessionGetMembershipConstMeta =>
+      const TaskConstMeta(
+        debugName: "DataSession_get_membership",
+        argNames: ["that", "pk"],
+      );
+
+  @override
+  Future<TodoView?> crateGeneratedDataDataSessionGetTodo({
+    required DataSession that,
+    required PlatformInt64 pk,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
+            that,
+            serializer,
+          );
+          sse_encode_i_64(pk, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 18,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_opt_box_autoadd_todo_view,
+          decodeErrorData: sse_decode_provider_error,
+        ),
+        constMeta: kCrateGeneratedDataDataSessionGetTodoConstMeta,
+        argValues: [that, pk],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateGeneratedDataDataSessionGetTodoConstMeta =>
+      const TaskConstMeta(
+        debugName: "DataSession_get_todo",
+        argNames: ["that", "pk"],
+      );
+
+  @override
+  Future<TodoListView?> crateGeneratedDataDataSessionGetTodoList({
+    required DataSession that,
+    required PlatformInt64 pk,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
+            that,
+            serializer,
+          );
+          sse_encode_i_64(pk, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 19,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_opt_box_autoadd_todo_list_view,
+          decodeErrorData: sse_decode_provider_error,
+        ),
+        constMeta: kCrateGeneratedDataDataSessionGetTodoListConstMeta,
+        argValues: [that, pk],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateGeneratedDataDataSessionGetTodoListConstMeta =>
+      const TaskConstMeta(
+        debugName: "DataSession_get_todo_list",
+        argNames: ["that", "pk"],
+      );
+
+  @override
+  Future<UserView?> crateGeneratedDataDataSessionGetUser({
+    required DataSession that,
+    required int pk,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
+            that,
+            serializer,
+          );
+          sse_encode_i_32(pk, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -1187,62 +1136,24 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           );
         },
         codec: SseCodec(
-          decodeSuccessData: sse_decode_i_64,
+          decodeSuccessData: sse_decode_opt_box_autoadd_user_view,
           decodeErrorData: sse_decode_provider_error,
         ),
-        constMeta: kCrateGeneratedDataDataSessionFamilyDeleteConstMeta,
+        constMeta: kCrateGeneratedDataDataSessionGetUserConstMeta,
         argValues: [that, pk],
         apiImpl: this,
       ),
     );
   }
 
-  TaskConstMeta get kCrateGeneratedDataDataSessionFamilyDeleteConstMeta =>
+  TaskConstMeta get kCrateGeneratedDataDataSessionGetUserConstMeta =>
       const TaskConstMeta(
-        debugName: "DataSession_family_delete",
+        debugName: "DataSession_get_user",
         argNames: ["that", "pk"],
       );
 
   @override
-  Future<FamilyView?> crateGeneratedDataDataSessionFamilyGet({
-    required DataSession that,
-    required PlatformInt64 pk,
-  }) {
-    return handler.executeNormal(
-      NormalTask(
-        callFfi: (port_) {
-          final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
-            that,
-            serializer,
-          );
-          sse_encode_i_64(pk, serializer);
-          pdeCallFfi(
-            generalizedFrbRustBinding,
-            serializer,
-            funcId: 21,
-            port: port_,
-          );
-        },
-        codec: SseCodec(
-          decodeSuccessData: sse_decode_opt_box_autoadd_family_view,
-          decodeErrorData: sse_decode_provider_error,
-        ),
-        constMeta: kCrateGeneratedDataDataSessionFamilyGetConstMeta,
-        argValues: [that, pk],
-        apiImpl: this,
-      ),
-    );
-  }
-
-  TaskConstMeta get kCrateGeneratedDataDataSessionFamilyGetConstMeta =>
-      const TaskConstMeta(
-        debugName: "DataSession_family_get",
-        argNames: ["that", "pk"],
-      );
-
-  @override
-  Future<FamilyView> crateGeneratedDataDataSessionFamilyInsert({
+  Future<FamilyView> crateGeneratedDataDataSessionInsertFamily({
     required DataSession that,
     required FamilyNew row,
   }) {
@@ -1258,7 +1169,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 22,
+            funcId: 21,
             port: port_,
           );
         },
@@ -1266,23 +1177,23 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeSuccessData: sse_decode_family_view,
           decodeErrorData: sse_decode_provider_error,
         ),
-        constMeta: kCrateGeneratedDataDataSessionFamilyInsertConstMeta,
+        constMeta: kCrateGeneratedDataDataSessionInsertFamilyConstMeta,
         argValues: [that, row],
         apiImpl: this,
       ),
     );
   }
 
-  TaskConstMeta get kCrateGeneratedDataDataSessionFamilyInsertConstMeta =>
+  TaskConstMeta get kCrateGeneratedDataDataSessionInsertFamilyConstMeta =>
       const TaskConstMeta(
-        debugName: "DataSession_family_insert",
+        debugName: "DataSession_insert_family",
         argNames: ["that", "row"],
       );
 
   @override
-  Future<List<FamilyView>> crateGeneratedDataDataSessionFamilyList({
+  Future<MembershipView> crateGeneratedDataDataSessionInsertMembership({
     required DataSession that,
-    required String query,
+    required MembershipNew row,
   }) {
     return handler.executeNormal(
       NormalTask(
@@ -1292,7 +1203,45 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that,
             serializer,
           );
-          sse_encode_String(query, serializer);
+          sse_encode_box_autoadd_membership_new(row, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 22,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_membership_view,
+          decodeErrorData: sse_decode_provider_error,
+        ),
+        constMeta: kCrateGeneratedDataDataSessionInsertMembershipConstMeta,
+        argValues: [that, row],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateGeneratedDataDataSessionInsertMembershipConstMeta =>
+      const TaskConstMeta(
+        debugName: "DataSession_insert_membership",
+        argNames: ["that", "row"],
+      );
+
+  @override
+  Future<TodoView> crateGeneratedDataDataSessionInsertTodo({
+    required DataSession that,
+    required TodoNew row,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
+            that,
+            serializer,
+          );
+          sse_encode_box_autoadd_todo_new(row, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -1301,27 +1250,26 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           );
         },
         codec: SseCodec(
-          decodeSuccessData: sse_decode_list_family_view,
+          decodeSuccessData: sse_decode_todo_view,
           decodeErrorData: sse_decode_provider_error,
         ),
-        constMeta: kCrateGeneratedDataDataSessionFamilyListConstMeta,
-        argValues: [that, query],
+        constMeta: kCrateGeneratedDataDataSessionInsertTodoConstMeta,
+        argValues: [that, row],
         apiImpl: this,
       ),
     );
   }
 
-  TaskConstMeta get kCrateGeneratedDataDataSessionFamilyListConstMeta =>
+  TaskConstMeta get kCrateGeneratedDataDataSessionInsertTodoConstMeta =>
       const TaskConstMeta(
-        debugName: "DataSession_family_list",
-        argNames: ["that", "query"],
+        debugName: "DataSession_insert_todo",
+        argNames: ["that", "row"],
       );
 
   @override
-  Future<FamilyView> crateGeneratedDataDataSessionFamilyUpdate({
+  Future<TodoListView> crateGeneratedDataDataSessionInsertTodoList({
     required DataSession that,
-    required PlatformInt64 pk,
-    required FamilyChanges changes,
+    required TodoListNew row,
   }) {
     return handler.executeNormal(
       NormalTask(
@@ -1331,8 +1279,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that,
             serializer,
           );
-          sse_encode_i_64(pk, serializer);
-          sse_encode_box_autoadd_family_changes(changes, serializer);
+          sse_encode_box_autoadd_todo_list_new(row, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -1341,24 +1288,104 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           );
         },
         codec: SseCodec(
-          decodeSuccessData: sse_decode_family_view,
+          decodeSuccessData: sse_decode_todo_list_view,
           decodeErrorData: sse_decode_provider_error,
         ),
-        constMeta: kCrateGeneratedDataDataSessionFamilyUpdateConstMeta,
-        argValues: [that, pk, changes],
+        constMeta: kCrateGeneratedDataDataSessionInsertTodoListConstMeta,
+        argValues: [that, row],
         apiImpl: this,
       ),
     );
   }
 
-  TaskConstMeta get kCrateGeneratedDataDataSessionFamilyUpdateConstMeta =>
+  TaskConstMeta get kCrateGeneratedDataDataSessionInsertTodoListConstMeta =>
       const TaskConstMeta(
-        debugName: "DataSession_family_update",
-        argNames: ["that", "pk", "changes"],
+        debugName: "DataSession_insert_todo_list",
+        argNames: ["that", "row"],
       );
 
   @override
-  Future<PlatformInt64> crateGeneratedDataDataSessionInvitationCount({
+  Future<FamilyPeople> crateGeneratedDataDataSessionInvite({
+    required DataSession that,
+    required PlatformInt64 familyId,
+    required String email,
+    String? role,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
+            that,
+            serializer,
+          );
+          sse_encode_i_64(familyId, serializer);
+          sse_encode_String(email, serializer);
+          sse_encode_opt_String(role, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 25,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_family_people,
+          decodeErrorData: sse_decode_provider_error,
+        ),
+        constMeta: kCrateGeneratedDataDataSessionInviteConstMeta,
+        argValues: [that, familyId, email, role],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateGeneratedDataDataSessionInviteConstMeta =>
+      const TaskConstMeta(
+        debugName: "DataSession_invite",
+        argNames: ["that", "familyId", "email", "role"],
+      );
+
+  @override
+  Future<void> crateGeneratedDataDataSessionLeaveFamily({
+    required DataSession that,
+    required PlatformInt64 familyId,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
+            that,
+            serializer,
+          );
+          sse_encode_i_64(familyId, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 26,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_provider_error,
+        ),
+        constMeta: kCrateGeneratedDataDataSessionLeaveFamilyConstMeta,
+        argValues: [that, familyId],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateGeneratedDataDataSessionLeaveFamilyConstMeta =>
+      const TaskConstMeta(
+        debugName: "DataSession_leave_family",
+        argNames: ["that", "familyId"],
+      );
+
+  @override
+  Future<List<FamilyView>> crateGeneratedDataDataSessionListFamily({
     required DataSession that,
     required String query,
   }) {
@@ -1374,105 +1401,29 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 25,
+            funcId: 27,
             port: port_,
           );
         },
         codec: SseCodec(
-          decodeSuccessData: sse_decode_i_64,
+          decodeSuccessData: sse_decode_list_family_view,
           decodeErrorData: sse_decode_provider_error,
         ),
-        constMeta: kCrateGeneratedDataDataSessionInvitationCountConstMeta,
+        constMeta: kCrateGeneratedDataDataSessionListFamilyConstMeta,
         argValues: [that, query],
         apiImpl: this,
       ),
     );
   }
 
-  TaskConstMeta get kCrateGeneratedDataDataSessionInvitationCountConstMeta =>
+  TaskConstMeta get kCrateGeneratedDataDataSessionListFamilyConstMeta =>
       const TaskConstMeta(
-        debugName: "DataSession_invitation_count",
+        debugName: "DataSession_list_family",
         argNames: ["that", "query"],
       );
 
   @override
-  Future<PlatformInt64> crateGeneratedDataDataSessionInvitationDelete({
-    required DataSession that,
-    required PlatformInt64 pk,
-  }) {
-    return handler.executeNormal(
-      NormalTask(
-        callFfi: (port_) {
-          final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
-            that,
-            serializer,
-          );
-          sse_encode_i_64(pk, serializer);
-          pdeCallFfi(
-            generalizedFrbRustBinding,
-            serializer,
-            funcId: 26,
-            port: port_,
-          );
-        },
-        codec: SseCodec(
-          decodeSuccessData: sse_decode_i_64,
-          decodeErrorData: sse_decode_provider_error,
-        ),
-        constMeta: kCrateGeneratedDataDataSessionInvitationDeleteConstMeta,
-        argValues: [that, pk],
-        apiImpl: this,
-      ),
-    );
-  }
-
-  TaskConstMeta get kCrateGeneratedDataDataSessionInvitationDeleteConstMeta =>
-      const TaskConstMeta(
-        debugName: "DataSession_invitation_delete",
-        argNames: ["that", "pk"],
-      );
-
-  @override
-  Future<InvitationView?> crateGeneratedDataDataSessionInvitationGet({
-    required DataSession that,
-    required PlatformInt64 pk,
-  }) {
-    return handler.executeNormal(
-      NormalTask(
-        callFfi: (port_) {
-          final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
-            that,
-            serializer,
-          );
-          sse_encode_i_64(pk, serializer);
-          pdeCallFfi(
-            generalizedFrbRustBinding,
-            serializer,
-            funcId: 27,
-            port: port_,
-          );
-        },
-        codec: SseCodec(
-          decodeSuccessData: sse_decode_opt_box_autoadd_invitation_view,
-          decodeErrorData: sse_decode_provider_error,
-        ),
-        constMeta: kCrateGeneratedDataDataSessionInvitationGetConstMeta,
-        argValues: [that, pk],
-        apiImpl: this,
-      ),
-    );
-  }
-
-  TaskConstMeta get kCrateGeneratedDataDataSessionInvitationGetConstMeta =>
-      const TaskConstMeta(
-        debugName: "DataSession_invitation_get",
-        argNames: ["that", "pk"],
-      );
-
-  @override
-  Future<List<InvitationView>> crateGeneratedDataDataSessionInvitationList({
+  Future<List<InvitationView>> crateGeneratedDataDataSessionListInvitation({
     required DataSession that,
     required String query,
   }) {
@@ -1496,24 +1447,23 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeSuccessData: sse_decode_list_invitation_view,
           decodeErrorData: sse_decode_provider_error,
         ),
-        constMeta: kCrateGeneratedDataDataSessionInvitationListConstMeta,
+        constMeta: kCrateGeneratedDataDataSessionListInvitationConstMeta,
         argValues: [that, query],
         apiImpl: this,
       ),
     );
   }
 
-  TaskConstMeta get kCrateGeneratedDataDataSessionInvitationListConstMeta =>
+  TaskConstMeta get kCrateGeneratedDataDataSessionListInvitationConstMeta =>
       const TaskConstMeta(
-        debugName: "DataSession_invitation_list",
+        debugName: "DataSession_list_invitation",
         argNames: ["that", "query"],
       );
 
   @override
-  Future<InvitationView> crateGeneratedDataDataSessionInvitationUpdate({
+  Future<List<MembershipView>> crateGeneratedDataDataSessionListMembership({
     required DataSession that,
-    required PlatformInt64 pk,
-    required InvitationChanges changes,
+    required String query,
   }) {
     return handler.executeNormal(
       NormalTask(
@@ -1523,8 +1473,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that,
             serializer,
           );
-          sse_encode_i_64(pk, serializer);
-          sse_encode_box_autoadd_invitation_changes(changes, serializer);
+          sse_encode_String(query, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -1533,24 +1482,24 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           );
         },
         codec: SseCodec(
-          decodeSuccessData: sse_decode_invitation_view,
+          decodeSuccessData: sse_decode_list_membership_view,
           decodeErrorData: sse_decode_provider_error,
         ),
-        constMeta: kCrateGeneratedDataDataSessionInvitationUpdateConstMeta,
-        argValues: [that, pk, changes],
+        constMeta: kCrateGeneratedDataDataSessionListMembershipConstMeta,
+        argValues: [that, query],
         apiImpl: this,
       ),
     );
   }
 
-  TaskConstMeta get kCrateGeneratedDataDataSessionInvitationUpdateConstMeta =>
+  TaskConstMeta get kCrateGeneratedDataDataSessionListMembershipConstMeta =>
       const TaskConstMeta(
-        debugName: "DataSession_invitation_update",
-        argNames: ["that", "pk", "changes"],
+        debugName: "DataSession_list_membership",
+        argNames: ["that", "query"],
       );
 
   @override
-  Future<PlatformInt64> crateGeneratedDataDataSessionMembershipCount({
+  Future<List<TodoView>> crateGeneratedDataDataSessionListTodo({
     required DataSession that,
     required String query,
   }) {
@@ -1571,138 +1520,24 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           );
         },
         codec: SseCodec(
-          decodeSuccessData: sse_decode_i_64,
+          decodeSuccessData: sse_decode_list_todo_view,
           decodeErrorData: sse_decode_provider_error,
         ),
-        constMeta: kCrateGeneratedDataDataSessionMembershipCountConstMeta,
+        constMeta: kCrateGeneratedDataDataSessionListTodoConstMeta,
         argValues: [that, query],
         apiImpl: this,
       ),
     );
   }
 
-  TaskConstMeta get kCrateGeneratedDataDataSessionMembershipCountConstMeta =>
+  TaskConstMeta get kCrateGeneratedDataDataSessionListTodoConstMeta =>
       const TaskConstMeta(
-        debugName: "DataSession_membership_count",
+        debugName: "DataSession_list_todo",
         argNames: ["that", "query"],
       );
 
   @override
-  Future<PlatformInt64> crateGeneratedDataDataSessionMembershipDelete({
-    required DataSession that,
-    required PlatformInt64 pk,
-  }) {
-    return handler.executeNormal(
-      NormalTask(
-        callFfi: (port_) {
-          final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
-            that,
-            serializer,
-          );
-          sse_encode_i_64(pk, serializer);
-          pdeCallFfi(
-            generalizedFrbRustBinding,
-            serializer,
-            funcId: 31,
-            port: port_,
-          );
-        },
-        codec: SseCodec(
-          decodeSuccessData: sse_decode_i_64,
-          decodeErrorData: sse_decode_provider_error,
-        ),
-        constMeta: kCrateGeneratedDataDataSessionMembershipDeleteConstMeta,
-        argValues: [that, pk],
-        apiImpl: this,
-      ),
-    );
-  }
-
-  TaskConstMeta get kCrateGeneratedDataDataSessionMembershipDeleteConstMeta =>
-      const TaskConstMeta(
-        debugName: "DataSession_membership_delete",
-        argNames: ["that", "pk"],
-      );
-
-  @override
-  Future<MembershipView?> crateGeneratedDataDataSessionMembershipGet({
-    required DataSession that,
-    required PlatformInt64 pk,
-  }) {
-    return handler.executeNormal(
-      NormalTask(
-        callFfi: (port_) {
-          final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
-            that,
-            serializer,
-          );
-          sse_encode_i_64(pk, serializer);
-          pdeCallFfi(
-            generalizedFrbRustBinding,
-            serializer,
-            funcId: 32,
-            port: port_,
-          );
-        },
-        codec: SseCodec(
-          decodeSuccessData: sse_decode_opt_box_autoadd_membership_view,
-          decodeErrorData: sse_decode_provider_error,
-        ),
-        constMeta: kCrateGeneratedDataDataSessionMembershipGetConstMeta,
-        argValues: [that, pk],
-        apiImpl: this,
-      ),
-    );
-  }
-
-  TaskConstMeta get kCrateGeneratedDataDataSessionMembershipGetConstMeta =>
-      const TaskConstMeta(
-        debugName: "DataSession_membership_get",
-        argNames: ["that", "pk"],
-      );
-
-  @override
-  Future<MembershipView> crateGeneratedDataDataSessionMembershipInsert({
-    required DataSession that,
-    required MembershipNew row,
-  }) {
-    return handler.executeNormal(
-      NormalTask(
-        callFfi: (port_) {
-          final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
-            that,
-            serializer,
-          );
-          sse_encode_box_autoadd_membership_new(row, serializer);
-          pdeCallFfi(
-            generalizedFrbRustBinding,
-            serializer,
-            funcId: 33,
-            port: port_,
-          );
-        },
-        codec: SseCodec(
-          decodeSuccessData: sse_decode_membership_view,
-          decodeErrorData: sse_decode_provider_error,
-        ),
-        constMeta: kCrateGeneratedDataDataSessionMembershipInsertConstMeta,
-        argValues: [that, row],
-        apiImpl: this,
-      ),
-    );
-  }
-
-  TaskConstMeta get kCrateGeneratedDataDataSessionMembershipInsertConstMeta =>
-      const TaskConstMeta(
-        debugName: "DataSession_membership_insert",
-        argNames: ["that", "row"],
-      );
-
-  @override
-  Future<List<MembershipView>> crateGeneratedDataDataSessionMembershipList({
+  Future<List<TodoListView>> crateGeneratedDataDataSessionListTodoList({
     required DataSession that,
     required String query,
   }) {
@@ -1718,32 +1553,31 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 34,
+            funcId: 31,
             port: port_,
           );
         },
         codec: SseCodec(
-          decodeSuccessData: sse_decode_list_membership_view,
+          decodeSuccessData: sse_decode_list_todo_list_view,
           decodeErrorData: sse_decode_provider_error,
         ),
-        constMeta: kCrateGeneratedDataDataSessionMembershipListConstMeta,
+        constMeta: kCrateGeneratedDataDataSessionListTodoListConstMeta,
         argValues: [that, query],
         apiImpl: this,
       ),
     );
   }
 
-  TaskConstMeta get kCrateGeneratedDataDataSessionMembershipListConstMeta =>
+  TaskConstMeta get kCrateGeneratedDataDataSessionListTodoListConstMeta =>
       const TaskConstMeta(
-        debugName: "DataSession_membership_list",
+        debugName: "DataSession_list_todo_list",
         argNames: ["that", "query"],
       );
 
   @override
-  Future<MembershipView> crateGeneratedDataDataSessionMembershipUpdate({
+  Future<List<UserView>> crateGeneratedDataDataSessionListUser({
     required DataSession that,
-    required PlatformInt64 pk,
-    required MembershipChanges changes,
+    required String query,
   }) {
     return handler.executeNormal(
       NormalTask(
@@ -1753,8 +1587,111 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that,
             serializer,
           );
-          sse_encode_i_64(pk, serializer);
-          sse_encode_box_autoadd_membership_changes(changes, serializer);
+          sse_encode_String(query, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 32,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_list_user_view,
+          decodeErrorData: sse_decode_provider_error,
+        ),
+        constMeta: kCrateGeneratedDataDataSessionListUserConstMeta,
+        argValues: [that, query],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateGeneratedDataDataSessionListUserConstMeta =>
+      const TaskConstMeta(
+        debugName: "DataSession_list_user",
+        argNames: ["that", "query"],
+      );
+
+  @override
+  Future<void> crateGeneratedDataDataSessionLogout({
+    required DataSession that,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
+            that,
+            serializer,
+          );
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 33,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_provider_error,
+        ),
+        constMeta: kCrateGeneratedDataDataSessionLogoutConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateGeneratedDataDataSessionLogoutConstMeta =>
+      const TaskConstMeta(debugName: "DataSession_logout", argNames: ["that"]);
+
+  @override
+  Future<SessionUser> crateGeneratedDataDataSessionMe({
+    required DataSession that,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
+            that,
+            serializer,
+          );
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 34,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_session_user,
+          decodeErrorData: sse_decode_provider_error,
+        ),
+        constMeta: kCrateGeneratedDataDataSessionMeConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateGeneratedDataDataSessionMeConstMeta =>
+      const TaskConstMeta(debugName: "DataSession_me", argNames: ["that"]);
+
+  @override
+  Future<InvitationOffer?> crateGeneratedDataDataSessionOpenInvitation({
+    required DataSession that,
+    required String token,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
+            that,
+            serializer,
+          );
+          sse_encode_String(token, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -1763,20 +1700,58 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           );
         },
         codec: SseCodec(
-          decodeSuccessData: sse_decode_membership_view,
+          decodeSuccessData: sse_decode_opt_box_autoadd_invitation_offer,
           decodeErrorData: sse_decode_provider_error,
         ),
-        constMeta: kCrateGeneratedDataDataSessionMembershipUpdateConstMeta,
-        argValues: [that, pk, changes],
+        constMeta: kCrateGeneratedDataDataSessionOpenInvitationConstMeta,
+        argValues: [that, token],
         apiImpl: this,
       ),
     );
   }
 
-  TaskConstMeta get kCrateGeneratedDataDataSessionMembershipUpdateConstMeta =>
+  TaskConstMeta get kCrateGeneratedDataDataSessionOpenInvitationConstMeta =>
       const TaskConstMeta(
-        debugName: "DataSession_membership_update",
-        argNames: ["that", "pk", "changes"],
+        debugName: "DataSession_open_invitation",
+        argNames: ["that", "token"],
+      );
+
+  @override
+  Future<FamilyPeople> crateGeneratedDataDataSessionPeople({
+    required DataSession that,
+    required PlatformInt64 familyId,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
+            that,
+            serializer,
+          );
+          sse_encode_i_64(familyId, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 36,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_family_people,
+          decodeErrorData: sse_decode_provider_error,
+        ),
+        constMeta: kCrateGeneratedDataDataSessionPeopleConstMeta,
+        argValues: [that, familyId],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateGeneratedDataDataSessionPeopleConstMeta =>
+      const TaskConstMeta(
+        debugName: "DataSession_people",
+        argNames: ["that", "familyId"],
       );
 
   @override
@@ -1798,7 +1773,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 36,
+            funcId: 37,
             port: port_,
           );
         },
@@ -1820,9 +1795,10 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
-  Future<PlatformInt64> crateGeneratedDataDataSessionTodoCount({
+  Future<FamilyPeople> crateGeneratedDataDataSessionRevokeInvitation({
     required DataSession that,
-    required String query,
+    required PlatformInt64 familyId,
+    required PlatformInt64 invitationId,
   }) {
     return handler.executeNormal(
       NormalTask(
@@ -1832,45 +1808,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that,
             serializer,
           );
-          sse_encode_String(query, serializer);
-          pdeCallFfi(
-            generalizedFrbRustBinding,
-            serializer,
-            funcId: 37,
-            port: port_,
-          );
-        },
-        codec: SseCodec(
-          decodeSuccessData: sse_decode_i_64,
-          decodeErrorData: sse_decode_provider_error,
-        ),
-        constMeta: kCrateGeneratedDataDataSessionTodoCountConstMeta,
-        argValues: [that, query],
-        apiImpl: this,
-      ),
-    );
-  }
-
-  TaskConstMeta get kCrateGeneratedDataDataSessionTodoCountConstMeta =>
-      const TaskConstMeta(
-        debugName: "DataSession_todo_count",
-        argNames: ["that", "query"],
-      );
-
-  @override
-  Future<PlatformInt64> crateGeneratedDataDataSessionTodoDelete({
-    required DataSession that,
-    required PlatformInt64 pk,
-  }) {
-    return handler.executeNormal(
-      NormalTask(
-        callFfi: (port_) {
-          final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
-            that,
-            serializer,
-          );
-          sse_encode_i_64(pk, serializer);
+          sse_encode_i_64(familyId, serializer);
+          sse_encode_i_64(invitationId, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -1879,26 +1818,27 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           );
         },
         codec: SseCodec(
-          decodeSuccessData: sse_decode_i_64,
+          decodeSuccessData: sse_decode_family_people,
           decodeErrorData: sse_decode_provider_error,
         ),
-        constMeta: kCrateGeneratedDataDataSessionTodoDeleteConstMeta,
-        argValues: [that, pk],
+        constMeta: kCrateGeneratedDataDataSessionRevokeInvitationConstMeta,
+        argValues: [that, familyId, invitationId],
         apiImpl: this,
       ),
     );
   }
 
-  TaskConstMeta get kCrateGeneratedDataDataSessionTodoDeleteConstMeta =>
+  TaskConstMeta get kCrateGeneratedDataDataSessionRevokeInvitationConstMeta =>
       const TaskConstMeta(
-        debugName: "DataSession_todo_delete",
-        argNames: ["that", "pk"],
+        debugName: "DataSession_revoke_invitation",
+        argNames: ["that", "familyId", "invitationId"],
       );
 
   @override
-  Future<TodoView?> crateGeneratedDataDataSessionTodoGet({
+  Future<FamilyView> crateGeneratedDataDataSessionUpdateFamily({
     required DataSession that,
     required PlatformInt64 pk,
+    required FamilyChanges changes,
   }) {
     return handler.executeNormal(
       NormalTask(
@@ -1909,6 +1849,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             serializer,
           );
           sse_encode_i_64(pk, serializer);
+          sse_encode_box_autoadd_family_changes(changes, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -1917,26 +1858,27 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           );
         },
         codec: SseCodec(
-          decodeSuccessData: sse_decode_opt_box_autoadd_todo_view,
+          decodeSuccessData: sse_decode_family_view,
           decodeErrorData: sse_decode_provider_error,
         ),
-        constMeta: kCrateGeneratedDataDataSessionTodoGetConstMeta,
-        argValues: [that, pk],
+        constMeta: kCrateGeneratedDataDataSessionUpdateFamilyConstMeta,
+        argValues: [that, pk, changes],
         apiImpl: this,
       ),
     );
   }
 
-  TaskConstMeta get kCrateGeneratedDataDataSessionTodoGetConstMeta =>
+  TaskConstMeta get kCrateGeneratedDataDataSessionUpdateFamilyConstMeta =>
       const TaskConstMeta(
-        debugName: "DataSession_todo_get",
-        argNames: ["that", "pk"],
+        debugName: "DataSession_update_family",
+        argNames: ["that", "pk", "changes"],
       );
 
   @override
-  Future<TodoView> crateGeneratedDataDataSessionTodoInsert({
+  Future<InvitationView> crateGeneratedDataDataSessionUpdateInvitation({
     required DataSession that,
-    required TodoNew row,
+    required PlatformInt64 pk,
+    required InvitationChanges changes,
   }) {
     return handler.executeNormal(
       NormalTask(
@@ -1946,7 +1888,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that,
             serializer,
           );
-          sse_encode_box_autoadd_todo_new(row, serializer);
+          sse_encode_i_64(pk, serializer);
+          sse_encode_box_autoadd_invitation_changes(changes, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -1955,26 +1898,27 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           );
         },
         codec: SseCodec(
-          decodeSuccessData: sse_decode_todo_view,
+          decodeSuccessData: sse_decode_invitation_view,
           decodeErrorData: sse_decode_provider_error,
         ),
-        constMeta: kCrateGeneratedDataDataSessionTodoInsertConstMeta,
-        argValues: [that, row],
+        constMeta: kCrateGeneratedDataDataSessionUpdateInvitationConstMeta,
+        argValues: [that, pk, changes],
         apiImpl: this,
       ),
     );
   }
 
-  TaskConstMeta get kCrateGeneratedDataDataSessionTodoInsertConstMeta =>
+  TaskConstMeta get kCrateGeneratedDataDataSessionUpdateInvitationConstMeta =>
       const TaskConstMeta(
-        debugName: "DataSession_todo_insert",
-        argNames: ["that", "row"],
+        debugName: "DataSession_update_invitation",
+        argNames: ["that", "pk", "changes"],
       );
 
   @override
-  Future<List<TodoView>> crateGeneratedDataDataSessionTodoList({
+  Future<MembershipView> crateGeneratedDataDataSessionUpdateMembership({
     required DataSession that,
-    required String query,
+    required PlatformInt64 pk,
+    required MembershipChanges changes,
   }) {
     return handler.executeNormal(
       NormalTask(
@@ -1984,7 +1928,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that,
             serializer,
           );
-          sse_encode_String(query, serializer);
+          sse_encode_i_64(pk, serializer);
+          sse_encode_box_autoadd_membership_changes(changes, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -1993,254 +1938,24 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           );
         },
         codec: SseCodec(
-          decodeSuccessData: sse_decode_list_todo_view,
+          decodeSuccessData: sse_decode_membership_view,
           decodeErrorData: sse_decode_provider_error,
         ),
-        constMeta: kCrateGeneratedDataDataSessionTodoListConstMeta,
-        argValues: [that, query],
-        apiImpl: this,
-      ),
-    );
-  }
-
-  TaskConstMeta get kCrateGeneratedDataDataSessionTodoListConstMeta =>
-      const TaskConstMeta(
-        debugName: "DataSession_todo_list",
-        argNames: ["that", "query"],
-      );
-
-  @override
-  Future<PlatformInt64> crateGeneratedDataDataSessionTodoListCount({
-    required DataSession that,
-    required String query,
-  }) {
-    return handler.executeNormal(
-      NormalTask(
-        callFfi: (port_) {
-          final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
-            that,
-            serializer,
-          );
-          sse_encode_String(query, serializer);
-          pdeCallFfi(
-            generalizedFrbRustBinding,
-            serializer,
-            funcId: 42,
-            port: port_,
-          );
-        },
-        codec: SseCodec(
-          decodeSuccessData: sse_decode_i_64,
-          decodeErrorData: sse_decode_provider_error,
-        ),
-        constMeta: kCrateGeneratedDataDataSessionTodoListCountConstMeta,
-        argValues: [that, query],
-        apiImpl: this,
-      ),
-    );
-  }
-
-  TaskConstMeta get kCrateGeneratedDataDataSessionTodoListCountConstMeta =>
-      const TaskConstMeta(
-        debugName: "DataSession_todo_list_count",
-        argNames: ["that", "query"],
-      );
-
-  @override
-  Future<PlatformInt64> crateGeneratedDataDataSessionTodoListDelete({
-    required DataSession that,
-    required PlatformInt64 pk,
-  }) {
-    return handler.executeNormal(
-      NormalTask(
-        callFfi: (port_) {
-          final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
-            that,
-            serializer,
-          );
-          sse_encode_i_64(pk, serializer);
-          pdeCallFfi(
-            generalizedFrbRustBinding,
-            serializer,
-            funcId: 43,
-            port: port_,
-          );
-        },
-        codec: SseCodec(
-          decodeSuccessData: sse_decode_i_64,
-          decodeErrorData: sse_decode_provider_error,
-        ),
-        constMeta: kCrateGeneratedDataDataSessionTodoListDeleteConstMeta,
-        argValues: [that, pk],
-        apiImpl: this,
-      ),
-    );
-  }
-
-  TaskConstMeta get kCrateGeneratedDataDataSessionTodoListDeleteConstMeta =>
-      const TaskConstMeta(
-        debugName: "DataSession_todo_list_delete",
-        argNames: ["that", "pk"],
-      );
-
-  @override
-  Future<TodoListView?> crateGeneratedDataDataSessionTodoListGet({
-    required DataSession that,
-    required PlatformInt64 pk,
-  }) {
-    return handler.executeNormal(
-      NormalTask(
-        callFfi: (port_) {
-          final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
-            that,
-            serializer,
-          );
-          sse_encode_i_64(pk, serializer);
-          pdeCallFfi(
-            generalizedFrbRustBinding,
-            serializer,
-            funcId: 44,
-            port: port_,
-          );
-        },
-        codec: SseCodec(
-          decodeSuccessData: sse_decode_opt_box_autoadd_todo_list_view,
-          decodeErrorData: sse_decode_provider_error,
-        ),
-        constMeta: kCrateGeneratedDataDataSessionTodoListGetConstMeta,
-        argValues: [that, pk],
-        apiImpl: this,
-      ),
-    );
-  }
-
-  TaskConstMeta get kCrateGeneratedDataDataSessionTodoListGetConstMeta =>
-      const TaskConstMeta(
-        debugName: "DataSession_todo_list_get",
-        argNames: ["that", "pk"],
-      );
-
-  @override
-  Future<TodoListView> crateGeneratedDataDataSessionTodoListInsert({
-    required DataSession that,
-    required TodoListNew row,
-  }) {
-    return handler.executeNormal(
-      NormalTask(
-        callFfi: (port_) {
-          final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
-            that,
-            serializer,
-          );
-          sse_encode_box_autoadd_todo_list_new(row, serializer);
-          pdeCallFfi(
-            generalizedFrbRustBinding,
-            serializer,
-            funcId: 45,
-            port: port_,
-          );
-        },
-        codec: SseCodec(
-          decodeSuccessData: sse_decode_todo_list_view,
-          decodeErrorData: sse_decode_provider_error,
-        ),
-        constMeta: kCrateGeneratedDataDataSessionTodoListInsertConstMeta,
-        argValues: [that, row],
-        apiImpl: this,
-      ),
-    );
-  }
-
-  TaskConstMeta get kCrateGeneratedDataDataSessionTodoListInsertConstMeta =>
-      const TaskConstMeta(
-        debugName: "DataSession_todo_list_insert",
-        argNames: ["that", "row"],
-      );
-
-  @override
-  Future<List<TodoListView>> crateGeneratedDataDataSessionTodoListList({
-    required DataSession that,
-    required String query,
-  }) {
-    return handler.executeNormal(
-      NormalTask(
-        callFfi: (port_) {
-          final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
-            that,
-            serializer,
-          );
-          sse_encode_String(query, serializer);
-          pdeCallFfi(
-            generalizedFrbRustBinding,
-            serializer,
-            funcId: 46,
-            port: port_,
-          );
-        },
-        codec: SseCodec(
-          decodeSuccessData: sse_decode_list_todo_list_view,
-          decodeErrorData: sse_decode_provider_error,
-        ),
-        constMeta: kCrateGeneratedDataDataSessionTodoListListConstMeta,
-        argValues: [that, query],
-        apiImpl: this,
-      ),
-    );
-  }
-
-  TaskConstMeta get kCrateGeneratedDataDataSessionTodoListListConstMeta =>
-      const TaskConstMeta(
-        debugName: "DataSession_todo_list_list",
-        argNames: ["that", "query"],
-      );
-
-  @override
-  Future<TodoListView> crateGeneratedDataDataSessionTodoListUpdate({
-    required DataSession that,
-    required PlatformInt64 pk,
-    required TodoListChanges changes,
-  }) {
-    return handler.executeNormal(
-      NormalTask(
-        callFfi: (port_) {
-          final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
-            that,
-            serializer,
-          );
-          sse_encode_i_64(pk, serializer);
-          sse_encode_box_autoadd_todo_list_changes(changes, serializer);
-          pdeCallFfi(
-            generalizedFrbRustBinding,
-            serializer,
-            funcId: 47,
-            port: port_,
-          );
-        },
-        codec: SseCodec(
-          decodeSuccessData: sse_decode_todo_list_view,
-          decodeErrorData: sse_decode_provider_error,
-        ),
-        constMeta: kCrateGeneratedDataDataSessionTodoListUpdateConstMeta,
+        constMeta: kCrateGeneratedDataDataSessionUpdateMembershipConstMeta,
         argValues: [that, pk, changes],
         apiImpl: this,
       ),
     );
   }
 
-  TaskConstMeta get kCrateGeneratedDataDataSessionTodoListUpdateConstMeta =>
+  TaskConstMeta get kCrateGeneratedDataDataSessionUpdateMembershipConstMeta =>
       const TaskConstMeta(
-        debugName: "DataSession_todo_list_update",
+        debugName: "DataSession_update_membership",
         argNames: ["that", "pk", "changes"],
       );
 
   @override
-  Future<TodoView> crateGeneratedDataDataSessionTodoUpdate({
+  Future<TodoView> crateGeneratedDataDataSessionUpdateTodo({
     required DataSession that,
     required PlatformInt64 pk,
     required TodoChanges changes,
@@ -2258,7 +1973,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 48,
+            funcId: 42,
             port: port_,
           );
         },
@@ -2266,23 +1981,24 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeSuccessData: sse_decode_todo_view,
           decodeErrorData: sse_decode_provider_error,
         ),
-        constMeta: kCrateGeneratedDataDataSessionTodoUpdateConstMeta,
+        constMeta: kCrateGeneratedDataDataSessionUpdateTodoConstMeta,
         argValues: [that, pk, changes],
         apiImpl: this,
       ),
     );
   }
 
-  TaskConstMeta get kCrateGeneratedDataDataSessionTodoUpdateConstMeta =>
+  TaskConstMeta get kCrateGeneratedDataDataSessionUpdateTodoConstMeta =>
       const TaskConstMeta(
-        debugName: "DataSession_todo_update",
+        debugName: "DataSession_update_todo",
         argNames: ["that", "pk", "changes"],
       );
 
   @override
-  Future<PlatformInt64> crateGeneratedDataDataSessionUserCount({
+  Future<TodoListView> crateGeneratedDataDataSessionUpdateTodoList({
     required DataSession that,
-    required String query,
+    required PlatformInt64 pk,
+    required TodoListChanges changes,
   }) {
     return handler.executeNormal(
       NormalTask(
@@ -2292,147 +2008,34 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that,
             serializer,
           );
-          sse_encode_String(query, serializer);
+          sse_encode_i_64(pk, serializer);
+          sse_encode_box_autoadd_todo_list_changes(changes, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 49,
+            funcId: 43,
             port: port_,
           );
         },
         codec: SseCodec(
-          decodeSuccessData: sse_decode_i_64,
+          decodeSuccessData: sse_decode_todo_list_view,
           decodeErrorData: sse_decode_provider_error,
         ),
-        constMeta: kCrateGeneratedDataDataSessionUserCountConstMeta,
-        argValues: [that, query],
+        constMeta: kCrateGeneratedDataDataSessionUpdateTodoListConstMeta,
+        argValues: [that, pk, changes],
         apiImpl: this,
       ),
     );
   }
 
-  TaskConstMeta get kCrateGeneratedDataDataSessionUserCountConstMeta =>
+  TaskConstMeta get kCrateGeneratedDataDataSessionUpdateTodoListConstMeta =>
       const TaskConstMeta(
-        debugName: "DataSession_user_count",
-        argNames: ["that", "query"],
+        debugName: "DataSession_update_todo_list",
+        argNames: ["that", "pk", "changes"],
       );
 
   @override
-  Future<PlatformInt64> crateGeneratedDataDataSessionUserDelete({
-    required DataSession that,
-    required int pk,
-  }) {
-    return handler.executeNormal(
-      NormalTask(
-        callFfi: (port_) {
-          final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
-            that,
-            serializer,
-          );
-          sse_encode_i_32(pk, serializer);
-          pdeCallFfi(
-            generalizedFrbRustBinding,
-            serializer,
-            funcId: 50,
-            port: port_,
-          );
-        },
-        codec: SseCodec(
-          decodeSuccessData: sse_decode_i_64,
-          decodeErrorData: sse_decode_provider_error,
-        ),
-        constMeta: kCrateGeneratedDataDataSessionUserDeleteConstMeta,
-        argValues: [that, pk],
-        apiImpl: this,
-      ),
-    );
-  }
-
-  TaskConstMeta get kCrateGeneratedDataDataSessionUserDeleteConstMeta =>
-      const TaskConstMeta(
-        debugName: "DataSession_user_delete",
-        argNames: ["that", "pk"],
-      );
-
-  @override
-  Future<UserView?> crateGeneratedDataDataSessionUserGet({
-    required DataSession that,
-    required int pk,
-  }) {
-    return handler.executeNormal(
-      NormalTask(
-        callFfi: (port_) {
-          final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
-            that,
-            serializer,
-          );
-          sse_encode_i_32(pk, serializer);
-          pdeCallFfi(
-            generalizedFrbRustBinding,
-            serializer,
-            funcId: 51,
-            port: port_,
-          );
-        },
-        codec: SseCodec(
-          decodeSuccessData: sse_decode_opt_box_autoadd_user_view,
-          decodeErrorData: sse_decode_provider_error,
-        ),
-        constMeta: kCrateGeneratedDataDataSessionUserGetConstMeta,
-        argValues: [that, pk],
-        apiImpl: this,
-      ),
-    );
-  }
-
-  TaskConstMeta get kCrateGeneratedDataDataSessionUserGetConstMeta =>
-      const TaskConstMeta(
-        debugName: "DataSession_user_get",
-        argNames: ["that", "pk"],
-      );
-
-  @override
-  Future<List<UserView>> crateGeneratedDataDataSessionUserList({
-    required DataSession that,
-    required String query,
-  }) {
-    return handler.executeNormal(
-      NormalTask(
-        callFfi: (port_) {
-          final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
-            that,
-            serializer,
-          );
-          sse_encode_String(query, serializer);
-          pdeCallFfi(
-            generalizedFrbRustBinding,
-            serializer,
-            funcId: 52,
-            port: port_,
-          );
-        },
-        codec: SseCodec(
-          decodeSuccessData: sse_decode_list_user_view,
-          decodeErrorData: sse_decode_provider_error,
-        ),
-        constMeta: kCrateGeneratedDataDataSessionUserListConstMeta,
-        argValues: [that, query],
-        apiImpl: this,
-      ),
-    );
-  }
-
-  TaskConstMeta get kCrateGeneratedDataDataSessionUserListConstMeta =>
-      const TaskConstMeta(
-        debugName: "DataSession_user_list",
-        argNames: ["that", "query"],
-      );
-
-  @override
-  Future<UserView> crateGeneratedDataDataSessionUserUpdate({
+  Future<UserView> crateGeneratedDataDataSessionUpdateUser({
     required DataSession that,
     required int pk,
     required UserChanges changes,
@@ -2450,7 +2053,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 53,
+            funcId: 44,
             port: port_,
           );
         },
@@ -2458,17 +2061,103 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeSuccessData: sse_decode_user_view,
           decodeErrorData: sse_decode_provider_error,
         ),
-        constMeta: kCrateGeneratedDataDataSessionUserUpdateConstMeta,
+        constMeta: kCrateGeneratedDataDataSessionUpdateUserConstMeta,
         argValues: [that, pk, changes],
         apiImpl: this,
       ),
     );
   }
 
-  TaskConstMeta get kCrateGeneratedDataDataSessionUserUpdateConstMeta =>
+  TaskConstMeta get kCrateGeneratedDataDataSessionUpdateUserConstMeta =>
       const TaskConstMeta(
-        debugName: "DataSession_user_update",
+        debugName: "DataSession_update_user",
         argNames: ["that", "pk", "changes"],
+      );
+
+  @override
+  Future<Session> crateGeneratedDataDataSessionWelcome({
+    required DataSession that,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession(
+            that,
+            serializer,
+          );
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 45,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_session,
+          decodeErrorData: sse_decode_provider_error,
+        ),
+        constMeta: kCrateGeneratedDataDataSessionWelcomeConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateGeneratedDataDataSessionWelcomeConstMeta =>
+      const TaskConstMeta(debugName: "DataSession_welcome", argNames: ["that"]);
+
+  @override
+  Data crateGeneratedDataDataConnect({required String baseUrl}) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(baseUrl, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 46)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData:
+              sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerData,
+          decodeErrorData: sse_decode_provider_error,
+        ),
+        constMeta: kCrateGeneratedDataDataConnectConstMeta,
+        argValues: [baseUrl],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateGeneratedDataDataConnectConstMeta =>
+      const TaskConstMeta(debugName: "Data_connect", argNames: ["baseUrl"]);
+
+  @override
+  void crateGeneratedDataDataDeclineInvitation({required Data that}) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerData(
+            that,
+            serializer,
+          );
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 47)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateGeneratedDataDataDeclineInvitationConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateGeneratedDataDataDeclineInvitationConstMeta =>
+      const TaskConstMeta(
+        debugName: "Data_decline_invitation",
+        argNames: ["that"],
       );
 
   @override
@@ -2481,7 +2170,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that,
             serializer,
           );
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 54)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 48)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
@@ -2498,6 +2187,35 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "Data_end", argNames: ["that"]);
 
   @override
+  bool crateGeneratedDataDataHasPendingInvitation({required Data that}) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerData(
+            that,
+            serializer,
+          );
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 49)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateGeneratedDataDataHasPendingInvitationConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateGeneratedDataDataHasPendingInvitationConstMeta =>
+      const TaskConstMeta(
+        debugName: "Data_has_pending_invitation",
+        argNames: ["that"],
+      );
+
+  @override
   Future<Data> crateGeneratedDataDataInMemory({required String fixture}) {
     return handler.executeNormal(
       NormalTask(
@@ -2507,7 +2225,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 55,
+            funcId: 50,
             port: port_,
           );
         },
@@ -2543,7 +2261,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             session,
             serializer,
           );
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 56)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 51)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_bool,
@@ -2563,13 +2281,211 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<SignedIn> crateGeneratedDataDataLogin({
+    required Data that,
+    required String username,
+    required String password,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerData(
+            that,
+            serializer,
+          );
+          sse_encode_String(username, serializer);
+          sse_encode_String(password, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 52,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_signed_in,
+          decodeErrorData: sse_decode_provider_error,
+        ),
+        constMeta: kCrateGeneratedDataDataLoginConstMeta,
+        argValues: [that, username, password],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateGeneratedDataDataLoginConstMeta =>
+      const TaskConstMeta(
+        debugName: "Data_login",
+        argNames: ["that", "username", "password"],
+      );
+
+  @override
+  bool crateGeneratedDataDataNewMembershipIsOrganiser({
+    required MembershipNew row,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_box_autoadd_membership_new(row, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 53)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: sse_decode_provider_error,
+        ),
+        constMeta: kCrateGeneratedDataDataNewMembershipIsOrganiserConstMeta,
+        argValues: [row],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateGeneratedDataDataNewMembershipIsOrganiserConstMeta =>
+      const TaskConstMeta(
+        debugName: "Data_new_membership_is_organiser",
+        argNames: ["row"],
+      );
+
+  @override
+  SignInNonce crateGeneratedDataDataNewNonce() {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 54)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_sign_in_nonce,
+          decodeErrorData: sse_decode_provider_error,
+        ),
+        constMeta: kCrateGeneratedDataDataNewNonceConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateGeneratedDataDataNewNonceConstMeta =>
+      const TaskConstMeta(debugName: "Data_new_nonce", argNames: []);
+
+  @override
+  String crateGeneratedDataDataNewTodoCleanedTitle({required TodoNew row}) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_box_autoadd_todo_new(row, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 55)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_String,
+          decodeErrorData: sse_decode_provider_error,
+        ),
+        constMeta: kCrateGeneratedDataDataNewTodoCleanedTitleConstMeta,
+        argValues: [row],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateGeneratedDataDataNewTodoCleanedTitleConstMeta =>
+      const TaskConstMeta(
+        debugName: "Data_new_todo_cleaned_title",
+        argNames: ["row"],
+      );
+
+  @override
+  String crateGeneratedDataDataNewTodoListCleanedTitle({
+    required TodoListNew row,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_box_autoadd_todo_list_new(row, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 56)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_String,
+          decodeErrorData: sse_decode_provider_error,
+        ),
+        constMeta: kCrateGeneratedDataDataNewTodoListCleanedTitleConstMeta,
+        argValues: [row],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateGeneratedDataDataNewTodoListCleanedTitleConstMeta =>
+      const TaskConstMeta(
+        debugName: "Data_new_todo_list_cleaned_title",
+        argNames: ["row"],
+      );
+
+  @override
+  String? crateGeneratedDataDataNewTodoListTitleProblem({
+    required TodoListNew row,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_box_autoadd_todo_list_new(row, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 57)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_opt_String,
+          decodeErrorData: sse_decode_provider_error,
+        ),
+        constMeta: kCrateGeneratedDataDataNewTodoListTitleProblemConstMeta,
+        argValues: [row],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateGeneratedDataDataNewTodoListTitleProblemConstMeta =>
+      const TaskConstMeta(
+        debugName: "Data_new_todo_list_title_problem",
+        argNames: ["row"],
+      );
+
+  @override
+  String? crateGeneratedDataDataNewTodoTitleProblem({required TodoNew row}) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_box_autoadd_todo_new(row, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 58)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_opt_String,
+          decodeErrorData: sse_decode_provider_error,
+        ),
+        constMeta: kCrateGeneratedDataDataNewTodoTitleProblemConstMeta,
+        argValues: [row],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateGeneratedDataDataNewTodoTitleProblemConstMeta =>
+      const TaskConstMeta(
+        debugName: "Data_new_todo_title_problem",
+        argNames: ["row"],
+      );
+
+  @override
   Data crateGeneratedDataDataOpen({required String url}) {
     return handler.executeSync(
       SyncTask(
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_String(url, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 57)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 59)!;
         },
         codec: SseCodec(
           decodeSuccessData:
@@ -2596,7 +2512,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that,
             serializer,
           );
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 58)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 60)!;
         },
         codec: SseCodec(
           decodeSuccessData:
@@ -2614,6 +2530,81 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "Data_session", argNames: ["that"]);
 
   @override
+  Future<SignInConfig> crateGeneratedDataDataSignInConfig({
+    required Data that,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerData(
+            that,
+            serializer,
+          );
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 61,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_sign_in_config,
+          decodeErrorData: sse_decode_provider_error,
+        ),
+        constMeta: kCrateGeneratedDataDataSignInConfigConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateGeneratedDataDataSignInConfigConstMeta =>
+      const TaskConstMeta(debugName: "Data_sign_in_config", argNames: ["that"]);
+
+  @override
+  Future<SignedIn> crateGeneratedDataDataSignInWith({
+    required Data that,
+    required String provider,
+    required String token,
+    String? nonce,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerData(
+            that,
+            serializer,
+          );
+          sse_encode_String(provider, serializer);
+          sse_encode_String(token, serializer);
+          sse_encode_opt_String(nonce, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 62,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_signed_in,
+          decodeErrorData: sse_decode_provider_error,
+        ),
+        constMeta: kCrateGeneratedDataDataSignInWithConstMeta,
+        argValues: [that, provider, token, nonce],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateGeneratedDataDataSignInWithConstMeta =>
+      const TaskConstMeta(
+        debugName: "Data_sign_in_with",
+        argNames: ["that", "provider", "token", "nonce"],
+      );
+
+  @override
   void crateGeneratedDataDataStart({required Data that, String? token}) {
     return handler.executeSync(
       SyncTask(
@@ -2624,7 +2615,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             serializer,
           );
           sse_encode_opt_String(token, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 59)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 63)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
@@ -2639,37 +2630,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
   TaskConstMeta get kCrateGeneratedDataDataStartConstMeta =>
       const TaskConstMeta(debugName: "Data_start", argNames: ["that", "token"]);
-
-  @override
-  TitleCheck crateGeneratedDataDataTodoTitle({required String typed}) {
-    return handler.executeSync(
-      SyncTask(
-        callFfi: () {
-          final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_String(typed, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 60)!;
-        },
-        codec: SseCodec(
-          decodeSuccessData: sse_decode_title_check,
-          decodeErrorData: null,
-        ),
-        constMeta: kCrateGeneratedDataDataTodoTitleConstMeta,
-        argValues: [typed],
-        apiImpl: this,
-      ),
-    );
-  }
-
-  TaskConstMeta get kCrateGeneratedDataDataTodoTitleConstMeta =>
-      const TaskConstMeta(debugName: "Data_todo_title", argNames: ["typed"]);
-
-  RustArcIncrementStrongCountFnType
-  get rust_arc_increment_strong_count_Account => wire
-      .rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAccount;
-
-  RustArcDecrementStrongCountFnType
-  get rust_arc_decrement_strong_count_Account => wire
-      .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAccount;
 
   RustArcIncrementStrongCountFnType
   get rust_arc_increment_strong_count_Data => wire
@@ -2686,15 +2646,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   RustArcDecrementStrongCountFnType
   get rust_arc_decrement_strong_count_DataSession => wire
       .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerDataSession;
-
-  @protected
-  Account
-  dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAccount(
-    dynamic raw,
-  ) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    return AccountImpl.frbInternalDcoDecode(raw as List<dynamic>);
-  }
 
   @protected
   Data
@@ -2715,15 +2666,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  Account
-  dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAccount(
-    dynamic raw,
-  ) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    return AccountImpl.frbInternalDcoDecode(raw as List<dynamic>);
-  }
-
-  @protected
   Data
   dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerData(
     dynamic raw,
@@ -2739,15 +2681,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return DataSessionImpl.frbInternalDcoDecode(raw as List<dynamic>);
-  }
-
-  @protected
-  Account
-  dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAccount(
-    dynamic raw,
-  ) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    return AccountImpl.frbInternalDcoDecode(raw as List<dynamic>);
   }
 
   @protected
@@ -3270,14 +3203,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ProviderError dco_decode_provider_error(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 5)
-      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
+    if (arr.length != 6)
+      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
     return ProviderError(
       kind: dco_decode_error_kind(arr[0]),
       message: dco_decode_String(arr[1]),
       retryAfterSecs: dco_decode_opt_box_autoadd_u_32(arr[2]),
       detail: dco_decode_opt_String(arr[3]),
       code: dco_decode_opt_String(arr[4]),
+      sessionEnded: dco_decode_bool(arr[5]),
     );
   }
 
@@ -3351,18 +3285,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     return SignedIn(
       token: dco_decode_String(arr[0]),
       expires: dco_decode_String(arr[1]),
-    );
-  }
-
-  @protected
-  TitleCheck dco_decode_title_check(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    final arr = raw as List<dynamic>;
-    if (arr.length != 2)
-      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
-    return TitleCheck(
-      cleaned: dco_decode_String(arr[0]),
-      problem: dco_decode_opt_String(arr[1]),
     );
   }
 
@@ -3536,18 +3458,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  Account
-  sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAccount(
-    SseDeserializer deserializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    return AccountImpl.frbInternalSseDecode(
-      sse_decode_usize(deserializer),
-      sse_decode_i_32(deserializer),
-    );
-  }
-
-  @protected
   Data
   sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerData(
     SseDeserializer deserializer,
@@ -3572,18 +3482,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  Account
-  sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAccount(
-    SseDeserializer deserializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    return AccountImpl.frbInternalSseDecode(
-      sse_decode_usize(deserializer),
-      sse_decode_i_32(deserializer),
-    );
-  }
-
-  @protected
   Data
   sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerData(
     SseDeserializer deserializer,
@@ -3602,18 +3500,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return DataSessionImpl.frbInternalSseDecode(
-      sse_decode_usize(deserializer),
-      sse_decode_i_32(deserializer),
-    );
-  }
-
-  @protected
-  Account
-  sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAccount(
-    SseDeserializer deserializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    return AccountImpl.frbInternalSseDecode(
       sse_decode_usize(deserializer),
       sse_decode_i_32(deserializer),
     );
@@ -4352,12 +4238,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_retryAfterSecs = sse_decode_opt_box_autoadd_u_32(deserializer);
     var var_detail = sse_decode_opt_String(deserializer);
     var var_code = sse_decode_opt_String(deserializer);
+    var var_sessionEnded = sse_decode_bool(deserializer);
     return ProviderError(
       kind: var_kind,
       message: var_message,
       retryAfterSecs: var_retryAfterSecs,
       detail: var_detail,
       code: var_code,
+      sessionEnded: var_sessionEnded,
     );
   }
 
@@ -4434,14 +4322,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_token = sse_decode_String(deserializer);
     var var_expires = sse_decode_String(deserializer);
     return SignedIn(token: var_token, expires: var_expires);
-  }
-
-  @protected
-  TitleCheck sse_decode_title_check(SseDeserializer deserializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    var var_cleaned = sse_decode_String(deserializer);
-    var var_problem = sse_decode_opt_String(deserializer);
-    return TitleCheck(cleaned: var_cleaned, problem: var_problem);
   }
 
   @protected
@@ -4645,19 +4525,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
   @protected
   void
-  sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAccount(
-    Account self,
-    SseSerializer serializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_usize(
-      (self as AccountImpl).frbInternalSseEncode(move: true),
-      serializer,
-    );
-  }
-
-  @protected
-  void
   sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerData(
     Data self,
     SseSerializer serializer,
@@ -4684,19 +4551,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
   @protected
   void
-  sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAccount(
-    Account self,
-    SseSerializer serializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_usize(
-      (self as AccountImpl).frbInternalSseEncode(move: false),
-      serializer,
-    );
-  }
-
-  @protected
-  void
   sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerData(
     Data self,
     SseSerializer serializer,
@@ -4717,19 +4571,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_usize(
       (self as DataSessionImpl).frbInternalSseEncode(move: false),
-      serializer,
-    );
-  }
-
-  @protected
-  void
-  sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAccount(
-    Account self,
-    SseSerializer serializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_usize(
-      (self as AccountImpl).frbInternalSseEncode(move: null),
       serializer,
     );
   }
@@ -5417,6 +5258,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_opt_box_autoadd_u_32(self.retryAfterSecs, serializer);
     sse_encode_opt_String(self.detail, serializer);
     sse_encode_opt_String(self.code, serializer);
+    sse_encode_bool(self.sessionEnded, serializer);
   }
 
   @protected
@@ -5465,13 +5307,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_String(self.token, serializer);
     sse_encode_String(self.expires, serializer);
-  }
-
-  @protected
-  void sse_encode_title_check(TitleCheck self, SseSerializer serializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_String(self.cleaned, serializer);
-    sse_encode_opt_String(self.problem, serializer);
   }
 
   @protected
@@ -5610,182 +5445,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 }
 
 @sealed
-class AccountImpl extends RustOpaque implements Account {
-  // Not to be used by end users
-  AccountImpl.frbInternalDcoDecode(List<dynamic> wire)
-    : super.frbInternalDcoDecode(wire, _kStaticData);
-
-  // Not to be used by end users
-  AccountImpl.frbInternalSseDecode(BigInt ptr, int externalSizeOnNative)
-    : super.frbInternalSseDecode(ptr, externalSizeOnNative, _kStaticData);
-
-  static final _kStaticData = RustArcStaticData(
-    rustArcIncrementStrongCount:
-        RustLib.instance.api.rust_arc_increment_strong_count_Account,
-    rustArcDecrementStrongCount:
-        RustLib.instance.api.rust_arc_decrement_strong_count_Account,
-    rustArcDecrementStrongCountPtr:
-        RustLib.instance.api.rust_arc_decrement_strong_count_AccountPtr,
-  );
-
-  /// The person accepted the offer shown (`offer_id` of it): they join that family. Refused
-  /// when the offer is no longer the link that waits: a yes joins only what was on the screen.
-  Future<Joined> acceptInvitation({
-    required Data data,
-    required DataSession session,
-    required String offerId,
-  }) => RustLib.instance.api.crateCustomAppAccountAcceptInvitation(
-    that: this,
-    data: data,
-    session: session,
-    offerId: offerId,
-  );
-
-  /// The session `session`, just started with `token`, is begun: who is signed in, and what
-  /// the invitation link that waited offers. `Unauthorized`: the service no longer takes the
-  /// token (forget it, end the session, show the sign-in).
-  Future<Session> begin({
-    required Data data,
-    required DataSession session,
-    required String token,
-  }) => RustLib.instance.api.crateCustomAppAccountBegin(
-    that: this,
-    data: data,
-    session: session,
-    token: token,
-  );
-
-  /// The address of the service's data API, for `Data.open`.
-  String dataUrl() =>
-      RustLib.instance.api.crateCustomAppAccountDataUrl(that: this);
-
-  /// The person declined: the link's token is forgotten; the invitation is not touched.
-  void declineInvitation() =>
-      RustLib.instance.api.crateCustomAppAccountDeclineInvitation(that: this);
-
-  /// Whether an invitation link waits: for a sign-in, or for the person's answer.
-  bool hasPendingInvitation() => RustLib.instance.api
-      .crateCustomAppAccountHasPendingInvitation(that: this);
-
-  /// Invites `email` into the family, as `role` (`parent` or `child`; without: Django's
-  /// default). The service mails the link. The family's people after it.
-  Future<FamilyPeople> invite({
-    required Data data,
-    required DataSession session,
-    required PlatformInt64 familyId,
-    required String email,
-    String? role,
-  }) => RustLib.instance.api.crateCustomAppAccountInvite(
-    that: this,
-    data: data,
-    session: session,
-    familyId: familyId,
-    email: email,
-    role: role,
-  );
-
-  /// The user leaves a family. The service refuses the last organiser, in words to show.
-  Future<void> leaveFamily({
-    required Data data,
-    required DataSession session,
-    required PlatformInt64 familyId,
-  }) => RustLib.instance.api.crateCustomAppAccountLeaveFamily(
-    that: this,
-    data: data,
-    session: session,
-    familyId: familyId,
-  );
-
-  /// Logs in: the token (keep it in the platform's secure storage) and its expiry. Then start
-  /// the session with the token and `begin` it.
-  Future<SignedIn> login({
-    required String username,
-    required String password,
-  }) => RustLib.instance.api.crateCustomAppAccountLogin(
-    that: this,
-    username: username,
-    password: password,
-  );
-
-  /// Logs out here at once, then tells the service; an error says the service could not be
-  /// told (the token then lives until it expires). End the data root's session too.
-  Future<void> logout({required DataSession session}) => RustLib.instance.api
-      .crateCustomAppAccountLogout(that: this, session: session);
-
-  /// Who is signed in, in `session`.
-  Future<SessionUser> me({required Data data, required DataSession session}) =>
-      RustLib.instance.api.crateCustomAppAccountMe(
-        that: this,
-        data: data,
-        session: session,
-      );
-
-  /// A nonce for one sign-in with a provider: give the provider's SDK `hashed`, and
-  /// `sign_in_with` the `nonce` with the ID token.
-  SignInNonce newNonce() =>
-      RustLib.instance.api.crateCustomAppAccountNewNonce(that: this);
-
-  /// An invitation link (`/i/<token>`) was opened. Nobody joins by this: the token waits (in
-  /// memory). Signed in: what the link offers, to ask the person. Not signed in: nothing is
-  /// answered; show the sign-in, whose `begin` carries the offer.
-  Future<InvitationOffer?> openInvitation({
-    required Data data,
-    required DataSession session,
-    required String token,
-  }) => RustLib.instance.api.crateCustomAppAccountOpenInvitation(
-    that: this,
-    data: data,
-    session: session,
-    token: token,
-  );
-
-  /// A family's members, whether the user may invite, and (for an organiser) its invitations.
-  Future<FamilyPeople> people({
-    required Data data,
-    required DataSession session,
-    required PlatformInt64 familyId,
-  }) => RustLib.instance.api.crateCustomAppAccountPeople(
-    that: this,
-    data: data,
-    session: session,
-    familyId: familyId,
-  );
-
-  /// Revokes an invitation that was not accepted. The family's people after it.
-  Future<FamilyPeople> revokeInvitation({
-    required Data data,
-    required DataSession session,
-    required PlatformInt64 familyId,
-    required PlatformInt64 invitationId,
-  }) => RustLib.instance.api.crateCustomAppAccountRevokeInvitation(
-    that: this,
-    data: data,
-    session: session,
-    familyId: familyId,
-    invitationId: invitationId,
-  );
-
-  /// Which providers (Google, Apple, Facebook) the service can sign somebody in with, and the
-  /// public ids their SDKs need.
-  Future<SignInConfig> signInConfig() =>
-      RustLib.instance.api.crateCustomAppAccountSignInConfig(that: this);
-
-  /// Signs in with what a provider's SDK gave: `provider` is `google`, `apple` or `facebook`;
-  /// `token` an ID token with the `nonce` it was asked with, or, without a nonce, a Facebook
-  /// access token. As `login`.
-  Future<SignedIn> signInWith({
-    required String provider,
-    required String token,
-    String? nonce,
-  }) => RustLib.instance.api.crateCustomAppAccountSignInWith(
-    that: this,
-    provider: provider,
-    token: token,
-    nonce: nonce,
-  );
-}
-
-@sealed
 class DataImpl extends RustOpaque implements Data {
   // Not to be used by end users
   DataImpl.frbInternalDcoDecode(List<dynamic> wire)
@@ -5804,8 +5463,16 @@ class DataImpl extends RustOpaque implements Data {
         RustLib.instance.api.rust_arc_decrement_strong_count_DataPtr,
   );
 
+  /// The person declined: the link's token is forgotten; the invitation is not touched.
+  void declineInvitation() =>
+      RustLib.instance.api.crateGeneratedDataDataDeclineInvitation(that: this);
+
   /// Ends the session (a sign-out). It waits for nothing, as [`Data::start`].
   void end() => RustLib.instance.api.crateGeneratedDataDataEnd(that: this);
+
+  /// Whether an invitation link waits: for a sign-in, or for the person's answer.
+  bool hasPendingInvitation() => RustLib.instance.api
+      .crateGeneratedDataDataHasPendingInvitation(that: this);
 
   /// Whether `session` is still this provider's session: `false` once another has begun (a
   /// sign-in, a sign-out: each is a session of its own, a session taken while signed out
@@ -5816,12 +5483,42 @@ class DataImpl extends RustOpaque implements Data {
   bool isCurrent({required DataSession session}) => RustLib.instance.api
       .crateGeneratedDataDataIsCurrent(that: this, session: session);
 
+  /// Logs in: the token (keep it in the platform's secure storage) and its expiry. Then
+  /// `start(token)`, and `welcome` on the session.
+  Future<SignedIn> login({
+    required String username,
+    required String password,
+  }) => RustLib.instance.api.crateGeneratedDataDataLogin(
+    that: this,
+    username: username,
+    password: password,
+  );
+
   /// The session there is now, taken at once: what a call is made on
-  /// (`data.session().todo_list(query)`). It waits for nothing and asks nothing (in Dart it
+  /// (`data.session().list_todo(query)`). It waits for nothing and asks nothing (in Dart it
   /// is a plain call, not a `Future`), so the call is this session's however much later its
   /// work starts.
   DataSession session() =>
       RustLib.instance.api.crateGeneratedDataDataSession(that: this);
+
+  /// Which providers (Google, Apple, Facebook) the service can sign somebody in with, and the
+  /// public ids their SDKs need.
+  Future<SignInConfig> signInConfig() =>
+      RustLib.instance.api.crateGeneratedDataDataSignInConfig(that: this);
+
+  /// Signs in with what a provider's SDK gave: `provider` is `google`, `apple` or `facebook`;
+  /// `token` an ID token with the `nonce` it was asked with, or, without a nonce, a Facebook
+  /// access token. As `login`.
+  Future<SignedIn> signInWith({
+    required String provider,
+    required String token,
+    String? nonce,
+  }) => RustLib.instance.api.crateGeneratedDataDataSignInWith(
+    that: this,
+    provider: provider,
+    token: token,
+    nonce: nonce,
+  );
 
   /// Begins a session with `token` (a sign-in), or with none ends the one there is. The
   /// connection of the session before is closed at once, and every call made before ends
@@ -5851,6 +5548,14 @@ class DataSessionImpl extends RustOpaque implements DataSession {
         RustLib.instance.api.rust_arc_decrement_strong_count_DataSessionPtr,
   );
 
+  /// The person accepted the offer shown (`offer_id` of it): they join that family. Refused
+  /// when the offer is no longer the link that waits: a yes joins only what was on the screen.
+  Future<Joined> acceptInvitation({required String offerId}) =>
+      RustLib.instance.api.crateGeneratedDataDataSessionAcceptInvitation(
+        that: this,
+        offerId: offerId,
+      );
+
   /// `Todo.objects.create(list=..., title=...)` of what somebody typed: the title as Django's
   /// rule takes it, or refused in its words before anything is sent. Everything else is
   /// Django's default, and who created it is the service's to say.
@@ -5864,127 +5569,222 @@ class DataSessionImpl extends RustOpaque implements DataSession {
   );
 
   /// How many rows of families.Family a query has.
-  Future<PlatformInt64> familyCount({required String query}) => RustLib
+  Future<PlatformInt64> countFamily({required String query}) => RustLib
       .instance
       .api
-      .crateGeneratedDataDataSessionFamilyCount(that: this, query: query);
+      .crateGeneratedDataDataSessionCountFamily(that: this, query: query);
+
+  /// How many rows of families.Invitation a query has.
+  Future<PlatformInt64> countInvitation({required String query}) => RustLib
+      .instance
+      .api
+      .crateGeneratedDataDataSessionCountInvitation(that: this, query: query);
+
+  /// How many rows of families.Membership a query has.
+  Future<PlatformInt64> countMembership({required String query}) => RustLib
+      .instance
+      .api
+      .crateGeneratedDataDataSessionCountMembership(that: this, query: query);
+
+  /// How many rows of todos.Todo a query has.
+  Future<PlatformInt64> countTodo({required String query}) => RustLib
+      .instance
+      .api
+      .crateGeneratedDataDataSessionCountTodo(that: this, query: query);
+
+  /// How many rows of todos.TodoList a query has.
+  Future<PlatformInt64> countTodoList({required String query}) => RustLib
+      .instance
+      .api
+      .crateGeneratedDataDataSessionCountTodoList(that: this, query: query);
+
+  /// How many rows of auth.User a query has.
+  Future<PlatformInt64> countUser({required String query}) => RustLib
+      .instance
+      .api
+      .crateGeneratedDataDataSessionCountUser(that: this, query: query);
 
   /// Deletes the row of families.Family with the key `pk`, as Django does (its `on_delete`
   /// rules): how many rows went in all, 0 when there is no such row.
-  Future<PlatformInt64> familyDelete({required PlatformInt64 pk}) => RustLib
+  Future<PlatformInt64> deleteFamily({required PlatformInt64 pk}) => RustLib
       .instance
       .api
-      .crateGeneratedDataDataSessionFamilyDelete(that: this, pk: pk);
-
-  /// The row of families.Family with the key `pk`, if there is one the caller may see.
-  Future<FamilyView?> familyGet({required PlatformInt64 pk}) => RustLib
-      .instance
-      .api
-      .crateGeneratedDataDataSessionFamilyGet(that: this, pk: pk);
-
-  /// Inserts a row of families.Family; the row as stored.
-  Future<FamilyView> familyInsert({required FamilyNew row}) => RustLib
-      .instance
-      .api
-      .crateGeneratedDataDataSessionFamilyInsert(that: this, row: row);
-
-  /// The rows of families.Family a query gives, in its order: `query` is the JSON form of a query
-  /// (`{}` is every row, in the model's ordering).
-  Future<List<FamilyView>> familyList({required String query}) => RustLib
-      .instance
-      .api
-      .crateGeneratedDataDataSessionFamilyList(that: this, query: query);
-
-  /// Changes fields of the row of families.Family with the key `pk`; the row as stored.
-  Future<FamilyView> familyUpdate({
-    required PlatformInt64 pk,
-    required FamilyChanges changes,
-  }) => RustLib.instance.api.crateGeneratedDataDataSessionFamilyUpdate(
-    that: this,
-    pk: pk,
-    changes: changes,
-  );
-
-  /// How many rows of families.Invitation a query has.
-  Future<PlatformInt64> invitationCount({required String query}) => RustLib
-      .instance
-      .api
-      .crateGeneratedDataDataSessionInvitationCount(that: this, query: query);
+      .crateGeneratedDataDataSessionDeleteFamily(that: this, pk: pk);
 
   /// Deletes the row of families.Invitation with the key `pk`, as Django does (its `on_delete`
   /// rules): how many rows went in all, 0 when there is no such row.
-  Future<PlatformInt64> invitationDelete({required PlatformInt64 pk}) => RustLib
+  Future<PlatformInt64> deleteInvitation({required PlatformInt64 pk}) => RustLib
       .instance
       .api
-      .crateGeneratedDataDataSessionInvitationDelete(that: this, pk: pk);
-
-  /// The row of families.Invitation with the key `pk`, if there is one the caller may see.
-  Future<InvitationView?> invitationGet({required PlatformInt64 pk}) => RustLib
-      .instance
-      .api
-      .crateGeneratedDataDataSessionInvitationGet(that: this, pk: pk);
-
-  /// The rows of families.Invitation a query gives, in its order: `query` is the JSON form of a
-  /// query (`{}` is every row, in the model's ordering).
-  Future<List<InvitationView>> invitationList({required String query}) =>
-      RustLib.instance.api.crateGeneratedDataDataSessionInvitationList(
-        that: this,
-        query: query,
-      );
-
-  /// Changes fields of the row of families.Invitation with the key `pk`; the row as stored.
-  Future<InvitationView> invitationUpdate({
-    required PlatformInt64 pk,
-    required InvitationChanges changes,
-  }) => RustLib.instance.api.crateGeneratedDataDataSessionInvitationUpdate(
-    that: this,
-    pk: pk,
-    changes: changes,
-  );
-
-  /// How many rows of families.Membership a query has.
-  Future<PlatformInt64> membershipCount({required String query}) => RustLib
-      .instance
-      .api
-      .crateGeneratedDataDataSessionMembershipCount(that: this, query: query);
+      .crateGeneratedDataDataSessionDeleteInvitation(that: this, pk: pk);
 
   /// Deletes the row of families.Membership with the key `pk`, as Django does (its `on_delete`
   /// rules): how many rows went in all, 0 when there is no such row.
-  Future<PlatformInt64> membershipDelete({required PlatformInt64 pk}) => RustLib
+  Future<PlatformInt64> deleteMembership({required PlatformInt64 pk}) => RustLib
       .instance
       .api
-      .crateGeneratedDataDataSessionMembershipDelete(that: this, pk: pk);
+      .crateGeneratedDataDataSessionDeleteMembership(that: this, pk: pk);
+
+  /// Deletes the row of todos.Todo with the key `pk`, as Django does (its `on_delete` rules): how
+  /// many rows went in all, 0 when there is no such row.
+  Future<PlatformInt64> deleteTodo({required PlatformInt64 pk}) => RustLib
+      .instance
+      .api
+      .crateGeneratedDataDataSessionDeleteTodo(that: this, pk: pk);
+
+  /// Deletes the row of todos.TodoList with the key `pk`, as Django does (its `on_delete` rules):
+  /// how many rows went in all, 0 when there is no such row.
+  Future<PlatformInt64> deleteTodoList({required PlatformInt64 pk}) => RustLib
+      .instance
+      .api
+      .crateGeneratedDataDataSessionDeleteTodoList(that: this, pk: pk);
+
+  /// Deletes the row of auth.User with the key `pk`, as Django does (its `on_delete` rules): how
+  /// many rows went in all, 0 when there is no such row.
+  Future<PlatformInt64> deleteUser({required int pk}) => RustLib.instance.api
+      .crateGeneratedDataDataSessionDeleteUser(that: this, pk: pk);
+
+  /// The row of families.Family with the key `pk`, if there is one the caller may see.
+  Future<FamilyView?> getFamily({required PlatformInt64 pk}) => RustLib
+      .instance
+      .api
+      .crateGeneratedDataDataSessionGetFamily(that: this, pk: pk);
+
+  /// The row of families.Invitation with the key `pk`, if there is one the caller may see.
+  Future<InvitationView?> getInvitation({required PlatformInt64 pk}) => RustLib
+      .instance
+      .api
+      .crateGeneratedDataDataSessionGetInvitation(that: this, pk: pk);
 
   /// The row of families.Membership with the key `pk`, if there is one the caller may see.
-  Future<MembershipView?> membershipGet({required PlatformInt64 pk}) => RustLib
+  Future<MembershipView?> getMembership({required PlatformInt64 pk}) => RustLib
       .instance
       .api
-      .crateGeneratedDataDataSessionMembershipGet(that: this, pk: pk);
+      .crateGeneratedDataDataSessionGetMembership(that: this, pk: pk);
+
+  /// The row of todos.Todo with the key `pk`, if there is one the caller may see.
+  Future<TodoView?> getTodo({required PlatformInt64 pk}) => RustLib.instance.api
+      .crateGeneratedDataDataSessionGetTodo(that: this, pk: pk);
+
+  /// The row of todos.TodoList with the key `pk`, if there is one the caller may see.
+  Future<TodoListView?> getTodoList({required PlatformInt64 pk}) => RustLib
+      .instance
+      .api
+      .crateGeneratedDataDataSessionGetTodoList(that: this, pk: pk);
+
+  /// The row of auth.User with the key `pk`, if there is one the caller may see.
+  Future<UserView?> getUser({required int pk}) => RustLib.instance.api
+      .crateGeneratedDataDataSessionGetUser(that: this, pk: pk);
+
+  /// Inserts a row of families.Family; the row as stored.
+  Future<FamilyView> insertFamily({required FamilyNew row}) => RustLib
+      .instance
+      .api
+      .crateGeneratedDataDataSessionInsertFamily(that: this, row: row);
 
   /// Inserts a row of families.Membership; the row as stored.
-  Future<MembershipView> membershipInsert({required MembershipNew row}) =>
-      RustLib.instance.api.crateGeneratedDataDataSessionMembershipInsert(
+  Future<MembershipView> insertMembership({required MembershipNew row}) =>
+      RustLib.instance.api.crateGeneratedDataDataSessionInsertMembership(
         that: this,
         row: row,
       );
 
-  /// The rows of families.Membership a query gives, in its order: `query` is the JSON form of a
+  /// Inserts a row of todos.Todo; the row as stored.
+  Future<TodoView> insertTodo({required TodoNew row}) => RustLib.instance.api
+      .crateGeneratedDataDataSessionInsertTodo(that: this, row: row);
+
+  /// Inserts a row of todos.TodoList; the row as stored.
+  Future<TodoListView> insertTodoList({required TodoListNew row}) => RustLib
+      .instance
+      .api
+      .crateGeneratedDataDataSessionInsertTodoList(that: this, row: row);
+
+  /// Invites `email` into the family, as `role` (`parent` or `child`; without: Django's
+  /// default). The service mails the link. The family's people after it.
+  Future<FamilyPeople> invite({
+    required PlatformInt64 familyId,
+    required String email,
+    String? role,
+  }) => RustLib.instance.api.crateGeneratedDataDataSessionInvite(
+    that: this,
+    familyId: familyId,
+    email: email,
+    role: role,
+  );
+
+  /// The user leaves a family. The service refuses the last organiser, in words to show.
+  Future<void> leaveFamily({required PlatformInt64 familyId}) => RustLib
+      .instance
+      .api
+      .crateGeneratedDataDataSessionLeaveFamily(that: this, familyId: familyId);
+
+  /// The rows of families.Family a query gives, in its order: `query` is the JSON form of a query
+  /// (`{}` is every row, in the model's ordering).
+  Future<List<FamilyView>> listFamily({required String query}) => RustLib
+      .instance
+      .api
+      .crateGeneratedDataDataSessionListFamily(that: this, query: query);
+
+  /// The rows of families.Invitation a query gives, in its order: `query` is the JSON form of a
   /// query (`{}` is every row, in the model's ordering).
-  Future<List<MembershipView>> membershipList({required String query}) =>
-      RustLib.instance.api.crateGeneratedDataDataSessionMembershipList(
+  Future<List<InvitationView>> listInvitation({required String query}) =>
+      RustLib.instance.api.crateGeneratedDataDataSessionListInvitation(
         that: this,
         query: query,
       );
 
-  /// Changes fields of the row of families.Membership with the key `pk`; the row as stored.
-  Future<MembershipView> membershipUpdate({
-    required PlatformInt64 pk,
-    required MembershipChanges changes,
-  }) => RustLib.instance.api.crateGeneratedDataDataSessionMembershipUpdate(
-    that: this,
-    pk: pk,
-    changes: changes,
-  );
+  /// The rows of families.Membership a query gives, in its order: `query` is the JSON form of a
+  /// query (`{}` is every row, in the model's ordering).
+  Future<List<MembershipView>> listMembership({required String query}) =>
+      RustLib.instance.api.crateGeneratedDataDataSessionListMembership(
+        that: this,
+        query: query,
+      );
+
+  /// The rows of todos.Todo a query gives, in its order: `query` is the JSON form of a query
+  /// (`{}` is every row, in the model's ordering).
+  Future<List<TodoView>> listTodo({required String query}) => RustLib
+      .instance
+      .api
+      .crateGeneratedDataDataSessionListTodo(that: this, query: query);
+
+  /// The rows of todos.TodoList a query gives, in its order: `query` is the JSON form of a query
+  /// (`{}` is every row, in the model's ordering).
+  Future<List<TodoListView>> listTodoList({required String query}) => RustLib
+      .instance
+      .api
+      .crateGeneratedDataDataSessionListTodoList(that: this, query: query);
+
+  /// The rows of auth.User a query gives, in its order: `query` is the JSON form of a query (`{}`
+  /// is every row, in the model's ordering).
+  Future<List<UserView>> listUser({required String query}) => RustLib
+      .instance
+      .api
+      .crateGeneratedDataDataSessionListUser(that: this, query: query);
+
+  /// Tells the service this session is over (its own token); end the data root's session
+  /// too. An error says the service could not be told (the token then lives until it
+  /// expires).
+  Future<void> logout() =>
+      RustLib.instance.api.crateGeneratedDataDataSessionLogout(that: this);
+
+  /// Who is signed in, in this session.
+  Future<SessionUser> me() =>
+      RustLib.instance.api.crateGeneratedDataDataSessionMe(that: this);
+
+  /// An invitation link (`/i/<token>`) was opened. Nobody joins by this: the token waits (in
+  /// memory). Signed in: what the link offers, to ask the person. Not signed in: nothing is
+  /// answered; show the sign-in, whose `welcome` carries the offer.
+  Future<InvitationOffer?> openInvitation({required String token}) => RustLib
+      .instance
+      .api
+      .crateGeneratedDataDataSessionOpenInvitation(that: this, token: token);
+
+  /// A family's members, whether the user may invite, and (for an organiser) its invitations.
+  Future<FamilyPeople> people({required PlatformInt64 familyId}) => RustLib
+      .instance
+      .api
+      .crateGeneratedDataDataSessionPeople(that: this, familyId: familyId);
 
   /// `todo.title = ...; todo.save(update_fields=["title"])` of what somebody typed, as
   /// `add_todo` takes a title.
@@ -5997,115 +5797,79 @@ class DataSessionImpl extends RustOpaque implements DataSession {
     title: title,
   );
 
-  /// How many rows of todos.Todo a query has.
-  Future<PlatformInt64> todoCount({required String query}) => RustLib
-      .instance
-      .api
-      .crateGeneratedDataDataSessionTodoCount(that: this, query: query);
+  /// Revokes an invitation that was not accepted. The family's people after it.
+  Future<FamilyPeople> revokeInvitation({
+    required PlatformInt64 familyId,
+    required PlatformInt64 invitationId,
+  }) => RustLib.instance.api.crateGeneratedDataDataSessionRevokeInvitation(
+    that: this,
+    familyId: familyId,
+    invitationId: invitationId,
+  );
 
-  /// Deletes the row of todos.Todo with the key `pk`, as Django does (its `on_delete` rules): how
-  /// many rows went in all, 0 when there is no such row.
-  Future<PlatformInt64> todoDelete({required PlatformInt64 pk}) => RustLib
-      .instance
-      .api
-      .crateGeneratedDataDataSessionTodoDelete(that: this, pk: pk);
-
-  /// The row of todos.Todo with the key `pk`, if there is one the caller may see.
-  Future<TodoView?> todoGet({required PlatformInt64 pk}) => RustLib.instance.api
-      .crateGeneratedDataDataSessionTodoGet(that: this, pk: pk);
-
-  /// Inserts a row of todos.Todo; the row as stored.
-  Future<TodoView> todoInsert({required TodoNew row}) => RustLib.instance.api
-      .crateGeneratedDataDataSessionTodoInsert(that: this, row: row);
-
-  /// The rows of todos.Todo a query gives, in its order: `query` is the JSON form of a query
-  /// (`{}` is every row, in the model's ordering).
-  Future<List<TodoView>> todoList({required String query}) => RustLib
-      .instance
-      .api
-      .crateGeneratedDataDataSessionTodoList(that: this, query: query);
-
-  /// How many rows of todos.TodoList a query has.
-  Future<PlatformInt64> todoListCount({required String query}) => RustLib
-      .instance
-      .api
-      .crateGeneratedDataDataSessionTodoListCount(that: this, query: query);
-
-  /// Deletes the row of todos.TodoList with the key `pk`, as Django does (its `on_delete` rules):
-  /// how many rows went in all, 0 when there is no such row.
-  Future<PlatformInt64> todoListDelete({required PlatformInt64 pk}) => RustLib
-      .instance
-      .api
-      .crateGeneratedDataDataSessionTodoListDelete(that: this, pk: pk);
-
-  /// The row of todos.TodoList with the key `pk`, if there is one the caller may see.
-  Future<TodoListView?> todoListGet({required PlatformInt64 pk}) => RustLib
-      .instance
-      .api
-      .crateGeneratedDataDataSessionTodoListGet(that: this, pk: pk);
-
-  /// Inserts a row of todos.TodoList; the row as stored.
-  Future<TodoListView> todoListInsert({required TodoListNew row}) => RustLib
-      .instance
-      .api
-      .crateGeneratedDataDataSessionTodoListInsert(that: this, row: row);
-
-  /// The rows of todos.TodoList a query gives, in its order: `query` is the JSON form of a query
-  /// (`{}` is every row, in the model's ordering).
-  Future<List<TodoListView>> todoListList({required String query}) => RustLib
-      .instance
-      .api
-      .crateGeneratedDataDataSessionTodoListList(that: this, query: query);
-
-  /// Changes fields of the row of todos.TodoList with the key `pk`; the row as stored.
-  Future<TodoListView> todoListUpdate({
+  /// Changes fields of the row of families.Family with the key `pk`; the row as stored.
+  Future<FamilyView> updateFamily({
     required PlatformInt64 pk,
-    required TodoListChanges changes,
-  }) => RustLib.instance.api.crateGeneratedDataDataSessionTodoListUpdate(
+    required FamilyChanges changes,
+  }) => RustLib.instance.api.crateGeneratedDataDataSessionUpdateFamily(
+    that: this,
+    pk: pk,
+    changes: changes,
+  );
+
+  /// Changes fields of the row of families.Invitation with the key `pk`; the row as stored.
+  Future<InvitationView> updateInvitation({
+    required PlatformInt64 pk,
+    required InvitationChanges changes,
+  }) => RustLib.instance.api.crateGeneratedDataDataSessionUpdateInvitation(
+    that: this,
+    pk: pk,
+    changes: changes,
+  );
+
+  /// Changes fields of the row of families.Membership with the key `pk`; the row as stored.
+  Future<MembershipView> updateMembership({
+    required PlatformInt64 pk,
+    required MembershipChanges changes,
+  }) => RustLib.instance.api.crateGeneratedDataDataSessionUpdateMembership(
     that: this,
     pk: pk,
     changes: changes,
   );
 
   /// Changes fields of the row of todos.Todo with the key `pk`; the row as stored.
-  Future<TodoView> todoUpdate({
+  Future<TodoView> updateTodo({
     required PlatformInt64 pk,
     required TodoChanges changes,
-  }) => RustLib.instance.api.crateGeneratedDataDataSessionTodoUpdate(
+  }) => RustLib.instance.api.crateGeneratedDataDataSessionUpdateTodo(
     that: this,
     pk: pk,
     changes: changes,
   );
 
-  /// How many rows of auth.User a query has.
-  Future<PlatformInt64> userCount({required String query}) => RustLib
-      .instance
-      .api
-      .crateGeneratedDataDataSessionUserCount(that: this, query: query);
-
-  /// Deletes the row of auth.User with the key `pk`, as Django does (its `on_delete` rules): how
-  /// many rows went in all, 0 when there is no such row.
-  Future<PlatformInt64> userDelete({required int pk}) => RustLib.instance.api
-      .crateGeneratedDataDataSessionUserDelete(that: this, pk: pk);
-
-  /// The row of auth.User with the key `pk`, if there is one the caller may see.
-  Future<UserView?> userGet({required int pk}) => RustLib.instance.api
-      .crateGeneratedDataDataSessionUserGet(that: this, pk: pk);
-
-  /// The rows of auth.User a query gives, in its order: `query` is the JSON form of a query (`{}`
-  /// is every row, in the model's ordering).
-  Future<List<UserView>> userList({required String query}) => RustLib
-      .instance
-      .api
-      .crateGeneratedDataDataSessionUserList(that: this, query: query);
+  /// Changes fields of the row of todos.TodoList with the key `pk`; the row as stored.
+  Future<TodoListView> updateTodoList({
+    required PlatformInt64 pk,
+    required TodoListChanges changes,
+  }) => RustLib.instance.api.crateGeneratedDataDataSessionUpdateTodoList(
+    that: this,
+    pk: pk,
+    changes: changes,
+  );
 
   /// Changes fields of the row of auth.User with the key `pk`; the row as stored.
-  Future<UserView> userUpdate({
+  Future<UserView> updateUser({
     required int pk,
     required UserChanges changes,
-  }) => RustLib.instance.api.crateGeneratedDataDataSessionUserUpdate(
+  }) => RustLib.instance.api.crateGeneratedDataDataSessionUpdateUser(
     that: this,
     pk: pk,
     changes: changes,
   );
+
+  /// The session just started with a token: who is signed in, and what the invitation link
+  /// that waited offers (ask the person; nobody has joined). Its failure to reach the
+  /// service ends nothing; a token the service no longer takes ends the session.
+  Future<Session> welcome() =>
+      RustLib.instance.api.crateGeneratedDataDataSessionWelcome(that: this);
 }

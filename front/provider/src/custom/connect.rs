@@ -36,9 +36,9 @@ pub struct AppConnect {
     url: String,
     /// The service's endpoints beside it, for `verify`.
     service: crate::http::Api<crate::http::ReqwestTransport>,
-    /// In the provider's own tests: the stand-in service registered under `url`.
+    /// In the provider's own tests: the stand-in service ([`AppConnect::stand_in`]).
     #[cfg(test)]
-    fake: Option<std::sync::Arc<crate::testing::FakeService>>,
+    fake: Option<crate::testing::FakeService>,
 }
 
 impl AppConnect {
@@ -71,9 +71,19 @@ impl AppConnect {
         Ok(AppConnect {
             service: crate::http::Api::new(&crate::account::http_url(&url), transport),
             #[cfg(test)]
-            fake: crate::testing::fake_at(&url),
+            fake: None,
             url,
         })
+    }
+
+    /// In the provider's own tests: the data API of the stand-in service, for
+    /// `Data::open_with`.
+    #[cfg(test)]
+    pub fn stand_in(service: crate::testing::FakeService) -> AppConnect {
+        let mut connect = AppConnect::new("ws://127.0.0.1:9/stand-in/ws".to_owned())
+            .expect("a ws:// address of this machine");
+        connect.fake = Some(service);
+        connect
     }
 
     /// `GET /me` with `token`: whether the service still takes it.

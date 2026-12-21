@@ -3,7 +3,7 @@
 # into lib/src/rust/ and into front/provider/src/frb_generated.rs. Never edit either by hand.
 rust_root: ../provider/
 # The two modules the codegen reads, and no other: the generated `Data` with what a front calls,
-# and Family Todo's own functions (`Account`, the title rule, adding and renaming a todo). Not
+# and Family Todo's own functions (sign-in, invitations, adding and renaming a todo). Not
 # `crate::generated`: the views' and the error's helpers are Rust's own, and exported they do
 # not compile.
 rust_input: crate::generated::data,crate::custom::app

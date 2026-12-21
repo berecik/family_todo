@@ -3,21 +3,35 @@
 
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
-import '../app.dart';
 import '../frb_generated.dart';
+import '../session.dart';
+import '../views.dart';
 import 'error.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 import 'views.dart';
 
-// These functions are ignored because they are not marked as `pub`: `by_key`, `checked`, `hold_new_row_members`, `key_text`, `key`, `new_row_members`, `one`, `pinned`, `read_query`, `store`, `store`, `todo_list_views`, `written`
+// These functions are ignored because they are not marked as `pub`: `app`, `app`, `app`, `by_key`, `checked`, `hold_new_row_members`, `hold`, `in_session`, `is_current`, `key_text`, `key`, `new_row_members`, `of`, `one`, `open_with`, `pinned`, `read_query`, `store`, `store`, `todo_list_views`, `token`, `written`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Fixture`, `Inner`
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<Data>>
 abstract class Data implements RustOpaqueInterface {
+  /// The provider of the service at `base_url` (`https://todo.example/api`): its data API
+  /// (`wss://todo.example/api/ws`) and its own endpoints. The host app decides the URL;
+  /// nothing here reads an environment. Outside a browser the URL must be https, or http to
+  /// this machine.
+  static Data connect({required String baseUrl}) =>
+      RustLib.instance.api.crateGeneratedDataDataConnect(baseUrl: baseUrl);
+
+  /// The person declined: the link's token is forgotten; the invitation is not touched.
+  void declineInvitation();
+
   /// Ends the session (a sign-out). It waits for nothing, as [`Data::start`].
   void end();
+
+  /// Whether an invitation link waits: for a sign-in, or for the person's answer.
+  bool hasPendingInvitation();
 
   /// The same provider on rows in memory, for a test or a demonstration. `fixture` is the
   /// JSON text of an object with three keys, each optional: `rows` (by model label, as in
@@ -43,6 +57,61 @@ abstract class Data implements RustOpaqueInterface {
   /// there is by now. On rows in memory there is no session: always `true`.
   bool isCurrent({required DataSession session});
 
+  /// Logs in: the token (keep it in the platform's secure storage) and its expiry. Then
+  /// `start(token)`, and `welcome` on the session.
+  Future<SignedIn> login({required String username, required String password});
+
+  /// `@shared` is_organiser of a row of families.Membership to insert (what a form holds), as the
+  /// stored row's view gives it: `row` is what `insert_membership` takes. `Refused` when a value
+  /// is not in the form its field takes.
+  /// The `@shared` members of a row to insert (what a front's form holds), asked before it is
+  /// inserted: `Data.newChoreTitleProblem(row)` in JavaScript and Dart.
+  static bool newMembershipIsOrganiser({required MembershipNew row}) => RustLib
+      .instance
+      .api
+      .crateGeneratedDataDataNewMembershipIsOrganiser(row: row);
+
+  /// A nonce for one sign-in with a provider: give the provider's SDK `hashed`, and
+  /// `sign_in_with` the `nonce` with the ID token.
+  static SignInNonce newNonce() =>
+      RustLib.instance.api.crateGeneratedDataDataNewNonce();
+
+  /// `@shared` cleaned_title of a row of todos.Todo to insert (what a form holds), as the stored
+  /// row's view gives it: `row` is what `insert_todo` takes. `Refused` when a value is not in the
+  /// form its field takes.
+  /// The `@shared` members of a row to insert (what a front's form holds), asked before it is
+  /// inserted: `Data.newChoreTitleProblem(row)` in JavaScript and Dart.
+  static String newTodoCleanedTitle({required TodoNew row}) =>
+      RustLib.instance.api.crateGeneratedDataDataNewTodoCleanedTitle(row: row);
+
+  /// `@shared` cleaned_title of a row of todos.TodoList to insert (what a form holds), as the
+  /// stored row's view gives it: `row` is what `insert_todo_list` takes. `Refused` when a value
+  /// is not in the form its field takes.
+  /// The `@shared` members of a row to insert (what a front's form holds), asked before it is
+  /// inserted: `Data.newChoreTitleProblem(row)` in JavaScript and Dart.
+  static String newTodoListCleanedTitle({required TodoListNew row}) => RustLib
+      .instance
+      .api
+      .crateGeneratedDataDataNewTodoListCleanedTitle(row: row);
+
+  /// `@shared` title_problem of a row of todos.TodoList to insert (what a form holds), as the
+  /// stored row's view gives it: `row` is what `insert_todo_list` takes. `Refused` when a value
+  /// is not in the form its field takes.
+  /// The `@shared` members of a row to insert (what a front's form holds), asked before it is
+  /// inserted: `Data.newChoreTitleProblem(row)` in JavaScript and Dart.
+  static String? newTodoListTitleProblem({required TodoListNew row}) => RustLib
+      .instance
+      .api
+      .crateGeneratedDataDataNewTodoListTitleProblem(row: row);
+
+  /// `@shared` title_problem of a row of todos.Todo to insert (what a form holds), as the stored
+  /// row's view gives it: `row` is what `insert_todo` takes. `Refused` when a value is not in the
+  /// form its field takes.
+  /// The `@shared` members of a row to insert (what a front's form holds), asked before it is
+  /// inserted: `Data.newChoreTitleProblem(row)` in JavaScript and Dart.
+  static String? newTodoTitleProblem({required TodoNew row}) =>
+      RustLib.instance.api.crateGeneratedDataDataNewTodoTitleProblem(row: row);
+
   /// The data of the service whose data API is at `url` (`wss://host/path`), with no session
   /// yet: every call is `Unauthorized` until [`Data::start`]. Nothing is connected here; the
   /// session's connection opens when a call first needs it.
@@ -50,10 +119,23 @@ abstract class Data implements RustOpaqueInterface {
       RustLib.instance.api.crateGeneratedDataDataOpen(url: url);
 
   /// The session there is now, taken at once: what a call is made on
-  /// (`data.session().todo_list(query)`). It waits for nothing and asks nothing (in Dart it
+  /// (`data.session().list_todo(query)`). It waits for nothing and asks nothing (in Dart it
   /// is a plain call, not a `Future`), so the call is this session's however much later its
   /// work starts.
   DataSession session();
+
+  /// Which providers (Google, Apple, Facebook) the service can sign somebody in with, and the
+  /// public ids their SDKs need.
+  Future<SignInConfig> signInConfig();
+
+  /// Signs in with what a provider's SDK gave: `provider` is `google`, `apple` or `facebook`;
+  /// `token` an ID token with the `nonce` it was asked with, or, without a nonce, a Facebook
+  /// access token. As `login`.
+  Future<SignedIn> signInWith({
+    required String provider,
+    required String token,
+    String? nonce,
+  });
 
   /// Begins a session with `token` (a sign-in), or with none ends the one there is. The
   /// connection of the session before is closed at once, and every call made before ends
@@ -61,17 +143,14 @@ abstract class Data implements RustOpaqueInterface {
   /// nothing (in Dart it is a plain call, not a `Future`): what is called after it is in the
   /// new session. An empty token is no token: a sign-out.
   void start({String? token});
-
-  /// Django's rule of a todo's title (`backend/todos/titles.py`), of what somebody typed: the
-  /// title as it would be stored, and why it cannot be, in words to show. The generated
-  /// `@shared` members `cleaned_title` and `title_problem`; nothing of the rule is written
-  /// here or in a front.
-  static TitleCheck todoTitle({required String typed}) =>
-      RustLib.instance.api.crateGeneratedDataDataTodoTitle(typed: typed);
 }
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<DataSession>>
 abstract class DataSession implements RustOpaqueInterface {
+  /// The person accepted the offer shown (`offer_id` of it): they join that family. Refused
+  /// when the offer is no longer the link that waits: a yes joins only what was on the screen.
+  Future<Joined> acceptInvitation({required String offerId});
+
   /// `Todo.objects.create(list=..., title=...)` of what somebody typed: the title as Django's
   /// rule takes it, or refused in its words before anything is sent. Everything else is
   /// Django's default, and who created it is the service's to say.
@@ -81,70 +160,127 @@ abstract class DataSession implements RustOpaqueInterface {
   });
 
   /// How many rows of families.Family a query has.
-  Future<PlatformInt64> familyCount({required String query});
+  Future<PlatformInt64> countFamily({required String query});
+
+  /// How many rows of families.Invitation a query has.
+  Future<PlatformInt64> countInvitation({required String query});
+
+  /// How many rows of families.Membership a query has.
+  Future<PlatformInt64> countMembership({required String query});
+
+  /// How many rows of todos.Todo a query has.
+  Future<PlatformInt64> countTodo({required String query});
+
+  /// How many rows of todos.TodoList a query has.
+  Future<PlatformInt64> countTodoList({required String query});
+
+  /// How many rows of auth.User a query has.
+  Future<PlatformInt64> countUser({required String query});
 
   /// Deletes the row of families.Family with the key `pk`, as Django does (its `on_delete`
   /// rules): how many rows went in all, 0 when there is no such row.
-  Future<PlatformInt64> familyDelete({required PlatformInt64 pk});
-
-  /// The row of families.Family with the key `pk`, if there is one the caller may see.
-  Future<FamilyView?> familyGet({required PlatformInt64 pk});
-
-  /// Inserts a row of families.Family; the row as stored.
-  Future<FamilyView> familyInsert({required FamilyNew row});
-
-  /// The rows of families.Family a query gives, in its order: `query` is the JSON form of a query
-  /// (`{}` is every row, in the model's ordering).
-  Future<List<FamilyView>> familyList({required String query});
-
-  /// Changes fields of the row of families.Family with the key `pk`; the row as stored.
-  Future<FamilyView> familyUpdate({
-    required PlatformInt64 pk,
-    required FamilyChanges changes,
-  });
-
-  /// How many rows of families.Invitation a query has.
-  Future<PlatformInt64> invitationCount({required String query});
+  Future<PlatformInt64> deleteFamily({required PlatformInt64 pk});
 
   /// Deletes the row of families.Invitation with the key `pk`, as Django does (its `on_delete`
   /// rules): how many rows went in all, 0 when there is no such row.
-  Future<PlatformInt64> invitationDelete({required PlatformInt64 pk});
-
-  /// The row of families.Invitation with the key `pk`, if there is one the caller may see.
-  Future<InvitationView?> invitationGet({required PlatformInt64 pk});
-
-  /// The rows of families.Invitation a query gives, in its order: `query` is the JSON form of a
-  /// query (`{}` is every row, in the model's ordering).
-  Future<List<InvitationView>> invitationList({required String query});
-
-  /// Changes fields of the row of families.Invitation with the key `pk`; the row as stored.
-  Future<InvitationView> invitationUpdate({
-    required PlatformInt64 pk,
-    required InvitationChanges changes,
-  });
-
-  /// How many rows of families.Membership a query has.
-  Future<PlatformInt64> membershipCount({required String query});
+  Future<PlatformInt64> deleteInvitation({required PlatformInt64 pk});
 
   /// Deletes the row of families.Membership with the key `pk`, as Django does (its `on_delete`
   /// rules): how many rows went in all, 0 when there is no such row.
-  Future<PlatformInt64> membershipDelete({required PlatformInt64 pk});
+  Future<PlatformInt64> deleteMembership({required PlatformInt64 pk});
+
+  /// Deletes the row of todos.Todo with the key `pk`, as Django does (its `on_delete` rules): how
+  /// many rows went in all, 0 when there is no such row.
+  Future<PlatformInt64> deleteTodo({required PlatformInt64 pk});
+
+  /// Deletes the row of todos.TodoList with the key `pk`, as Django does (its `on_delete` rules):
+  /// how many rows went in all, 0 when there is no such row.
+  Future<PlatformInt64> deleteTodoList({required PlatformInt64 pk});
+
+  /// Deletes the row of auth.User with the key `pk`, as Django does (its `on_delete` rules): how
+  /// many rows went in all, 0 when there is no such row.
+  Future<PlatformInt64> deleteUser({required int pk});
+
+  /// The row of families.Family with the key `pk`, if there is one the caller may see.
+  Future<FamilyView?> getFamily({required PlatformInt64 pk});
+
+  /// The row of families.Invitation with the key `pk`, if there is one the caller may see.
+  Future<InvitationView?> getInvitation({required PlatformInt64 pk});
 
   /// The row of families.Membership with the key `pk`, if there is one the caller may see.
-  Future<MembershipView?> membershipGet({required PlatformInt64 pk});
+  Future<MembershipView?> getMembership({required PlatformInt64 pk});
+
+  /// The row of todos.Todo with the key `pk`, if there is one the caller may see.
+  Future<TodoView?> getTodo({required PlatformInt64 pk});
+
+  /// The row of todos.TodoList with the key `pk`, if there is one the caller may see.
+  Future<TodoListView?> getTodoList({required PlatformInt64 pk});
+
+  /// The row of auth.User with the key `pk`, if there is one the caller may see.
+  Future<UserView?> getUser({required int pk});
+
+  /// Inserts a row of families.Family; the row as stored.
+  Future<FamilyView> insertFamily({required FamilyNew row});
 
   /// Inserts a row of families.Membership; the row as stored.
-  Future<MembershipView> membershipInsert({required MembershipNew row});
+  Future<MembershipView> insertMembership({required MembershipNew row});
+
+  /// Inserts a row of todos.Todo; the row as stored.
+  Future<TodoView> insertTodo({required TodoNew row});
+
+  /// Inserts a row of todos.TodoList; the row as stored.
+  Future<TodoListView> insertTodoList({required TodoListNew row});
+
+  /// Invites `email` into the family, as `role` (`parent` or `child`; without: Django's
+  /// default). The service mails the link. The family's people after it.
+  Future<FamilyPeople> invite({
+    required PlatformInt64 familyId,
+    required String email,
+    String? role,
+  });
+
+  /// The user leaves a family. The service refuses the last organiser, in words to show.
+  Future<void> leaveFamily({required PlatformInt64 familyId});
+
+  /// The rows of families.Family a query gives, in its order: `query` is the JSON form of a query
+  /// (`{}` is every row, in the model's ordering).
+  Future<List<FamilyView>> listFamily({required String query});
+
+  /// The rows of families.Invitation a query gives, in its order: `query` is the JSON form of a
+  /// query (`{}` is every row, in the model's ordering).
+  Future<List<InvitationView>> listInvitation({required String query});
 
   /// The rows of families.Membership a query gives, in its order: `query` is the JSON form of a
   /// query (`{}` is every row, in the model's ordering).
-  Future<List<MembershipView>> membershipList({required String query});
+  Future<List<MembershipView>> listMembership({required String query});
 
-  /// Changes fields of the row of families.Membership with the key `pk`; the row as stored.
-  Future<MembershipView> membershipUpdate({
-    required PlatformInt64 pk,
-    required MembershipChanges changes,
-  });
+  /// The rows of todos.Todo a query gives, in its order: `query` is the JSON form of a query
+  /// (`{}` is every row, in the model's ordering).
+  Future<List<TodoView>> listTodo({required String query});
+
+  /// The rows of todos.TodoList a query gives, in its order: `query` is the JSON form of a query
+  /// (`{}` is every row, in the model's ordering).
+  Future<List<TodoListView>> listTodoList({required String query});
+
+  /// The rows of auth.User a query gives, in its order: `query` is the JSON form of a query (`{}`
+  /// is every row, in the model's ordering).
+  Future<List<UserView>> listUser({required String query});
+
+  /// Tells the service this session is over (its own token); end the data root's session
+  /// too. An error says the service could not be told (the token then lives until it
+  /// expires).
+  Future<void> logout();
+
+  /// Who is signed in, in this session.
+  Future<SessionUser> me();
+
+  /// An invitation link (`/i/<token>`) was opened. Nobody joins by this: the token waits (in
+  /// memory). Signed in: what the link offers, to ask the person. Not signed in: nothing is
+  /// answered; show the sign-in, whose `welcome` carries the offer.
+  Future<InvitationOffer?> openInvitation({required String token});
+
+  /// A family's members, whether the user may invite, and (for an organiser) its invitations.
+  Future<FamilyPeople> people({required PlatformInt64 familyId});
 
   /// `todo.title = ...; todo.save(update_fields=["title"])` of what somebody typed, as
   /// `add_todo` takes a title.
@@ -153,66 +289,47 @@ abstract class DataSession implements RustOpaqueInterface {
     required String title,
   });
 
-  /// How many rows of todos.Todo a query has.
-  Future<PlatformInt64> todoCount({required String query});
+  /// Revokes an invitation that was not accepted. The family's people after it.
+  Future<FamilyPeople> revokeInvitation({
+    required PlatformInt64 familyId,
+    required PlatformInt64 invitationId,
+  });
 
-  /// Deletes the row of todos.Todo with the key `pk`, as Django does (its `on_delete` rules): how
-  /// many rows went in all, 0 when there is no such row.
-  Future<PlatformInt64> todoDelete({required PlatformInt64 pk});
-
-  /// The row of todos.Todo with the key `pk`, if there is one the caller may see.
-  Future<TodoView?> todoGet({required PlatformInt64 pk});
-
-  /// Inserts a row of todos.Todo; the row as stored.
-  Future<TodoView> todoInsert({required TodoNew row});
-
-  /// The rows of todos.Todo a query gives, in its order: `query` is the JSON form of a query
-  /// (`{}` is every row, in the model's ordering).
-  Future<List<TodoView>> todoList({required String query});
-
-  /// How many rows of todos.TodoList a query has.
-  Future<PlatformInt64> todoListCount({required String query});
-
-  /// Deletes the row of todos.TodoList with the key `pk`, as Django does (its `on_delete` rules):
-  /// how many rows went in all, 0 when there is no such row.
-  Future<PlatformInt64> todoListDelete({required PlatformInt64 pk});
-
-  /// The row of todos.TodoList with the key `pk`, if there is one the caller may see.
-  Future<TodoListView?> todoListGet({required PlatformInt64 pk});
-
-  /// Inserts a row of todos.TodoList; the row as stored.
-  Future<TodoListView> todoListInsert({required TodoListNew row});
-
-  /// The rows of todos.TodoList a query gives, in its order: `query` is the JSON form of a query
-  /// (`{}` is every row, in the model's ordering).
-  Future<List<TodoListView>> todoListList({required String query});
-
-  /// Changes fields of the row of todos.TodoList with the key `pk`; the row as stored.
-  Future<TodoListView> todoListUpdate({
+  /// Changes fields of the row of families.Family with the key `pk`; the row as stored.
+  Future<FamilyView> updateFamily({
     required PlatformInt64 pk,
-    required TodoListChanges changes,
+    required FamilyChanges changes,
+  });
+
+  /// Changes fields of the row of families.Invitation with the key `pk`; the row as stored.
+  Future<InvitationView> updateInvitation({
+    required PlatformInt64 pk,
+    required InvitationChanges changes,
+  });
+
+  /// Changes fields of the row of families.Membership with the key `pk`; the row as stored.
+  Future<MembershipView> updateMembership({
+    required PlatformInt64 pk,
+    required MembershipChanges changes,
   });
 
   /// Changes fields of the row of todos.Todo with the key `pk`; the row as stored.
-  Future<TodoView> todoUpdate({
+  Future<TodoView> updateTodo({
     required PlatformInt64 pk,
     required TodoChanges changes,
   });
 
-  /// How many rows of auth.User a query has.
-  Future<PlatformInt64> userCount({required String query});
-
-  /// Deletes the row of auth.User with the key `pk`, as Django does (its `on_delete` rules): how
-  /// many rows went in all, 0 when there is no such row.
-  Future<PlatformInt64> userDelete({required int pk});
-
-  /// The row of auth.User with the key `pk`, if there is one the caller may see.
-  Future<UserView?> userGet({required int pk});
-
-  /// The rows of auth.User a query gives, in its order: `query` is the JSON form of a query (`{}`
-  /// is every row, in the model's ordering).
-  Future<List<UserView>> userList({required String query});
+  /// Changes fields of the row of todos.TodoList with the key `pk`; the row as stored.
+  Future<TodoListView> updateTodoList({
+    required PlatformInt64 pk,
+    required TodoListChanges changes,
+  });
 
   /// Changes fields of the row of auth.User with the key `pk`; the row as stored.
-  Future<UserView> userUpdate({required int pk, required UserChanges changes});
+  Future<UserView> updateUser({required int pk, required UserChanges changes});
+
+  /// The session just started with a token: who is signed in, and what the invitation link
+  /// that waited offers (ask the person; nobody has joined). Its failure to reach the
+  /// service ends nothing; a token the service no longer takes ends the session.
+  Future<Session> welcome();
 }

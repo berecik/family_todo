@@ -202,6 +202,24 @@ impl ReqwestTransport {
     }
 }
 
+/// The transport of the account side ([`crate::account::Accounts`]): reqwest, or in the
+/// provider's own tests the stand-in service.
+pub enum AppHttp {
+    Real(ReqwestTransport),
+    #[cfg(test)]
+    StandIn(crate::testing::FakeService),
+}
+
+impl Transport for AppHttp {
+    async fn send(&self, request: Request) -> Result<Response, Unreachable> {
+        match self {
+            AppHttp::Real(transport) => transport.send(request).await,
+            #[cfg(test)]
+            AppHttp::StandIn(service) => service.send(request).await,
+        }
+    }
+}
+
 impl Transport for ReqwestTransport {
     async fn send(&self, request: Request) -> Result<Response, Unreachable> {
         let method = match request.method {
@@ -288,11 +306,19 @@ mod tests {
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn clear_text_only_to_this_machine() {
-        for local in ["http://127.0.0.1:8088", "http://localhost/api", "http://[::1]:8088"] {
+        for local in [
+            "http://127.0.0.1:8088",
+            "http://localhost/api",
+            "http://[::1]:8088",
+        ] {
             assert!(no_clear_text(local).is_ok(), "{local}");
         }
         assert!(no_clear_text("https://todo.example.org/api").is_ok());
-        for remote in ["http://todo.example.org", "http://192.168.1.2:8088", "ftp://127.0.0.1"] {
+        for remote in [
+            "http://todo.example.org",
+            "http://192.168.1.2:8088",
+            "ftp://127.0.0.1",
+        ] {
             assert!(no_clear_text(remote).is_err(), "{remote}");
         }
         assert_eq!(

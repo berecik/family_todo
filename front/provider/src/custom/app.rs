@@ -2,11 +2,15 @@
 
 //! # Family Todo's own functions
 //!
-//! - [`Account`]: what is not data (sign-in, who am I, invitations, leaving a family): the
-//!   service's endpoints, under the session rule of `crate::account`.
-//! - `DataSession::add_todo`, `DataSession::rename_todo`: a todo's title as Django's rule takes
-//!   it (the generated `@shared` members), then the generated write.
-//! - `Data::todo_title`: that rule, asked of what somebody typed, for a form.
+//! - `Data::connect`: the provider of the service at a base URL, with its account side held
+//!   (`crate::account::Accounts`, `Data::hold`).
+//! - Methods of `Data`, nobody's session yet: `login`, `sign_in_with`, `sign_in_config`,
+//!   `new_nonce`, `decline_invitation`, `has_pending_invitation`.
+//! - Methods of `DataSession`, sent with that session's token (`DataSession::token`) and
+//!   `Superseded` once it is over (`crate::account`): `welcome`, `me`, `logout`,
+//!   `open_invitation`, `accept_invitation`, `leave_family`, `people`, `invite`,
+//!   `revoke_invitation`; and `add_todo`, `rename_todo`: a todo's title as Django's rule takes
+//!   it (the generated `@shared` members of a row to insert), then the generated write.
 //!
 //! What the library's comment below says of such functions holds for these.
 //!
@@ -64,74 +68,41 @@
 use wasm_bindgen::prelude::wasm_bindgen;
 
 use crate::account::Accounts;
-use crate::app::TitleCheck;
 use crate::generated::data::{Data, DataSession};
 use crate::generated::error::{ErrorKind, ProviderError};
 use crate::generated::views::{TodoChanges, TodoNew, TodoView};
-use crate::http::ReqwestTransport;
+use crate::http::{AppHttp, ReqwestTransport};
 use crate::session::{Session, SignInNonce, SignedIn};
 use crate::views::{FamilyPeople, InvitationOffer, Joined, SessionUser, SignInConfig};
 
-/// Family Todo's account at its service: signing in, who am I, the invitations, leaving a
-/// family. One for the life of the application, beside its one `Data`.
-///
-/// A call that belongs to a session takes the provider and its session (`data`,
-/// `data.session()`, the session taken when the call is made): its answer is that session's,
-/// and `Superseded` once the session is over. **After starting a session with a token, begin it
-/// here with that token** (`begin`), in the same turn: the generated `Data` keeps its token to
-/// itself, and nothing here is sent with a token that is not known to be the session's.
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
-pub struct Account {
-    inner: Accounts<ReqwestTransport>,
-}
-
-#[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
-impl Account {
-    /// The account at the service at `base_url` (`https://todo.example/api`). The host app
-    /// decides the URL; nothing here reads an environment. Outside a browser the URL must be
-    /// https, or http to this machine.
+impl Data {
+    /// The provider of the service at `base_url` (`https://todo.example/api`): its data API
+    /// (`wss://todo.example/api/ws`) and its own endpoints. The host app decides the URL;
+    /// nothing here reads an environment. Outside a browser the URL must be https, or http to
+    /// this machine.
     #[cfg_attr(not(target_arch = "wasm32"), flutter_rust_bridge::frb(sync))]
-    pub fn open(base_url: String) -> Result<Account, ProviderError> {
+    pub fn connect(base_url: String) -> Result<Data, ProviderError> {
         #[cfg(not(target_arch = "wasm32"))]
         crate::http::no_clear_text(&base_url)
             .map_err(|why| ProviderError::new(ErrorKind::Internal, why))?;
         let transport =
             ReqwestTransport::new().map_err(|why| ProviderError::new(ErrorKind::Internal, why))?;
-        Ok(Account {
-            inner: Accounts::new(&base_url, transport),
-        })
+        let data = Data::open(crate::account::ws_url(&base_url))?;
+        data.hold(Accounts::new(&base_url, AppHttp::Real(transport)))?;
+        Ok(data)
     }
 
-    /// The address of the service's data API, for `Data.open`.
-    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = dataUrl))]
-    #[cfg_attr(not(target_arch = "wasm32"), flutter_rust_bridge::frb(sync))]
-    pub fn data_url(&self) -> String {
-        self.inner.data_url()
-    }
-
-    /// Logs in: the token (keep it in the platform's secure storage) and its expiry. Then start
-    /// the session with the token and `begin` it.
+    /// Logs in: the token (keep it in the platform's secure storage) and its expiry. Then
+    /// `start(token)`, and `welcome` on the session.
     pub async fn login(
         &self,
         username: String,
         password: String,
     ) -> Result<SignedIn, ProviderError> {
-        self.inner.login(&username, &password).await
-    }
-
-    /// Which providers (Google, Apple, Facebook) the service can sign somebody in with, and the
-    /// public ids their SDKs need.
-    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = signInConfig))]
-    pub async fn sign_in_config(&self) -> Result<SignInConfig, ProviderError> {
-        self.inner.sign_in_config().await
-    }
-
-    /// A nonce for one sign-in with a provider: give the provider's SDK `hashed`, and
-    /// `sign_in_with` the `nonce` with the ID token.
-    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = newNonce))]
-    #[cfg_attr(not(target_arch = "wasm32"), flutter_rust_bridge::frb(sync))]
-    pub fn new_nonce(&self) -> Result<SignInNonce, ProviderError> {
-        crate::session::new_nonce()
+        let accounts = Accounts::of(self)?;
+        let signed = crate::session::login(accounts.api(), &username, &password);
+        accounts.sign_in(self, signed).await
     }
 
     /// Signs in with what a provider's SDK gave: `provider` is `google`, `apple` or `facebook`;
@@ -144,110 +115,110 @@ impl Account {
         token: String,
         nonce: Option<String>,
     ) -> Result<SignedIn, ProviderError> {
-        self.inner
-            .sign_in_with(&provider, &token, nonce.as_deref())
-            .await
+        let accounts = Accounts::of(self)?;
+        let signed =
+            crate::session::sign_in_with(accounts.api(), &provider, &token, nonce.as_deref());
+        accounts.sign_in(self, signed).await
     }
 
-    /// The session `session`, just started with `token`, is begun: who is signed in, and what
-    /// the invitation link that waited offers. `Unauthorized`: the service no longer takes the
-    /// token (forget it, end the session, show the sign-in).
-    pub async fn begin(
-        &self,
-        data: &Data,
-        session: &DataSession,
-        token: String,
-    ) -> Result<Session, ProviderError> {
-        self.inner.begin(data, session, token).await
+    /// Which providers (Google, Apple, Facebook) the service can sign somebody in with, and the
+    /// public ids their SDKs need.
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = signInConfig))]
+    pub async fn sign_in_config(&self) -> Result<SignInConfig, ProviderError> {
+        Accounts::of(self)?.sign_in_config().await
     }
 
-    /// Who is signed in, in `session`.
-    pub async fn me(
-        &self,
-        data: &Data,
-        session: &DataSession,
-    ) -> Result<SessionUser, ProviderError> {
-        self.inner.me(data, session).await
-    }
-
-    /// Logs out here at once, then tells the service; an error says the service could not be
-    /// told (the token then lives until it expires). End the data root's session too.
-    pub async fn logout(&self, session: &DataSession) -> Result<(), ProviderError> {
-        self.inner.logout(session).await
-    }
-
-    /// An invitation link (`/i/<token>`) was opened. Nobody joins by this: the token waits (in
-    /// memory). Signed in: what the link offers, to ask the person. Not signed in: nothing is
-    /// answered; show the sign-in, whose `begin` carries the offer.
-    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = openInvitation))]
-    pub async fn open_invitation(
-        &self,
-        data: &Data,
-        session: &DataSession,
-        token: String,
-    ) -> Result<Option<InvitationOffer>, ProviderError> {
-        self.inner.open_invitation(data, session, token).await
-    }
-
-    /// The person accepted the offer shown (`offer_id` of it): they join that family. Refused
-    /// when the offer is no longer the link that waits: a yes joins only what was on the screen.
-    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = acceptInvitation))]
-    pub async fn accept_invitation(
-        &self,
-        data: &Data,
-        session: &DataSession,
-        offer_id: String,
-    ) -> Result<Joined, ProviderError> {
-        self.inner.accept_invitation(data, session, &offer_id).await
+    /// A nonce for one sign-in with a provider: give the provider's SDK `hashed`, and
+    /// `sign_in_with` the `nonce` with the ID token.
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = newNonce))]
+    #[cfg_attr(not(target_arch = "wasm32"), flutter_rust_bridge::frb(sync))]
+    pub fn new_nonce() -> Result<SignInNonce, ProviderError> {
+        crate::session::new_nonce()
     }
 
     /// The person declined: the link's token is forgotten; the invitation is not touched.
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = declineInvitation))]
     #[cfg_attr(not(target_arch = "wasm32"), flutter_rust_bridge::frb(sync))]
     pub fn decline_invitation(&self) {
-        self.inner.decline_invitation();
+        if let Ok(accounts) = Accounts::of(self) {
+            accounts.decline_invitation();
+        }
     }
 
     /// Whether an invitation link waits: for a sign-in, or for the person's answer.
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = hasPendingInvitation))]
     #[cfg_attr(not(target_arch = "wasm32"), flutter_rust_bridge::frb(sync))]
     pub fn has_pending_invitation(&self) -> bool {
-        self.inner.has_pending_invitation()
+        Accounts::of(self).is_ok_and(Accounts::has_pending_invitation)
+    }
+}
+
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
+impl DataSession {
+    /// The session just started with a token: who is signed in, and what the invitation link
+    /// that waited offers (ask the person; nobody has joined). Its failure to reach the
+    /// service ends nothing; a token the service no longer takes ends the session.
+    pub async fn welcome(&self) -> Result<Session, ProviderError> {
+        Accounts::of_session(self)?.welcome(self).await
+    }
+
+    /// Who is signed in, in this session.
+    pub async fn me(&self) -> Result<SessionUser, ProviderError> {
+        Accounts::of_session(self)?.me(self).await
+    }
+
+    /// Tells the service this session is over (its own token); end the data root's session
+    /// too. An error says the service could not be told (the token then lives until it
+    /// expires).
+    pub async fn logout(&self) -> Result<(), ProviderError> {
+        Accounts::of_session(self)?.logout(self).await
+    }
+
+    /// An invitation link (`/i/<token>`) was opened. Nobody joins by this: the token waits (in
+    /// memory). Signed in: what the link offers, to ask the person. Not signed in: nothing is
+    /// answered; show the sign-in, whose `welcome` carries the offer.
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = openInvitation))]
+    pub async fn open_invitation(
+        &self,
+        token: String,
+    ) -> Result<Option<InvitationOffer>, ProviderError> {
+        Accounts::of_session(self)?
+            .open_invitation(self, token)
+            .await
+    }
+
+    /// The person accepted the offer shown (`offer_id` of it): they join that family. Refused
+    /// when the offer is no longer the link that waits: a yes joins only what was on the screen.
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = acceptInvitation))]
+    pub async fn accept_invitation(&self, offer_id: String) -> Result<Joined, ProviderError> {
+        Accounts::of_session(self)?
+            .accept_invitation(self, &offer_id)
+            .await
     }
 
     /// The user leaves a family. The service refuses the last organiser, in words to show.
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = leaveFamily))]
-    pub async fn leave_family(
-        &self,
-        data: &Data,
-        session: &DataSession,
-        family_id: i64,
-    ) -> Result<(), ProviderError> {
-        self.inner.leave_family(data, session, family_id).await
+    pub async fn leave_family(&self, family_id: i64) -> Result<(), ProviderError> {
+        Accounts::of_session(self)?
+            .leave_family(self, family_id)
+            .await
     }
 
     /// A family's members, whether the user may invite, and (for an organiser) its invitations.
-    pub async fn people(
-        &self,
-        data: &Data,
-        session: &DataSession,
-        family_id: i64,
-    ) -> Result<FamilyPeople, ProviderError> {
-        self.inner.people(data, session, family_id).await
+    pub async fn people(&self, family_id: i64) -> Result<FamilyPeople, ProviderError> {
+        Accounts::of_session(self)?.people(self, family_id).await
     }
 
     /// Invites `email` into the family, as `role` (`parent` or `child`; without: Django's
     /// default). The service mails the link. The family's people after it.
     pub async fn invite(
         &self,
-        data: &Data,
-        session: &DataSession,
         family_id: i64,
         email: String,
         role: Option<String>,
     ) -> Result<FamilyPeople, ProviderError> {
-        self.inner
-            .invite(data, session, family_id, &email, role)
+        Accounts::of_session(self)?
+            .invite(self, family_id, &email, role)
             .await
     }
 
@@ -255,32 +226,14 @@ impl Account {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = revokeInvitation))]
     pub async fn revoke_invitation(
         &self,
-        data: &Data,
-        session: &DataSession,
         family_id: i64,
         invitation_id: i64,
     ) -> Result<FamilyPeople, ProviderError> {
-        self.inner
-            .revoke_invitation(data, session, family_id, invitation_id)
+        Accounts::of_session(self)?
+            .revoke_invitation(self, family_id, invitation_id)
             .await
     }
-}
 
-#[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
-impl Data {
-    /// Django's rule of a todo's title (`backend/todos/titles.py`), of what somebody typed: the
-    /// title as it would be stored, and why it cannot be, in words to show. The generated
-    /// `@shared` members `cleaned_title` and `title_problem`; nothing of the rule is written
-    /// here or in a front.
-    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = todoTitle))]
-    #[cfg_attr(not(target_arch = "wasm32"), flutter_rust_bridge::frb(sync))]
-    pub fn todo_title(typed: String) -> TitleCheck {
-        crate::app::todo_title(&typed)
-    }
-}
-
-#[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
-impl DataSession {
     /// `Todo.objects.create(list=..., title=...)` of what somebody typed: the title as Django's
     /// rule takes it, or refused in its words before anything is sent. Everything else is
     /// Django's default, and who created it is the service's to say.
@@ -289,7 +242,7 @@ impl DataSession {
         let row = TodoNew {
             id: None,
             list_id,
-            title: crate::app::title(&title)?,
+            title: crate::app::title(list_id, &title)?,
             done: None,
             due: None,
             assigned_to_id: None,
@@ -297,7 +250,7 @@ impl DataSession {
             created: None,
             updated: None,
         };
-        self.todo_insert(row).await
+        self.insert_todo(row).await
     }
 
     /// `todo.title = ...; todo.save(update_fields=["title"])` of what somebody typed, as
@@ -309,9 +262,10 @@ impl DataSession {
         title: String,
     ) -> Result<TodoView, ProviderError> {
         let changes = TodoChanges {
-            title: Some(crate::app::title(&title)?),
+            // (the rule reads the title alone: the list a row to insert names is not asked)
+            title: Some(crate::app::title(0, &title)?),
             ..Default::default()
         };
-        self.todo_update(todo_id, changes).await
+        self.update_todo(todo_id, changes).await
     }
 }
