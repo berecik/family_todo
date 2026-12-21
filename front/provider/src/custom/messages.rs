@@ -6,10 +6,17 @@
 
 use django_orm_bridge::StoreError;
 
-/// What the service refused in words written for people (a validation message, a rule of the
-/// policy), and the texts of 0.5's provider where the default says less.
+/// What the policy of the data API refuses is said for people: never the bridge's text
+/// (`todos.Todo: not allowed`, `todos.Todo.list: not allowed`), which names a model.
+pub const NOT_ALLOWED: &str =
+    "This can't be done here: it is not in one of your families, or not yours to change.";
+
+/// What the service refused in words written for people (Django's validation messages), the
+/// policy's refusals in a sentence of their own, and the texts of 0.5's provider where the
+/// default says less.
 pub fn message(error: &StoreError) -> Option<String> {
     match error {
+        StoreError::Refused(words) if a_policy_refusal(words) => Some(NOT_ALLOWED.to_owned()),
         StoreError::Refused(words)
         | StoreError::Conflict(words)
         | StoreError::ForeignKey(words) => Some(words.clone()),
@@ -23,6 +30,17 @@ pub fn message(error: &StoreError) -> Option<String> {
     }
 }
 
+/// Whether `words` is the bridge's refusal by the policy: `<app>.<Model>: not allowed`, or
+/// `<app>.<Model>.<field>: not allowed` (a label of letters, digits, `_` and dots).
+fn a_policy_refusal(words: &str) -> bool {
+    words.strip_suffix(": not allowed").is_some_and(|label| {
+        label.contains('.')
+            && label
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.')
+    })
+}
+
 /// The failures of Family Todo's own functions (`src/custom/app.rs`), by their code.
 pub fn app_message(code: &str) -> Option<String> {
     let text = match code {
@@ -34,4 +52,27 @@ pub fn app_message(code: &str) -> Option<String> {
         _ => return None,
     };
     Some(text.to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Review of Task 19 (M5): a person never reads a model's label; Django's own messages pass.
+    #[test]
+    fn a_policy_refusal_is_said_for_people() {
+        for bridge in [
+            "todos.Todo: not allowed",
+            "todos.Todo.assigned_to: not allowed",
+        ] {
+            let error = StoreError::Refused(bridge.to_owned());
+            assert_eq!(message(&error).as_deref(), Some(NOT_ALLOWED), "{bridge}");
+        }
+        let django = "title: 1 to 200 characters, not counting spaces at the ends";
+        let error = StoreError::Refused(django.to_owned());
+        assert_eq!(message(&error).as_deref(), Some(django));
+        let sentence = "That is not allowed: ask an organiser.";
+        let error = StoreError::Refused(sentence.to_owned());
+        assert_eq!(message(&error).as_deref(), Some(sentence));
+    }
 }
