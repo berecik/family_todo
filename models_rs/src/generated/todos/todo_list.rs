@@ -90,7 +90,62 @@ impl TodoListLike for Model {
 /// The shared members of todos.TodoList: generated from the Python source as default methods written
 /// against [`TodoListLike`], or written natively. `impl TodoListShared for <type> {}` gives them to an
 /// implementation of the interface, which may override any of them (`Model`'s is in the custom file).
-pub trait TodoListShared: TodoListLike {}
+pub trait TodoListShared: TodoListLike {
+    fn cleaned_title(&self) -> String {
+        django_orm_bridge::__private::py_strip(self.title()).to_string()
+    }
+
+    fn title_problem(&self) -> Option<String> {
+        if django_orm_bridge::pattern::search("\\A[\\x{9}-\\x{d}\\x{1c}-\\x{20}\\x{85}\\x{a0}\\x{1680}\\x{2000}-\\x{200a}\\x{2028}\\x{2029}\\x{202f}\\x{205f}\\x{3000}]|[\\x{9}-\\x{d}\\x{1c}-\\x{20}\\x{85}\\x{a0}\\x{1680}\\x{2000}-\\x{200a}\\x{2028}\\x{2029}\\x{202f}\\x{205f}\\x{3000}]\\z", self.title()) { Some("title: no space at its ends".to_string()) } else if !django_orm_bridge::pattern::search("[^\\x{9}-\\x{d}\\x{1c}-\\x{20}\\x{85}\\x{a0}\\x{1680}\\x{2000}-\\x{200a}\\x{2028}\\x{2029}\\x{202f}\\x{205f}\\x{3000}\\x{ad}\\x{34f}\\x{61c}\\x{180e}\\x{200b}-\\x{200f}\\x{202a}-\\x{202e}\\x{2060}-\\x{2064}\\x{2066}-\\x{206f}\\x{feff}]", self.title()) || (self.title().chars().count() as i64) > 200i64 { Some(format!("title: 1 to {} characters, not counting spaces at the ends", 200i64)) } else if self.title().contains("\u{0}") || django_orm_bridge::pattern::search("[\\x{1}-\\x{1f}\\x{7f}-\\x{9f}]", self.title()) { Some("title: control characters are not allowed".to_string()) } else { None }
+    }
+}
+
+/// The generated bodies of the shared members on an implementation of [`TodoListLike`] (`Model` when
+/// not named), whatever that implementation overrides: `Generated(self).tier()`. Native members are
+/// passed to the wrapped value: do not call a native member from itself through `Generated`.
+pub struct Generated<'a, T = Model>(pub &'a T);
+
+impl<T> std::ops::Deref for Generated<'_, T> {
+    type Target = T;
+
+    fn deref(&self) -> &T {
+        self.0
+    }
+}
+
+impl<T: TodoListLike> TodoListLike for Generated<'_, T> {
+    fn id(&self) -> i64 {
+        self.0.id()
+    }
+
+    fn family_id(&self) -> i64 {
+        self.0.family_id()
+    }
+
+    fn title(&self) -> &str {
+        self.0.title()
+    }
+
+    fn created_by_id(&self) -> Option<i32> {
+        self.0.created_by_id()
+    }
+
+    fn created(&self) -> django_orm_bridge::types::DateTime {
+        self.0.created()
+    }
+}
+
+impl<T: TodoListShared> TodoListShared for Generated<'_, T> {}
+
+impl<T: TodoListShared> Generated<'_, T> {
+    pub fn cleaned_title(&self) -> String {
+        <Self as TodoListShared>::cleaned_title(self)
+    }
+
+    pub fn title_problem(&self) -> Option<String> {
+        <Self as TodoListShared>::title_problem(self)
+    }
+}
 
 /// todos.TodoList.open_count: the SQL of the Django expression, a subquery correlated to this model's table
 /// by its own name ("todos_todolist"): select it from that table, not aliased.
@@ -174,6 +229,19 @@ impl django_orm_bridge::BridgeModel for Model {
             "open_count",
             django_orm_bridge::FieldKind::Int { bits: 64 },
             false,
+        )
+        .reads(&["todos.Todo.done", "todos.Todo.id", "todos.Todo.list_id", "todos.TodoList.id"]),
+    ];
+    const SHARED: &'static [django_orm_bridge::SharedMeta] = &[
+        django_orm_bridge::SharedMeta::new(
+            "cleaned_title",
+            django_orm_bridge::FieldKind::Text,
+            false,
+        ),
+        django_orm_bridge::SharedMeta::new(
+            "title_problem",
+            django_orm_bridge::FieldKind::Text,
+            true,
         ),
     ];
     const ORDERING: django_orm_bridge::DefaultOrdering = django_orm_bridge::DefaultOrdering::Keys(&[django_orm_bridge::OrderMeta::new("title", false), django_orm_bridge::OrderMeta::new("id", false)]);
@@ -228,7 +296,8 @@ impl Model {
 }
 
 /// A row of todos.TodoList to insert (`Model::objects(&store).create(new)`): the fields without a
-/// default plain, the others `Option` (None: not given, left out of the JSON form).
+/// default plain, the others `Option` (None: not given, left out of the JSON form). Written as a
+/// struct, or with `New::new(<required fields>)` and `with_<field>`.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct New {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -239,6 +308,45 @@ pub struct New {
     pub created_by_id: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none", with = "django_orm_bridge::serde_datetime::option")]
     pub created: Option<django_orm_bridge::types::DateTime>,
+}
+
+impl New {
+    /// A row of todos.TodoList to insert, from its required fields (those without a default, in the
+    /// model's order); every other field is not given (`None`) until a `with_<field>` gives it.
+    /// A default that has no exact Rust form (a function of the project, say) is applied by no
+    /// store: give such a field, or the insert fails where its column is NOT NULL.
+    /// `New` has no `Default`: a required field has none.
+    #[allow(clippy::self_named_constructors)]
+    pub fn new(family_id: i64, title: String) -> New {
+        New {
+            id: None,
+            family_id,
+            title,
+            created_by_id: None,
+            created: None,
+        }
+    }
+
+    /// The same row with `id` given.
+    #[must_use]
+    pub fn with_id(mut self, value: i64) -> New {
+        self.id = Some(value);
+        self
+    }
+
+    /// The same row with `created_by_id` given.
+    #[must_use]
+    pub fn with_created_by_id(mut self, value: i32) -> New {
+        self.created_by_id = Some(value);
+        self
+    }
+
+    /// The same row with `created` given.
+    #[must_use]
+    pub fn with_created(mut self, value: django_orm_bridge::types::DateTime) -> New {
+        self.created = Some(value);
+        self
+    }
 }
 
 /// The fields of todos.TodoList to change (`queryset.update(changes)`): None leaves a field as it is;

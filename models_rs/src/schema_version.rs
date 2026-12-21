@@ -6,12 +6,12 @@
 use django_orm_bridge::SchemaVersion;
 
 pub const SCHEMA_VERSION: SchemaVersion = SchemaVersion {
-    hash: "bf0c401be84d02c8aed654f81139e83eedda6b007b413b70498bd074eddfe734",
+    hash: "e691a6c6b0f430726bf1769fa1de8944f5becc8a363fa76d1f61a71e3b438cd6",
     migrations: &[
         ("accounts", &["0001_initial", "0002_token_fingerprint_and_db_defaults", "0003_outgoing_email", "0004_outbox_retry_at"]),
         ("auth", &["0001_initial", "0002_alter_permission_name_max_length", "0003_alter_user_email_max_length", "0004_alter_user_username_opts", "0005_alter_user_last_login_null", "0006_require_contenttypes_0002", "0007_alter_validators_add_error_messages", "0008_alter_user_username_max_length", "0009_alter_user_last_name_max_length", "0010_alter_group_name_max_length", "0011_update_proxy_permissions", "0012_alter_user_first_name_max_length"]),
         ("families", &["0001_initial", "0002_family_ordering", "0003_invitations"]),
-        ("todos", &["0001_initial", "0002_db_defaults_and_plain_ordering", "0003_clean_titles", "0004_title_and_due_rules", "0005_unassign_when_a_membership_ends"]),
+        ("todos", &["0001_initial", "0002_db_defaults_and_plain_ordering", "0003_clean_titles", "0004_title_and_due_rules", "0005_unassign_when_a_membership_ends", "0006_space_at_an_end_by_z"]),
     ],
     replaced: &[
     ],
