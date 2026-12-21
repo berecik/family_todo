@@ -1,6 +1,7 @@
 import 'package:family_todo/app.dart';
 import 'package:family_todo/signin.dart';
 import 'package:family_todo/account.dart';
+import 'package:family_todo/src/rust/generated/error.dart';
 import 'package:family_todo/token_store.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -377,6 +378,33 @@ void main() {
       );
       expect(find.byKey(const Key('offer-question')), findsNothing);
       expect(find.text('SMITHS'), findsNothing);
+    });
+
+    // Review of Task 20 (Minor 2): the preview is a call of the session like any other, so the
+    // service's end of the session (a 401) ends it.
+    testWidgets('whose preview the service answers with the end of the session '
+        'signs out', (tester) async {
+      final provider = StandIn();
+      final release = provider.hold('openInvitation');
+      final tokens = MemoryTokenStore(token);
+      final state = Account(DataState(provider), tokens, sdks: FakeSdks());
+      await tester.pumpWidget(
+        FamilyTodoApp(state: state, initialRoute: '/i/$link'),
+      );
+      final started = state.start();
+      await tester.pump();
+      release(
+        failure(
+          ErrorKind.unauthorized,
+          'Your session has ended. Please sign in again.',
+          sessionEnded: true,
+        ),
+      );
+      await started;
+      await tester.pumpAndSettle();
+      expect(find.text('Sign in'), findsOneWidget);
+      expect(await tokens.read(), isNull);
+      expect(find.byKey(const Key('offer-question')), findsNothing);
     });
   });
 

@@ -165,7 +165,10 @@ class Account extends ChangeNotifier {
     offer = null;
     _tell();
     try {
-      final offered = await data.session().openInvitation(token: token);
+      // asked like any call of the session: the service's end of it (a 401) ends it
+      final offered = await state.writes.call(
+        (session) => session.openInvitation(token: token),
+      );
       if (asked != state.session.id) return;
       invited = offered == null;
       offer = offered;
