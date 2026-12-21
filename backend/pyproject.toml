@@ -6,7 +6,7 @@ requires-python = ">=3.13"
 dependencies = [
     "django>=6.0,<7",
     "psycopg[binary]>=3.2",
-    "django-orm-bridge>=0.5.1,<0.6",
+    "django-orm-bridge>=0.6,<0.7",
     "django-allauth[socialaccount]>=65.23.1",
 ]
 
