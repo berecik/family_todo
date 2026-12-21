@@ -51,6 +51,7 @@ use family_todo_models::auth::user;
 use family_todo_models::families::invitation;
 use family_todo_models::families::membership::{self, MembershipShared};
 use family_todo_models::remote::Models;
+use family_todo_models::todos::todo_list;
 use sea_orm::{ConnectionTrait, DatabaseBackend, Statement};
 use serde_json::Value;
 use tokio::time::Instant;
@@ -59,7 +60,7 @@ use crate::AppState;
 use crate::auth::{self, token};
 use crate::config::DataLimits;
 use crate::error::ApiError;
-use crate::policy::{Caller, CallerFamily, Ruled, Session};
+use crate::policy::{Caller, CallerFamily, Session};
 
 /// The WebSocket subprotocol of the data API.
 pub const PROTOCOL: &str = "family-todo.data.v1";
@@ -187,8 +188,16 @@ pub async fn ws(
                 refusals: VecDeque::new(),
                 allowance: Allowance::new(limits),
             };
-            let store = Ruled::new(&*state.store, caller.clone());
-            match serve(guarded, &store, &Models, &*state.data, caller, served).await {
+            match serve(
+                guarded,
+                &*state.store,
+                &Models,
+                &*state.data,
+                caller,
+                served,
+            )
+            .await
+            {
                 Ok(()) => tracing::debug!(user_id, "a data connection ended"),
                 // the reason is the protocol's (a limit, a handshake), never a row's value
                 Err(error) => tracing::info!(user_id, %error, "a data connection ended"),
@@ -229,6 +238,8 @@ async fn check(state: &AppState, token_hash: &str) -> Result<Checked, ApiError> 
                     'id', m.family_id, 'role', m.role, \
                     'members', (SELECT json_agg(o.user_id) FROM {memberships} o \
                                  WHERE o.family_id = m.family_id), \
+                    'lists', (SELECT json_agg(l.id) FROM {lists} l \
+                               WHERE l.family_id = m.family_id), \
                     'joined', (SELECT json_agg(i.accepted_by_id) FROM {invitations} i \
                                 WHERE i.family_id = m.family_id AND i.accepted_by_id IS NOT NULL))) \
                   FROM {memberships} m WHERE m.user_id = u.id), '[]'::json) AS families \
@@ -237,6 +248,7 @@ async fn check(state: &AppState, token_hash: &str) -> Result<Checked, ApiError> 
         tokens = auth_token::Model::META.table,
         users = user::Model::META.table,
         memberships = membership::Model::META.table,
+        lists = todo_list::Model::META.table,
         invitations = invitation::Model::META.table,
     );
     let statement =
@@ -310,10 +322,12 @@ async fn check(state: &AppState, token_hash: &str) -> Result<Checked, ApiError> 
         if organiser {
             caller.joined_by_invitation.extend(ids(&family["joined"]));
         }
+        let lists = family["lists"].as_array().into_iter().flatten();
         caller.families.push(CallerFamily {
             id,
             organiser,
             members: ids(&family["members"]),
+            lists: lists.filter_map(Value::as_i64).collect(),
         });
     }
     Ok(Checked { caller, expires })
