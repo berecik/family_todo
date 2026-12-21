@@ -114,7 +114,8 @@ front-bindings: front-provider
 	$(MAKE) front-mobile-bindings
 	$(MAKE) front-wasm
 
-# The provider as WebAssembly, with its TypeScript types, into front/web/src/wasm/.
+# The provider as WebAssembly, with its TypeScript types: the page's build into
+# front/web/src/wasm/, and the nodejs build the unit tests run on into front/web/src/wasm-node/.
 front-wasm:
 	$(WEB) npm install && npm run wasm
 
