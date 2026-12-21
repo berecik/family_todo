@@ -4,5 +4,7 @@ dist/
 dist-test/
 # built by `npm run wasm` (wasm-pack) from front/provider: the module and its TypeScript types
 src/wasm/
+# and its nodejs build, which the unit tests run on (`npm run wasm:node`)
+src/wasm-node/
 test-results/
 playwright-report/

@@ -1,20 +1,14 @@
-import { render, screen, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import { screen, within } from "@testing-library/react";
+import type userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { App } from "./App";
-import { DataRoot } from "./hooks";
 import { takeLinkToken } from "./invitation";
-import { FakeProvider, LINK, PASSWORD, TOKEN } from "./testing/fakeProvider";
+import { LINK, PASSWORD, StandIn, TOKEN, renderApp } from "./testing/standIn";
 import { tokenStore } from "./token";
 
-function start(provider = new FakeProvider(), invitation: string | null = null) {
-  render(
-    <DataRoot provider={provider} invitation={invitation}>
-      <App />
-    </DataRoot>,
-  );
-  return { provider, user: userEvent.setup() };
+function start(provider = new StandIn(), invitation: string | null = null) {
+  return renderApp(provider, <App />, invitation);
 }
 
 async function signIn(user: ReturnType<typeof userEvent.setup>) {
@@ -38,7 +32,7 @@ describe("an invitation link", () => {
   });
 
   it("waits through the sign-in, then asks, and only Join joins", async () => {
-    const { provider, user } = start(new FakeProvider(), LINK);
+    const { provider, user } = start(new StandIn(), LINK);
     // signed out: the link waits, and the sign-in says what it is for
     expect(await screen.findByText(/Sign in to accept your invitation/)).toBeInTheDocument();
     expect(provider.hasPendingInvitation()).toBe(true);
@@ -62,10 +56,10 @@ describe("an invitation link", () => {
 
   it("asks a signed-in user too: opening the link joins nobody", async () => {
     tokenStore.write(TOKEN);
-    const { provider, user } = start(new FakeProvider(), LINK);
+    const { provider, user } = start(new StandIn(), LINK);
     const question = await screen.findByRole("dialog", { name: "Invitation" });
     expect(question).toHaveTextContent("Join the family Smiths? Anna invited you.");
-    expect(provider.calls.slice(0, 2)).toEqual(["resume", "openInvitation"]);
+    expect(provider.calls.slice(0, 2)).toEqual(["welcome", "openInvitation"]);
     await screen.findByRole("heading", { name: "Demo family" });
     expect(provider.calls.some((call) => call.startsWith("acceptInvitation"))).toBe(false);
     expect(screen.queryByRole("heading", { name: "Smiths" })).not.toBeInTheDocument();
@@ -75,7 +69,7 @@ describe("an invitation link", () => {
 
   it("declined: the token is forgotten, the service is told nothing, nobody joins", async () => {
     tokenStore.write(TOKEN);
-    const { provider, user } = start(new FakeProvider(), LINK);
+    const { provider, user } = start(new StandIn(), LINK);
     const question = await screen.findByRole("dialog", { name: "Invitation" });
     await user.click(within(question).getByRole("button", { name: "Not now" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
@@ -87,7 +81,7 @@ describe("an invitation link", () => {
 
   it("that cannot be used says so in the provider's words, signed in or through a sign-in", async () => {
     tokenStore.write(TOKEN);
-    const first = start(new FakeProvider(), "X".repeat(43));
+    const first = start(new StandIn(), "X".repeat(43));
     expect(await screen.findByText(/this invitation link cannot be used/)).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Lists" })).toBeInTheDocument();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
@@ -95,7 +89,7 @@ describe("an invitation link", () => {
     document.body.innerHTML = "";
 
     tokenStore.clear();
-    const { user } = start(new FakeProvider(), "X".repeat(43));
+    const { user } = start(new StandIn(), "X".repeat(43));
     await signIn(user);
     // the sign-in stands; the link's fate is told
     expect(await screen.findByRole("heading", { name: "Lists" })).toBeInTheDocument();
@@ -105,7 +99,7 @@ describe("an invitation link", () => {
 
   it("joins only what was shown: a yes after another link took its place is refused", async () => {
     tokenStore.write(TOKEN);
-    const { provider, user } = start(new FakeProvider(), LINK);
+    const { provider, user } = start(new StandIn(), LINK);
     const question = await screen.findByRole("dialog", { name: "Invitation" });
     // another link is opened (in the provider) while the question is on the screen
     await provider.openInvitation(LINK);
@@ -117,7 +111,7 @@ describe("an invitation link", () => {
 
   it("does not outlive the session it was shown in", async () => {
     tokenStore.write(TOKEN);
-    const { provider, user } = start(new FakeProvider(), LINK);
+    const { provider, user } = start(new StandIn(), LINK);
     await screen.findByRole("dialog", { name: "Invitation" });
     await user.click(screen.getByRole("button", { name: "Sign out" }));
     // signed out: nothing waits, and the sign-in screen does not speak of an invitation
@@ -133,7 +127,7 @@ describe("an invitation link", () => {
 
   it("shows a hostile family or inviter name as text, never as markup or a link", async () => {
     tokenStore.write(TOKEN);
-    const provider = new FakeProvider();
+    const provider = new StandIn();
     const hostile = '<a href="https://evil.example">Click</a> <img src=x onerror=alert(1)>';
     provider.offer = {
       offer_id: "1",
@@ -149,7 +143,7 @@ describe("an invitation link", () => {
 });
 
 describe("members and invitations", () => {
-  async function open(provider = new FakeProvider()) {
+  async function open(provider = new StandIn()) {
     tokenStore.write(TOKEN);
     const app = start(provider);
     await app.user.click(await screen.findByRole("link", { name: "Members and invitations of Demo family" }));
@@ -184,10 +178,9 @@ describe("members and invitations", () => {
   });
 
   it("says who joined, and what expired, from the provider's values", async () => {
-    const provider = new FakeProvider();
-    await provider.login("demo_mom", PASSWORD);
-    await provider.invite(1n, "used@example.org");
-    await provider.invite(1n, "late@example.org");
+    const provider = new StandIn();
+    provider.invite(1n, "used@example.org");
+    provider.invite(1n, "late@example.org");
     const [late, used] = provider.invitations_;
     provider.invitations_ = [
       { ...late, is_open: false, status: "Expired" },
@@ -227,7 +220,7 @@ describe("members and invitations", () => {
   });
 
   it("shows a member who is no organiser the members only", async () => {
-    const provider = new FakeProvider();
+    const provider = new StandIn();
     provider.canInvite = false;
     await open(provider);
     expect(await screen.findByRole("list", { name: "Members" })).toBeInTheDocument();

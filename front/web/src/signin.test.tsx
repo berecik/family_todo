@@ -1,11 +1,9 @@
-import { render, screen } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import { screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { App } from "./App";
-import { DataRoot } from "./hooks";
 import { type Sdks, sdkScripts } from "./signin/sdk";
-import { FakeProvider, ID_TOKEN, configured } from "./testing/fakeProvider";
+import { ID_TOKEN, StandIn, configured, failure, renderApp } from "./testing/standIn";
 
 /** The providers' SDKs, faked: each records what it was asked with and gives the test's token. */
 function fakeSdks(token = ID_TOKEN) {
@@ -19,20 +17,15 @@ function fakeSdks(token = ID_TOKEN) {
   return { sdks, asked };
 }
 
-function start(provider: FakeProvider, sdks: Sdks, testIdp = false) {
-  render(
-    <DataRoot provider={provider}>
-      <App sdks={sdks} testIdp={testIdp} />
-    </DataRoot>,
-  );
-  return userEvent.setup();
+function start(provider: StandIn, sdks: Sdks, testIdp = false) {
+  return renderApp(provider, <App sdks={sdks} testIdp={testIdp} />).user;
 }
 
 describe("the sign-in screen", () => {
   afterEach(() => vi.restoreAllMocks());
 
   it("with no provider configured shows the demo login and says what is not configured", async () => {
-    const provider = new FakeProvider();
+    const provider = new StandIn();
     start(provider, fakeSdks().sdks);
     expect(await screen.findByText("Not configured on this server: Google, Apple, Facebook.")).toBeInTheDocument();
     expect(screen.getByLabelText("Username")).toBeVisible();
@@ -42,7 +35,7 @@ describe("the sign-in screen", () => {
   });
 
   it("shows no password form where the service keeps password login to staff", async () => {
-    const provider = new FakeProvider();
+    const provider = new StandIn();
     provider.config = { ...configured("google"), password_login: false };
     start(provider, fakeSdks().sdks);
     expect(await screen.findByRole("button", { name: "Continue with Google" })).toBeInTheDocument();
@@ -51,7 +44,7 @@ describe("the sign-in screen", () => {
     document.body.innerHTML = "";
 
     // nothing at all configured: said, and still no form
-    const none = new FakeProvider();
+    const none = new StandIn();
     none.config = { ...configured(), password_login: false };
     start(none, fakeSdks().sdks);
     expect(await screen.findByText("No way to sign in is configured on this server yet.")).toBeInTheDocument();
@@ -59,15 +52,15 @@ describe("the sign-in screen", () => {
   });
 
   it("shows no password form when the service cannot be asked", async () => {
-    const provider = new FakeProvider();
-    provider.failNext = { kind: "Unavailable", message: "x", retry_after_secs: undefined, detail: "x" };
+    const provider = new StandIn();
+    provider.failNext = failure("Unavailable", "x");
     start(provider, fakeSdks().sdks);
     expect(await screen.findByText(/Can't reach the server/)).toBeInTheDocument();
     expect(screen.queryByLabelText("Username")).not.toBeInTheDocument();
   });
 
   it("shows a button per configured provider and names the others", async () => {
-    const provider = new FakeProvider();
+    const provider = new StandIn();
     provider.config = configured("google", "facebook");
     start(provider, fakeSdks().sdks);
     expect(await screen.findByRole("button", { name: "Continue with Google" })).toBeInTheDocument();
@@ -79,7 +72,7 @@ describe("the sign-in screen", () => {
   });
 
   it("gives the SDK the hashed nonce and the provider the token with the nonce itself", async () => {
-    const provider = new FakeProvider();
+    const provider = new StandIn();
     provider.config = configured("google", "apple", "facebook");
     const { sdks, asked } = fakeSdks();
     const user = start(provider, sdks);
@@ -103,7 +96,7 @@ describe("the sign-in screen", () => {
   });
 
   it("shows the provider's words when the service refuses, and nothing when the person closed the window", async () => {
-    const provider = new FakeProvider();
+    const provider = new StandIn();
     provider.config = configured("google");
     const refused = fakeSdks("a token the service does not take");
     const user = start(provider, {
@@ -118,7 +111,7 @@ describe("the sign-in screen", () => {
   });
 
   it("says so when a provider's SDK cannot be loaded", async () => {
-    const provider = new FakeProvider();
+    const provider = new StandIn();
     provider.config = configured("google");
     const user = start(provider, {
       ...fakeSdks().sdks,
@@ -132,7 +125,7 @@ describe("the sign-in screen", () => {
   });
 
   it("has the test provider only in a test build that the service also runs as one", async () => {
-    const provider = new FakeProvider();
+    const provider = new StandIn();
     provider.config = configured("test");
     const { sdks, asked } = fakeSdks();
     // not a test build of the web app: no button, whatever the service says

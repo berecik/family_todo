@@ -1,7 +1,9 @@
 import { useState } from "react";
 
-import { shown as visible, useActions, useFamilies, useLists } from "../hooks";
-import type { Family, ProviderError } from "../provider";
+import { shown as visible } from "../account";
+import { useQuery, useWrite } from "../generated/hooks";
+import { Family, TodoList } from "../generated/models";
+import type { FamilyView, ProviderError } from "../provider";
 import { peopleHref, todosHref } from "../route";
 
 /** `open_count` as the screens say it (the number is the provider's, from Django's member). */
@@ -9,8 +11,8 @@ export function openText(openCount: bigint): string {
   return openCount === 0n ? "All done" : `${openCount} open`;
 }
 
-function FamilyLists({ family }: { family: Family }) {
-  const lists = useLists(family.id);
+function FamilyLists({ family }: { family: FamilyView }) {
+  const { rows: lists, error } = useQuery(TodoList.objects.filter(TodoList.fields.FAMILY_ID.exact(family.id)));
   return (
     <section aria-labelledby={`family-${family.id}`}>
       <div className="heading heading--section">
@@ -21,14 +23,14 @@ function FamilyLists({ family }: { family: Family }) {
           Members and invitations
         </a>
       </div>
-      {lists.error && (
+      {error && (
         <p role="alert" className="notice notice--error">
-          {lists.error.message}
+          {error.message}
         </p>
       )}
-      {lists.data?.length === 0 && <p className="quiet card">No lists yet. A parent can add one in the admin.</p>}
+      {lists?.length === 0 && <p className="quiet card">No lists yet. A parent can add one in the admin.</p>}
       <ul className="stack">
-        {lists.data?.map((list) => (
+        {lists?.map((list) => (
           <li key={String(list.id)}>
             <a className="card row row--link" href={todosHref(family.id, list.id)}>
               <span className="row__title">{list.title}</span>{" "}
@@ -42,8 +44,8 @@ function FamilyLists({ family }: { family: Family }) {
 }
 
 export function Lists() {
-  const families = useFamilies();
-  const { refresh } = useActions();
+  const families = useQuery(Family.objects);
+  const { call } = useWrite();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ProviderError | null>(null);
 
@@ -51,7 +53,8 @@ export function Lists() {
     setBusy(true);
     setError(null);
     try {
-      await refresh();
+      // a write of nothing: every read runs again (and the service is asked who is signed in)
+      await call((session) => session.me());
     } catch (thrown) {
       setError(visible(thrown));
     } finally {
@@ -71,13 +74,13 @@ export function Lists() {
       <div role="alert" className="alert-slot">
         {shown && <p className="notice notice--error">{shown.message}</p>}
       </div>
-      {families.data?.length === 0 && (
+      {families.rows?.length === 0 && (
         <p className="quiet card">
           You are not in a family yet. Ask an organiser of your family to invite you: the invitation's link brings
           you in.
         </p>
       )}
-      {families.data?.map((family) => (
+      {families.rows?.map((family) => (
         <FamilyLists key={String(family.id)} family={family} />
       ))}
     </main>

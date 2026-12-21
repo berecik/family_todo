@@ -57,7 +57,7 @@
         "list_id": 10,
         "title": "Milk",
         "done": false,
-        "due": null,
+        "due": "2026-12-20",
         "assigned_to_id": null,
         "created_by_id": 1,
         "created": "2026-12-02T10:00:00+00:00",
@@ -69,7 +69,7 @@
         "title": "Bread",
         "done": false,
         "due": "2026-12-24",
-        "assigned_to_id": 3,
+        "assigned_to_id": null,
         "created_by_id": 1,
         "created": "2026-12-03T10:00:00+00:00",
         "updated": "2026-12-03T10:00:00+00:00"
@@ -78,9 +78,9 @@
         "id": 22,
         "list_id": 10,
         "title": "Apples",
-        "done": true,
+        "done": false,
         "due": null,
-        "assigned_to_id": null,
+        "assigned_to_id": 3,
         "created_by_id": 1,
         "created": "2026-12-04T10:00:00+00:00",
         "updated": "2026-12-04T10:00:00+00:00"
@@ -114,7 +114,7 @@
       "open_count": [
         [
           10,
-          2
+          3
         ],
         [
           11,

@@ -1669,17 +1669,17 @@ async fn in_memory_the_rows_come_in_djangos_order_with_the_fixtures_open_count()
         .map(|l| (l.title.as_str(), l.open_count))
         .collect();
     // TodoList.Meta.ordering, and the fixture's value (no count of the rows held)
-    assert_eq!(shown, [("Chores", 1), ("Groceries", 2)]);
+    assert_eq!(shown, [("Chores", 1), ("Groceries", 3)]);
     let todos = session.list_todo(filtered("list_id", 10)).await.unwrap();
     let labels: Vec<&str> = todos.iter().map(|t| t.label.as_str()).collect();
     // Todo.Meta.ordering: done, due (NULLs last), created, id; the generated label
-    assert_eq!(labels, ["Bread", "Milk", "✓ Apples"]);
-    assert!(todos[0].is_assigned && !todos[1].is_assigned);
+    assert_eq!(labels, ["Milk", "Bread", "Apples"]);
+    assert!(todos[2].is_assigned && !todos[0].is_assigned);
     // the title rule's members are in every view
     assert_eq!(
         (
-            todos[0].cleaned_title.as_str(),
-            todos[0].title_problem.clone()
+            todos[1].cleaned_title.as_str(),
+            todos[1].title_problem.clone()
         ),
         ("Bread", None)
     );
