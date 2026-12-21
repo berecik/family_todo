@@ -1,8 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../src/rust/error.dart';
+import '../account.dart';
+import '../generated/scope.dart';
+import '../src/rust/generated/error.dart';
+import '../src/rust/generated/views.dart';
 import '../src/rust/views.dart';
-import '../state.dart';
 import '../theme.dart';
 
 String _memberName(Member member) {
@@ -14,7 +16,7 @@ String _memberName(Member member) {
 class PeopleScreen extends StatefulWidget {
   const PeopleScreen({super.key, required this.family});
 
-  final Family family;
+  final FamilyView family;
 
   @override
   State<PeopleScreen> createState() => _PeopleScreenState();
@@ -33,7 +35,7 @@ class _PeopleScreenState extends State<PeopleScreen> {
     super.dispose();
   }
 
-  Future<void> _act(Future<void> Function(AppState state) action) async {
+  Future<void> _act(Future<void> Function(Writes writes) action) async {
     if (_busy) return;
     setState(() {
       _busy = true;
@@ -41,9 +43,9 @@ class _PeopleScreenState extends State<PeopleScreen> {
       _sent = null;
     });
     try {
-      await action(AppScope.of(context));
-    } on ProviderError catch (error) {
-      if (mounted) setState(() => _error = visible(error));
+      await action(DataScope.read(context).writes);
+    } catch (thrown) {
+      if (mounted) setState(() => _error = visible(thrown));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -75,17 +77,23 @@ class _PeopleScreenState extends State<PeopleScreen> {
     if (sure != true || !mounted) return;
     final navigator = Navigator.of(context);
     var left = false;
-    await _act((state) async {
-      await state.leaveFamily(widget.family.id);
+    await _act((writes) async {
+      await writes.call(
+        (session) => session.leaveFamily(familyId: widget.family.id),
+      );
       left = true;
     });
     if (left) navigator.popUntil((route) => route.isFirst);
   }
 
-  Future<void> _invite() => _act((state) async {
+  Future<void> _invite() => _act((writes) async {
     final email = _email.text.trim();
     if (email.isEmpty) return;
-    await state.invite(widget.family.id, email, _role);
+    final role = _role;
+    await writes.call(
+      (session) =>
+          session.invite(familyId: widget.family.id, email: email, role: role),
+    );
     if (!mounted) return;
     _email.clear();
     setState(() => _sent = email);
@@ -102,10 +110,15 @@ class _PeopleScreenState extends State<PeopleScreen> {
     );
     return Scaffold(
       appBar: AppBar(title: Text(widget.family.name)),
-      body: ReadBuilder<FamilyPeople>(
-        read: (provider) => provider.people(familyId: widget.family.id),
-        builder: (context, people, error) {
-          final shown = _error ?? error;
+      body: Reading(
+        create: (data) => Call(
+          data,
+          'people/${widget.family.id}',
+          (session) => session.people(familyId: widget.family.id),
+        ),
+        builder: (context, read) {
+          final people = read.value;
+          final shown = _error ?? read.error;
           return ListView(
             padding: const EdgeInsets.fromLTRB(16, 20, 16, 40),
             children: [
@@ -226,9 +239,11 @@ class _PeopleScreenState extends State<PeopleScreen> {
                                 onPressed: _busy
                                     ? null
                                     : () => _act(
-                                        (app) => app.revokeInvitation(
-                                          widget.family.id,
-                                          state.invitation.id,
+                                        (writes) => writes.call(
+                                          (session) => session.revokeInvitation(
+                                            familyId: widget.family.id,
+                                            invitationId: state.invitation.id,
+                                          ),
                                         ),
                                       ),
                                 child: Text(

@@ -1,12 +1,12 @@
 import 'package:family_todo/app.dart';
 import 'package:family_todo/signin.dart';
-import 'package:family_todo/state.dart';
+import 'package:family_todo/account.dart';
 import 'package:family_todo/token_store.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'fake_provider.dart';
+import 'stand_in.dart';
 
 /// The providers' SDKs, faked: each records what it was asked with and gives the test's token.
 class FakeSdks implements SignInSdks {
@@ -44,18 +44,22 @@ class FakeSdks implements SignInSdks {
       _give('facebook $hashedNonce');
 }
 
-typedef Started = ({FakeProvider provider, FakeSdks sdks, AppState state});
+typedef Started = ({StandIn provider, FakeSdks sdks, Account state});
 
 Future<Started> start(
   WidgetTester tester, {
   String? kept,
-  FakeProvider? provider,
+  StandIn? provider,
   FakeSdks? sdks,
   String? route,
 }) async {
-  provider ??= FakeProvider();
+  provider ??= StandIn();
   sdks ??= FakeSdks();
-  final state = AppState(provider, MemoryTokenStore(kept), sdks: sdks);
+  final state = Account(
+    DataState(provider),
+    MemoryTokenStore(kept),
+    sdks: sdks,
+  );
   await tester.pumpWidget(FamilyTodoApp(state: state, initialRoute: route));
   await state.start();
   await tester.pumpAndSettle();
@@ -92,7 +96,7 @@ void main() {
     testWidgets(
       'shows no password form where the service keeps password login to staff',
       (tester) async {
-        final provider = FakeProvider()
+        final provider = StandIn()
           ..config = configured(google: true, passwordLogin: false);
         await start(tester, provider: provider);
         expect(find.text('Continue with Google'), findsOneWidget);
@@ -101,7 +105,7 @@ void main() {
         await tester.pumpWidget(const SizedBox());
 
         // nothing at all configured: said, and still no form
-        final none = FakeProvider()..config = configured(passwordLogin: false);
+        final none = StandIn()..config = configured(passwordLogin: false);
         await start(tester, provider: none);
         expect(
           find.text('No way to sign in is configured on this server yet.'),
@@ -114,7 +118,7 @@ void main() {
     testWidgets('shows a button per configured provider and names the others', (
       tester,
     ) async {
-      final provider = FakeProvider()
+      final provider = StandIn()
         ..config = configured(google: true, facebook: true);
       await start(tester, provider: provider);
       expect(find.text('Continue with Google'), findsOneWidget);
@@ -131,7 +135,7 @@ void main() {
     testWidgets(
       'offers Apple and Facebook only where the build can sign in with them',
       (tester) async {
-        final provider = FakeProvider()
+        final provider = StandIn()
           ..config = configured(google: true, apple: true, facebook: true);
         final sdks = FakeSdks(hasApple: false, hasFacebook: false);
         await start(tester, provider: provider, sdks: sdks);
@@ -150,7 +154,7 @@ void main() {
     testWidgets(
       'gives the SDK the hashed nonce and the provider the token with the nonce itself',
       (tester) async {
-        final provider = FakeProvider()
+        final provider = StandIn()
           ..config = configured(google: true, apple: true, facebook: true);
         final started = await start(tester, provider: provider);
         await tester.tap(find.text('Continue with Google'));
@@ -195,7 +199,7 @@ void main() {
     testWidgets(
       "shows the provider's words for a refusal, nothing for a closed window, and says so when the SDK fails",
       (tester) async {
-        final provider = FakeProvider()..config = configured(google: true);
+        final provider = StandIn()..config = configured(google: true);
         final started = await start(tester, provider: provider);
         started.sdks.answer = (token: 'not a token of ours', isIdToken: true);
         await tester.tap(find.text('Continue with Google'));
@@ -245,7 +249,7 @@ void main() {
       (tester) async {
         final started = await start(tester, route: '/i/$link');
         expect(find.text('Sign in to accept your invitation.'), findsOneWidget);
-        expect(await started.provider.hasPendingInvitation(), isTrue);
+        expect(started.provider.hasPendingInvitation(), isTrue);
 
         await signInByPassword(tester);
         // signed in: asked, with the family and who invited; nobody has joined
@@ -261,7 +265,7 @@ void main() {
         expect(find.text('You are now a member of Smiths.'), findsOneWidget);
         expect(find.text('SMITHS'), findsOneWidget);
         expect(find.byKey(const Key('offer-question')), findsNothing);
-        expect(await started.provider.hasPendingInvitation(), isFalse);
+        expect(started.provider.hasPendingInvitation(), isFalse);
         await tester.tap(find.text('Dismiss'));
         await tester.pumpAndSettle();
         expect(find.text('You are now a member of Smiths.'), findsNothing);
@@ -273,7 +277,7 @@ void main() {
       (tester) async {
         final started = await start(tester, kept: token, route: '/i/$link');
         expect(find.byKey(const Key('offer-question')), findsOneWidget);
-        expect(started.provider.calls.take(2), ['resume', 'openInvitation']);
+        expect(started.provider.calls.take(2), ['welcome', 'openInvitation']);
         expect(started.provider.calls, isNot(contains('acceptInvitation')));
         expect(find.text('SMITHS'), findsNothing);
 
@@ -283,7 +287,7 @@ void main() {
         expect(find.byKey(const Key('offer-question')), findsNothing);
         expect(started.provider.calls, contains('declineInvitation'));
         expect(started.provider.calls, isNot(contains('acceptInvitation')));
-        expect(await started.provider.hasPendingInvitation(), isFalse);
+        expect(started.provider.hasPendingInvitation(), isFalse);
         expect(find.text('SMITHS'), findsNothing);
 
         // the link again, opened while the app shows a list: back to the lists, and asked
@@ -352,7 +356,7 @@ void main() {
       await tester.tap(find.text('Sign out'));
       await tester.pumpAndSettle();
       // signed out: nothing waits, and the sign-in screen does not speak of an invitation
-      expect(await started.provider.hasPendingInvitation(), isFalse);
+      expect(started.provider.hasPendingInvitation(), isFalse);
       expect(find.text('Sign in to accept your invitation.'), findsNothing);
       // whoever signs in next is asked nothing
       await signInByPassword(tester);
@@ -377,7 +381,7 @@ void main() {
   });
 
   group('members and invitations', () {
-    Future<Started> open(WidgetTester tester, {FakeProvider? provider}) async {
+    Future<Started> open(WidgetTester tester, {StandIn? provider}) async {
       // a tall screen: the list builds only the rows it shows
       tester.view.physicalSize = const Size(800, 3000);
       tester.view.devicePixelRatio = 1;
@@ -472,7 +476,7 @@ void main() {
     testWidgets('shows a member who is no organiser the members only', (
       tester,
     ) async {
-      await open(tester, provider: FakeProvider()..canInvite = false);
+      await open(tester, provider: StandIn()..canInvite = false);
       expect(find.text('Kid (demo_kid)'), findsOneWidget);
       expect(
         find.text('Only an organiser of the family invites.'),

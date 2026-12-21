@@ -1,26 +1,22 @@
 import 'package:family_todo/app.dart';
-import 'package:family_todo/src/rust/error.dart';
-import 'package:family_todo/state.dart';
+import 'package:family_todo/src/rust/generated/error.dart';
+import 'package:family_todo/account.dart';
 import 'package:family_todo/token_store.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'fake_provider.dart';
+import 'stand_in.dart';
 
-typedef Started = ({
-  FakeProvider provider,
-  MemoryTokenStore tokens,
-  AppState state,
-});
+typedef Started = ({StandIn provider, MemoryTokenStore tokens, Account state});
 
 Future<Started> start(
   WidgetTester tester, {
   String? kept,
-  FakeProvider? provider,
+  StandIn? provider,
 }) async {
-  provider ??= FakeProvider();
+  provider ??= StandIn();
   final tokens = MemoryTokenStore(kept);
-  final state = AppState(provider, tokens);
+  final state = Account(DataState(provider), tokens);
   await tester.pumpWidget(FamilyTodoApp(state: state));
   await state.start();
   await tester.pumpAndSettle();
@@ -95,7 +91,7 @@ void main() {
     testWidgets(
       'keeps the token when the service is not reached, and tries again',
       (tester) async {
-        final provider = FakeProvider()
+        final provider = StandIn()
           ..failNext = failure(
             ErrorKind.unavailable,
             "Can't reach the server.",
@@ -131,7 +127,7 @@ void main() {
       await tester.tap(find.text('Refresh'));
       await tester.pumpAndSettle();
       expect(find.text('All done'), findsOneWidget);
-      expect(started.provider.calls, contains('refresh'));
+      expect(started.provider.calls, contains('me'));
     });
   });
 
@@ -157,7 +153,7 @@ void main() {
         expect(find.text('✓ Milk'), findsOneWidget);
         expect(tester.widget<Checkbox>(checkbox('✓ Milk')).value, isTrue);
         expect(find.text('2 open'), findsOneWidget);
-        expect(started.provider.calls, contains('setTodoDone 20 true'));
+        expect(started.provider.calls, contains('updateTodo 20 done=true'));
       },
     );
 
@@ -267,7 +263,7 @@ void main() {
     ]) {
       testWidgets('leaves the next session in ($name)', (tester) async {
         final started = await start(tester, kept: token);
-        final release = started.provider.hold('refresh');
+        final release = started.provider.hold('me');
         await tester.tap(find.text('Refresh'));
         await tester.pump();
         await started.state.logout();
@@ -288,7 +284,7 @@ void main() {
       tester,
     ) async {
       final started = await openGroceries(tester);
-      final release = started.provider.hold('setTodoDone');
+      final release = started.provider.hold('updateTodo');
       await tester.tap(checkbox('Milk'));
       await tester.pump();
       await started.state.logout();
@@ -315,8 +311,8 @@ void main() {
       expect(tester.getTopLeft(checkbox('Bread')).dy, closeTo(top, 12));
       await tester.tap(checkbox('Bread'));
       await tester.pump(const Duration(milliseconds: 100));
-      expect(started.provider.calls.where((c) => c.startsWith('setTodoDone')), [
-        'setTodoDone 20 true',
+      expect(started.provider.calls.where((c) => c.startsWith('updateTodo')), [
+        'updateTodo 20 done=true',
       ]);
       expect(tester.widget<Checkbox>(checkbox('Bread')).value, isFalse);
       // Delete of the row under the finger is held back the same way
@@ -338,7 +334,7 @@ void main() {
       tester,
     ) async {
       final started = await openGroceries(tester);
-      final release = started.provider.hold('setTodoDone');
+      final release = started.provider.hold('updateTodo');
       await tester.tap(checkbox('Milk'));
       await tester.pump();
       for (final label in ['Milk', 'Bread', 'Apples']) {

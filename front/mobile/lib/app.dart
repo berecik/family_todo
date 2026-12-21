@@ -1,14 +1,16 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'account.dart';
+import 'generated/scope.dart';
 import 'screens/lists.dart';
 import 'screens/login.dart';
-import 'state.dart';
 import 'theme.dart';
 
 class FamilyTodoApp extends StatefulWidget {
   const FamilyTodoApp({super.key, required this.state, this.initialRoute});
 
-  final AppState state;
+  /// Who is signed in, over the generated `DataState` the screens' notifiers share.
+  final Account state;
 
   /// The route the app is opened with (the tests give an invitation link's path); without it,
   /// the platform's: the path of the link that opened the app, or `/`.
@@ -58,22 +60,25 @@ class _FamilyTodoAppState extends State<FamilyTodoApp>
 
   @override
   Widget build(BuildContext context) {
-    return AppScope(
-      state: widget.state,
-      child: MaterialApp(
-        title: 'Family Todo',
-        debugShowCheckedModeBanner: false,
-        navigatorKey: _navigator,
-        theme: theme(Brightness.light),
-        darkTheme: theme(Brightness.dark),
-        initialRoute: widget.initialRoute,
-        // An invitation link (https://<host>/i/<token>, a universal link on iOS, an app link on
-        // Android) that starts the app arrives as its initial route `/i/<token>`; one opened
-        // while the app runs arrives in `didPushRouteInformation` below. Its token goes to the
-        // state at once and the route shown is the home: the token is in no route, no history
-        // and no restoration data.
-        onGenerateInitialRoutes: (initial) => [_route(initial)],
-        onGenerateRoute: _route,
+    return DataScope(
+      state: widget.state.state,
+      child: AccountScope(
+        account: widget.state,
+        child: MaterialApp(
+          title: 'Family Todo',
+          debugShowCheckedModeBanner: false,
+          navigatorKey: _navigator,
+          theme: theme(Brightness.light),
+          darkTheme: theme(Brightness.dark),
+          initialRoute: widget.initialRoute,
+          // An invitation link (https://<host>/i/<token>, a universal link on iOS, an app link on
+          // Android) that starts the app arrives as its initial route `/i/<token>`; one opened
+          // while the app runs arrives in `didPushRouteInformation` below. Its token goes to the
+          // state at once and the route shown is the home: the token is in no route, no history
+          // and no restoration data.
+          onGenerateInitialRoutes: (initial) => [_route(initial)],
+          onGenerateRoute: _route,
+        ),
       ),
     );
   }
@@ -95,7 +100,7 @@ class _Home extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return switch (AppScope.of(context).phase) {
+    return switch (AccountScope.of(context).phase) {
       Phase.in_ => const ListsScreen(),
       Phase.out => const LoginScreen(),
       Phase.starting => const _Starting(),
@@ -108,7 +113,7 @@ class _Starting extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final state = AppScope.of(context);
+    final state = AccountScope.of(context);
     final notice = state.notice;
     return Scaffold(
       body: Center(
