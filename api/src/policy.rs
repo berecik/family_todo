@@ -6,10 +6,10 @@
 //!
 //! **The data** (the models, through the bridge's data API, `GET /ws`) is ruled by [`data`], the
 //! bridge's `Policy`: it allows nothing by default, and every line of it names what a member may
-//! do. It is evaluated for a [`Caller`], what the service knows about the user of a connection
-//! (their families, who is in them), read again before every request the connection carries out
-//! ([`crate::data`]). What a change may make of a todo is the policy's too: an update rule on
-//! the stored row, and an after rule (`update_after`) on the row as written.
+//! do. It is evaluated for a [`Member`], what the service knows about the user of a connection
+//! (their families, who is in them, their lists), read again before every request the connection
+//! carries out ([`crate::data`]). What a change may make of a todo is the policy's too: an
+//! update rule on the stored row, and an after rule (`update_after`) on the row as written.
 //!
 //! **The endpoints that are not data** (invitations, leaving a family) ask the functions below:
 //! an organiser of a family is a member whose role is `parent` ([`organised_family`]); another
@@ -18,8 +18,6 @@
 //! For lists and todos a child has the same rights as a parent: any member may add, change,
 //! complete and delete them. The functions are generic over the store, so the same rules run on
 //! any store of the bridge.
-
-use std::sync::{Arc, RwLock, RwLockReadGuard};
 
 use django_orm_bridge::Store;
 use django_orm_bridge::query::{Joined, Q};
@@ -31,9 +29,9 @@ use family_todo_models::todos::todo_list;
 
 use crate::error::ApiError;
 
-/// One family of a [`Caller`].
+/// One family of a [`Member`].
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CallerFamily {
+pub struct MemberFamily {
     pub id: i64,
     /// `Membership.is_organiser` of the caller's own membership (the generated member).
     pub organiser: bool,
@@ -43,19 +41,19 @@ pub struct CallerFamily {
     pub lists: Vec<i64>,
 }
 
-/// What the policy knows about the user of a connection: read from `Membership` (and, for an
-/// organiser, from the family's invitations) by the connection, with its session, before every
-/// request (`crate::data`). Never from what a client sends.
+/// The caller of the data API as the policy reads it: read from `Membership` (and, for an
+/// organiser, from the family's invitations) with its session, before every request
+/// (`crate::data::Session`, the bridge's `remote::Caller`). Never from what a client sends.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Caller {
+pub struct Member {
     pub user: i32,
-    pub families: Vec<CallerFamily>,
+    pub families: Vec<MemberFamily>,
     /// Who joined a family the caller organises by one of its invitations: an organiser sees
     /// the name on the invitation, also after that person left.
     pub joined_by_invitation: Vec<i32>,
 }
 
-impl Caller {
+impl Member {
     fn family_ids(&self) -> Vec<i64> {
         self.families.iter().map(|f| f.id).collect()
     }
@@ -81,40 +79,18 @@ impl Caller {
     }
 }
 
-/// The caller of one connection of the data API, as the policy reads it for each request. The
-/// connection puts a fresh [`Caller`] in before every request it carries out, so a membership
-/// that changed (an invitation accepted, a family left, a change in Django's admin) holds for
-/// the next request, not for the next connection.
-#[derive(Clone, Debug, Default)]
-pub struct Session(Arc<RwLock<Caller>>);
-
-impl Session {
-    pub fn new(caller: Caller) -> Session {
-        Session(Arc::new(RwLock::new(caller)))
-    }
-
-    pub fn set(&self, caller: Caller) {
-        *self.0.write().unwrap_or_else(|e| e.into_inner()) = caller;
-    }
-
-    fn caller(&self) -> RwLockReadGuard<'_, Caller> {
-        self.0.read().unwrap_or_else(|e| e.into_inner())
-    }
-}
-
 /// The lists of the caller's families.
-fn own_lists(session: &Session) -> Option<Q<todo_list::Model>> {
-    Some(todo_list::fields::FAMILY_ID.is_in(session.caller().family_ids()))
+fn own_lists(m: &Member) -> Option<Q<todo_list::Model>> {
+    Some(todo_list::fields::FAMILY_ID.is_in(m.family_ids()))
 }
 
 /// The todos of the lists of the caller's families.
-fn own_todos(session: &Session) -> Option<Q<todo::Model, Joined>> {
-    let families = session.caller().family_ids();
-    Some(todo::fields::LIST.via(todo_list::fields::FAMILY_ID.is_in(families)))
+fn own_todos(m: &Member) -> Option<Q<todo::Model, Joined>> {
+    Some(todo::fields::LIST.via(todo_list::fields::FAMILY_ID.is_in(m.family_ids())))
 }
 
 /// Assigned to nobody, to a member of `family`, or to `kept`.
-fn assigned_within(family: &CallerFamily, kept: Option<i32>) -> Q<todo::Model> {
+fn assigned_within(family: &MemberFamily, kept: Option<i32>) -> Q<todo::Model> {
     let may_have = family.members.iter().copied().chain(kept);
     todo::fields::ASSIGNED_TO_ID.isnull(true) | todo::fields::ASSIGNED_TO_ID.is_in(may_have)
 }
@@ -123,10 +99,8 @@ fn assigned_within(family: &CallerFamily, kept: Option<i32>) -> Q<todo::Model> {
 /// assigned to nobody or to a member of THAT family. Family by family, because a user of two
 /// families may not assign a todo of one to a member of the other. Nobody's family: no todo to
 /// insert.
-fn inserted_todos(session: &Session) -> Option<Q<todo::Model, Joined>> {
-    let caller = session.caller();
-    caller
-        .families
+fn inserted_todos(m: &Member) -> Option<Q<todo::Model, Joined>> {
+    m.families
         .iter()
         .map(|f| {
             todo::fields::LIST.via(todo_list::fields::FAMILY_ID.exact(f.id))
@@ -152,9 +126,8 @@ fn inserted_todos(session: &Session) -> Option<Q<todo::Model, Joined>> {
 /// (a condition of the bridge crosses one relation, so "the family of the stored list" is not
 /// one): a list made since by another connection is in none of them, and the todo then stays in
 /// its list.
-fn written_todos(session: &Session, before: &todo::Model) -> Option<Q<todo::Model>> {
-    let caller = session.caller();
-    let family = caller
+fn written_todos(m: &Member, before: &todo::Model) -> Option<Q<todo::Model>> {
+    let family = m
         .families
         .iter()
         .find(|f| f.lists.contains(&before.list_id));
@@ -184,30 +157,25 @@ fn written_todos(session: &Session, before: &todo::Model) -> Option<Q<todo::Mode
 ///
 /// `TodoList.open_count` (the `@expression` member) may be read, filtered and ordered by: it
 /// counts the todos of a list the caller reads anyway. `created` and `updated` are the
-/// database's. Of a user only the id and the names leave the service (and `last_login`): the
-/// other columns are secret fields, marked in Django's settings. What a title and a due date
-/// may be is the database's rule (Django's check constraints), for every writer.
-pub fn data() -> Policy<Session> {
+/// database's. Of a user only the id and the names leave the service: the other columns are
+/// secret fields, marked in Django's settings, and `last_login` is left out at export. What a
+/// title and a due date may be is the database's rule (Django's check constraints), for every
+/// writer.
+pub fn data() -> Policy<Member> {
     Policy::deny_all()
-        .read::<family::Model, _>(|s: &Session| {
-            Some(family::fields::ID.is_in(s.caller().family_ids()))
+        .read::<family::Model, _>(|m: &Member| Some(family::fields::ID.is_in(m.family_ids())))
+        .read::<membership::Model, _>(|m: &Member| {
+            Some(membership::fields::FAMILY_ID.is_in(m.family_ids()))
         })
-        .read::<membership::Model, _>(|s: &Session| {
-            Some(membership::fields::FAMILY_ID.is_in(s.caller().family_ids()))
-        })
-        .read::<user::Model, _>(|s: &Session| {
-            Some(user::fields::ID.is_in(s.caller().shown_users()))
-        })
-        .read::<invitation::Model, _>(|s: &Session| {
-            Some(invitation::fields::FAMILY_ID.is_in(s.caller().organised()))
+        .read::<user::Model, _>(|m: &Member| Some(user::fields::ID.is_in(m.shown_users())))
+        .read::<invitation::Model, _>(|m: &Member| {
+            Some(invitation::fields::FAMILY_ID.is_in(m.organised()))
         })
         .read::<todo_list::Model, _>(own_lists)
         .insert::<todo_list::Model, _>(own_lists)
         .delete::<todo_list::Model, _>(own_lists)
         .expression::<todo_list::Model>("open_count")
-        .set_on_insert(todo_list::fields::CREATED_BY_ID, |s: &Session| {
-            Some(s.caller().user)
-        })
+        .set_on_insert(todo_list::fields::CREATED_BY_ID, |m: &Member| Some(m.user))
         .readonly_fields::<todo_list::Model>(["created"])
         .read::<todo::Model, _>(own_todos)
         .insert::<todo::Model, _>(inserted_todos)
@@ -216,9 +184,7 @@ pub fn data() -> Policy<Session> {
         // the row as written: in the same family, assigned to nobody, a member or as it was
         .update_after::<todo::Model, _>(written_todos)
         .delete::<todo::Model, _>(own_todos)
-        .set_on_insert(todo::fields::CREATED_BY_ID, |s: &Session| {
-            Some(s.caller().user)
-        })
+        .set_on_insert(todo::fields::CREATED_BY_ID, |m: &Member| Some(m.user))
         .readonly_fields::<todo::Model>(["created", "updated"])
 }
 
@@ -270,5 +236,18 @@ pub async fn organised_family<S: Store>(
             .get(family::fields::ID.exact(family_id))
             .await?),
         Some(_) => Err(ApiError::Forbidden),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use family_todo_models::remote::Models;
+
+    use super::*;
+
+    /// What `main.rs` asks at the start: the models can be served under the policy.
+    #[test]
+    fn the_policy_can_be_served_with_the_models() {
+        data().check_served(&Models).unwrap();
     }
 }

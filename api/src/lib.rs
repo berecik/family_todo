@@ -60,7 +60,7 @@ pub struct AppState {
     /// `MAX_QUEUED_LOGINS_PER_PERMIT` places per hashing permit for logins waiting or hashing.
     pub login_queue: Arc<Semaphore>,
     /// What a caller of the data API may do (`policy::data`), built once.
-    pub data: Arc<django_orm_bridge::remote::Policy<policy::Session>>,
+    pub data: Arc<django_orm_bridge::remote::Policy<policy::Member>>,
     /// The data connections each user has open (the bridge's `Connections`:
     /// `DATA_CONNECTIONS_PER_USER` caps them). A clone counts the same connections.
     pub data_connections: django_orm_bridge::remote::Connections<i32>,

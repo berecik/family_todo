@@ -36,7 +36,13 @@ async fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let bind = config.bind;
+    let state = AppState::new(store, config);
+    // a policy the models cannot be served under stops the service here, not each connection
+    if let Err(error) = state.data.check_served(&family_todo_models::remote::Models) {
+        tracing::error!(%error, "refusing to start: the data API's policy");
+        return ExitCode::FAILURE;
+    }
+    let bind = state.config.bind;
     let listener = match tokio::net::TcpListener::bind(bind).await {
         Ok(listener) => listener,
         Err(error) => {
@@ -45,8 +51,7 @@ async fn main() -> ExitCode {
         }
     };
     tracing::info!(%bind, "listening");
-    let service =
-        app(AppState::new(store, config)).into_make_service_with_connect_info::<SocketAddr>();
+    let service = app(state).into_make_service_with_connect_info::<SocketAddr>();
     if let Err(error) = axum::serve(listener, service)
         .with_graceful_shutdown(shutdown())
         .await

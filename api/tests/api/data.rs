@@ -11,6 +11,7 @@ use std::time::Duration;
 use axum::http::{Method, StatusCode};
 use chrono::{NaiveDate, TimeDelta, Utc};
 use django_orm_bridge::remote::RemoteStore;
+use django_orm_bridge::remote::close;
 use django_orm_bridge::remote::protocol::PROTOCOL;
 use django_orm_bridge::{Store, StoreError};
 use family_todo_api::auth::token;
@@ -1574,10 +1575,13 @@ async fn the_connection_of_an_ended_session_is_closed_with_the_code_4401() {
     expire(&app, &anna).await;
     let ask = json!({"id": 1, "op": "count", "model": "todos.Todo", "query": {}});
     stream.send(Message::text(ask.to_string())).await.unwrap();
+    // the request is not carried out: the library's last word, then the close frame
+    let said = stream.next().await.unwrap().unwrap();
+    assert_eq!(said.to_text().unwrap(), r#"{"closing":"session ended"}"#);
     match stream.next().await.unwrap().unwrap() {
         Message::Close(Some(frame)) => {
             assert_eq!(u16::from(frame.code), 4401);
-            assert_eq!(frame.reason.as_str(), "the session has ended");
+            assert_eq!(frame.reason.as_str(), "session ended");
         }
         other => panic!("not a close: {other:?}"),
     }
@@ -1599,16 +1603,15 @@ async fn a_front_learns_from_the_close_code_that_its_session_ended() {
         .unwrap_err();
     assert!(matches!(refused, StoreError::Unavailable(_)), "{refused:?}");
     let closed = store.closed_with().expect("the close frame");
-    assert_eq!(
-        closed.close_code(),
-        Some(family_todo_api::data::SESSION_ENDED)
-    );
-    assert_eq!(closed.close_reason(), Some("the session has ended"));
+    assert_eq!(closed.close_code(), Some(close::SESSION_ENDED));
+    assert_eq!(closed.close_reason(), Some("session ended"));
 }
 
 /// A frame the service will not read ends the connection with a close frame that says why, not
 /// with a reset: 1003 for a binary frame, 1009 for a message over the limit (one a little over:
-/// `serve`'s own refusal; one over twice the limit: the WebSocket's), 1008 as before.
+/// `serve`'s own refusal; one over twice the limit: the WebSocket's, refused at the frame's
+/// header by the library's axum transport, which then ends without reading the rest: the
+/// peer still sending may meet a reset before it reads the close frame).
 #[tokio::test]
 async fn a_frame_the_service_will_not_read_is_answered_with_a_close_code() {
     use futures_util::{SinkExt, StreamExt};
@@ -1656,7 +1659,7 @@ async fn a_frame_the_service_will_not_read_is_answered_with_a_close_code() {
 /// ended session is, with the code 4401.
 #[tokio::test]
 async fn an_idle_connection_is_closed_when_its_token_expires() {
-    use futures_util::StreamExt;
+    use futures_util::{SinkExt, StreamExt};
     use tokio_tungstenite::tungstenite::Message;
     use tokio_tungstenite::tungstenite::client::IntoClientRequest;
     let app = TestApp::start().await;
@@ -1676,11 +1679,25 @@ async fn an_idle_connection_is_closed_when_its_token_expires() {
         .headers_mut()
         .insert("Authorization", format!("Bearer {anna}").parse().unwrap());
     let (mut stream, _) = tokio_tungstenite::connect_async(request).await.unwrap();
-    let closed = tokio::time::timeout(Duration::from_secs(90), stream.next())
-        .await
-        .expect("the server did not close the connection");
+    // a front says hello and is welcomed; then it asks nothing
+    let hello =
+        json!({"hello": {"protocol": PROTOCOL, "schema": family_todo_models::remote::SCHEMA}});
+    stream.send(Message::text(hello.to_string())).await.unwrap();
+    assert!(stream.next().await.unwrap().unwrap().is_text());
+    let closed = loop {
+        let next = tokio::time::timeout(Duration::from_secs(90), stream.next())
+            .await
+            .expect("the server did not close the connection");
+        match next {
+            Some(Ok(Message::Text(_))) => continue, // serve's `closing` message
+            other => break other,
+        }
+    };
     match closed {
-        Some(Ok(Message::Close(Some(frame)))) => assert_eq!(u16::from(frame.code), 4401),
+        Some(Ok(Message::Close(Some(frame)))) => {
+            assert_eq!(u16::from(frame.code), close::SESSION_ENDED);
+            assert_eq!(frame.reason.as_str(), "session ended");
+        }
         other => panic!("not the close of an ended session: {other:?}"),
     }
 }
