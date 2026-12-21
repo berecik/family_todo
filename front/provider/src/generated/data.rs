@@ -9,10 +9,10 @@
 //!
 //! **A call belongs to the session there is when it is made.** The operations are methods of
 //! [`DataSession`], which [`Data::session`] gives at once (it starts nothing and waits for
-//! nothing): `data.session().todo_list(query)`. Whenever the call's work then starts (a
+//! nothing): `data.session().list_todo(query)`. Whenever the call's work then starts (a
 //! binding first polls an `async` function a microtask later in JavaScript, on another thread
 //! in Dart), it is the work of that session, and `Superseded` once another has begun. In
-//! JavaScript and in Rust, `Data` has the same operations itself (`data.todoList(query)`:
+//! JavaScript and in Rust, `Data` has the same operations itself (`data.listTodo(query)`:
 //! `calls.rs`), each of which takes the session when it is called.
 //!
 //! A query is the JSON form of a query of the model (`{}`: every row;
@@ -63,6 +63,35 @@ struct Inner {
     /// On rows in memory: what a new row gets for its listed `@expression` members, by model
     /// label and member (the fixture's `expression_defaults`).
     new_rows: Defaults,
+    /// The application's own state ([`Data::hold`]), held once.
+    app: std::sync::OnceLock<Box<dyn AppState>>,
+}
+
+/// What the application may hold in a [`Data`] ([`Data::hold`]): any value of its own (`Send`
+/// and `Sync` outside a browser, where a `Data` is shared between threads).
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) trait AppState: std::any::Any + Send + Sync {}
+#[cfg(not(target_arch = "wasm32"))]
+impl<T: std::any::Any + Send + Sync> AppState for T {}
+/// What the application may hold in a [`Data`] ([`Data::hold`]): any value of its own.
+#[cfg(target_arch = "wasm32")]
+pub(crate) trait AppState: std::any::Any {}
+#[cfg(target_arch = "wasm32")]
+impl<T: std::any::Any> AppState for T {}
+
+impl Inner {
+    fn of(store: FrontStore<AppConnect>, new_rows: Defaults) -> Inner {
+        Inner {
+            store,
+            new_rows,
+            app: std::sync::OnceLock::new(),
+        }
+    }
+
+    fn app<T: AppState>(&self) -> Option<&T> {
+        let held: &dyn std::any::Any = &**self.app.get()?;
+        held.downcast_ref()
+    }
 }
 
 type Defaults = std::collections::BTreeMap<String, std::collections::BTreeMap<String, serde_json::Value>>;
@@ -199,6 +228,39 @@ fn one<V>(label: &str, mut views: Vec<V>) -> Result<V, ProviderError> {
 }
 
 impl Data {
+    /// [`Data::open`] on a connection the application made: its own `AppConnect` (a test's
+    /// stand-in of the service, say, made by a constructor of its own in `connect.rs`). For the
+    /// application's own Rust (a provider's tests, an own constructor in `src/custom/app.rs`);
+    /// not exported to JavaScript or Dart.
+    #[allow(dead_code)]
+    pub(crate) fn open_with(connect: AppConnect) -> Data {
+        Data {
+            shared: Shared::new(Inner::of(
+                FrontStore::Session(SessionStore::new(connect)),
+                Defaults::new(),
+            )),
+        }
+    }
+
+    /// Holds the application's own state (where its HTTP endpoints are, what waits for a
+    /// sign-in), once: for its own functions, which read it with [`Data::app`] or
+    /// [`DataSession::app`]. A second `hold` is refused (`Internal`) and changes nothing.
+    #[allow(dead_code)]
+    pub(crate) fn hold<T: AppState>(&self, state: T) -> Result<(), ProviderError> {
+        self.shared.app.set(Box::new(state)).map_err(|_| {
+            ProviderError::new(
+                ErrorKind::Internal,
+                "the application's state is held already: Data::hold is called once",
+            )
+        })
+    }
+
+    /// The application's state [`Data::hold`] holds, if it is a `T`.
+    #[allow(dead_code)]
+    pub(crate) fn app<T: AppState>(&self) -> Option<&T> {
+        self.shared.app()
+    }
+
     /// The store, for the application's own functions (`src/custom/app.rs`) that are methods
     /// of `Data` (a sign-in): each call on it belongs to the session there is when the
     /// function's work reaches it. A function that reads or writes the session's rows is a
@@ -225,6 +287,58 @@ impl DataSession {
     /// several calls that make one answer are never of two users.
     pub(crate) fn store(&self) -> FrontPinned<'_, AppConnect> {
         self.shared.store.pinned_at(&self.moment)
+    }
+
+    /// The token this session was begun with, for the application's own requests **of this
+    /// session** (an HTTP endpoint of its service, the token in a header): taken from the
+    /// session, so an own request is never sent with another user's token. `Unauthorized` when
+    /// nobody was signed in, and on rows in memory. Wrap the request in
+    /// [`DataSession::in_session`]. The token is a secret: never put it into a URL, a log or an
+    /// error. Not exported to JavaScript or Dart.
+    #[allow(dead_code)]
+    pub(crate) fn token(&self) -> Result<&str, ProviderError> {
+        self.moment.token().ok_or_else(|| {
+            ProviderError::new(
+                ErrorKind::Unauthorized,
+                "not signed in: this session has no token",
+            )
+        })
+    }
+
+    /// Whether this is still the provider's session: `false` once another has begun or the
+    /// service has ended it. On rows in memory: always `true`.
+    #[allow(dead_code)]
+    pub(crate) fn is_current(&self) -> bool {
+        self.shared.store.is_current(&self.moment)
+    }
+
+    /// An own call of this session (a request to the service's own endpoint, with
+    /// [`DataSession::token`]): not started when the session is over, and its answer, whatever
+    /// it says, dropped as `Superseded` when the session ended while it ran, so an answer of
+    /// one user's is never shown to the next. The call's own error is its own: it ends no
+    /// session.
+    #[allow(dead_code)]
+    pub(crate) async fn in_session<T>(
+        &self,
+        call: impl std::future::Future<Output = Result<T, ProviderError>>,
+    ) -> Result<T, ProviderError> {
+        let superseded = || {
+            ProviderError::from(django_orm_bridge::StoreError::Superseded)
+        };
+        if !self.is_current() {
+            return Err(superseded());
+        }
+        let answer = call.await;
+        if !self.is_current() {
+            return Err(superseded());
+        }
+        answer
+    }
+
+    /// The application's state [`Data::hold`] holds, if it is a `T`.
+    #[allow(dead_code)]
+    pub(crate) fn app<T: AppState>(&self) -> Option<&T> {
+        self.shared.app()
     }
 }
 
@@ -317,12 +431,7 @@ impl Data {
     /// session's connection opens when a call first needs it.
     #[cfg_attr(not(target_arch = "wasm32"), flutter_rust_bridge::frb(sync))]
     pub fn open(url: String) -> Result<Data, ProviderError> {
-        Ok(Data {
-            shared: Shared::new(Inner {
-                store: FrontStore::Session(SessionStore::new(AppConnect::new(url)?)),
-                new_rows: Defaults::new(),
-            }),
-        })
+        Ok(Data::open_with(AppConnect::new(url)?))
     }
 
     /// The same provider on rows in memory, for a test or a demonstration. `fixture` is the
@@ -367,10 +476,7 @@ impl Data {
         }
         store.mark_all_complete()?;
         Ok(Data {
-            shared: Shared::new(Inner {
-                store: FrontStore::Memory(store),
-                new_rows,
-            }),
+            shared: Shared::new(Inner::of(FrontStore::Memory(store), new_rows)),
         })
     }
 
@@ -395,7 +501,7 @@ impl Data {
     }
 
     /// The session there is now, taken at once: what a call is made on
-    /// (`data.session().todo_list(query)`). It waits for nothing and asks nothing (in Dart it
+    /// (`data.session().list_todo(query)`). It waits for nothing and asks nothing (in Dart it
     /// is a plain call, not a `Future`), so the call is this session's however much later its
     /// work starts.
     #[cfg_attr(not(target_arch = "wasm32"), flutter_rust_bridge::frb(sync))]
@@ -419,20 +525,75 @@ impl Data {
     }
 }
 
+/// The `@shared` members of a row to insert (what a front's form holds), asked before it is
+/// inserted: `Data.newChoreTitleProblem(row)` in JavaScript and Dart.
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
+impl Data {
+    /// `@shared` is_organiser of a row of families.Membership to insert (what a form holds), as the
+    /// stored row's view gives it: `row` is what `insert_membership` takes. `Refused` when a value
+    /// is not in the form its field takes.
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = newMembershipIsOrganiser))]
+    #[cfg_attr(not(target_arch = "wasm32"), flutter_rust_bridge::frb(sync))]
+    pub fn new_membership_is_organiser(row: MembershipNew) -> Result<bool, ProviderError> {
+        let row: family_todo_models::families::membership::New = row.try_into()?;
+        Ok(row.is_organiser())
+    }
+
+    /// `@shared` cleaned_title of a row of todos.Todo to insert (what a form holds), as the stored
+    /// row's view gives it: `row` is what `insert_todo` takes. `Refused` when a value is not in the
+    /// form its field takes.
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = newTodoCleanedTitle))]
+    #[cfg_attr(not(target_arch = "wasm32"), flutter_rust_bridge::frb(sync))]
+    pub fn new_todo_cleaned_title(row: TodoNew) -> Result<String, ProviderError> {
+        let row: family_todo_models::todos::todo::New = row.try_into()?;
+        Ok(row.cleaned_title())
+    }
+
+    /// `@shared` title_problem of a row of todos.Todo to insert (what a form holds), as the stored
+    /// row's view gives it: `row` is what `insert_todo` takes. `Refused` when a value is not in the
+    /// form its field takes.
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = newTodoTitleProblem))]
+    #[cfg_attr(not(target_arch = "wasm32"), flutter_rust_bridge::frb(sync))]
+    pub fn new_todo_title_problem(row: TodoNew) -> Result<Option<String>, ProviderError> {
+        let row: family_todo_models::todos::todo::New = row.try_into()?;
+        Ok(row.title_problem())
+    }
+
+    /// `@shared` cleaned_title of a row of todos.TodoList to insert (what a form holds), as the
+    /// stored row's view gives it: `row` is what `insert_todo_list` takes. `Refused` when a value
+    /// is not in the form its field takes.
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = newTodoListCleanedTitle))]
+    #[cfg_attr(not(target_arch = "wasm32"), flutter_rust_bridge::frb(sync))]
+    pub fn new_todo_list_cleaned_title(row: TodoListNew) -> Result<String, ProviderError> {
+        let row: family_todo_models::todos::todo_list::New = row.try_into()?;
+        Ok(row.cleaned_title())
+    }
+
+    /// `@shared` title_problem of a row of todos.TodoList to insert (what a form holds), as the
+    /// stored row's view gives it: `row` is what `insert_todo_list` takes. `Refused` when a value
+    /// is not in the form its field takes.
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = newTodoListTitleProblem))]
+    #[cfg_attr(not(target_arch = "wasm32"), flutter_rust_bridge::frb(sync))]
+    pub fn new_todo_list_title_problem(row: TodoListNew) -> Result<Option<String>, ProviderError> {
+        let row: family_todo_models::todos::todo_list::New = row.try_into()?;
+        Ok(row.title_problem())
+    }
+}
+
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
 impl DataSession {
     /// The rows of auth.User a query gives, in its order: `query` is the JSON form of a query (`{}`
     /// is every row, in the model's ordering).
-    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = userList))]
-    pub async fn user_list(&self, query: String) -> Result<Vec<UserView>, ProviderError> {
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = listUser))]
+    pub async fn list_user(&self, query: String) -> Result<Vec<UserView>, ProviderError> {
         let store = self.store();
         let rows = store.list(read_query::<family_todo_models::auth::user::Model>(&query)?).await?;
         rows.iter().map(UserView::of).collect()
     }
 
     /// The row of auth.User with the key `pk`, if there is one the caller may see.
-    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = userGet))]
-    pub async fn user_get(&self, pk: i32) -> Result<Option<UserView>, ProviderError> {
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = getUser))]
+    pub async fn get_user(&self, pk: i32) -> Result<Option<UserView>, ProviderError> {
         let pk = key::<family_todo_models::auth::user::Model, _>(&pk)?;
         let store = self.store();
         let Some(row) = store.get::<family_todo_models::auth::user::Model>(pk).await? else {
@@ -442,16 +603,16 @@ impl DataSession {
     }
 
     /// How many rows of auth.User a query has.
-    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = userCount))]
-    pub async fn user_count(&self, query: String) -> Result<i64, ProviderError> {
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = countUser))]
+    pub async fn count_user(&self, query: String) -> Result<i64, ProviderError> {
         let store = self.store();
         let count = store.count(read_query::<family_todo_models::auth::user::Model>(&query)?).await?;
         Ok(i64::try_from(count).unwrap_or(i64::MAX))
     }
 
     /// Changes fields of the row of auth.User with the key `pk`; the row as stored.
-    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = userUpdate))]
-    pub async fn user_update(
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = updateUser))]
+    pub async fn update_user(
         &self,
         pk: i32,
         changes: UserChanges,
@@ -464,8 +625,8 @@ impl DataSession {
 
     /// Deletes the row of auth.User with the key `pk`, as Django does (its `on_delete` rules): how
     /// many rows went in all, 0 when there is no such row.
-    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = userDelete))]
-    pub async fn user_delete(&self, pk: i32) -> Result<i64, ProviderError> {
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = deleteUser))]
+    pub async fn delete_user(&self, pk: i32) -> Result<i64, ProviderError> {
         let pk = key::<family_todo_models::auth::user::Model, _>(&pk)?;
         let store = self.store();
         let deleted = store.delete::<family_todo_models::auth::user::Model>(pk).await?;
@@ -474,16 +635,16 @@ impl DataSession {
 
     /// The rows of families.Family a query gives, in its order: `query` is the JSON form of a query
     /// (`{}` is every row, in the model's ordering).
-    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = familyList))]
-    pub async fn family_list(&self, query: String) -> Result<Vec<FamilyView>, ProviderError> {
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = listFamily))]
+    pub async fn list_family(&self, query: String) -> Result<Vec<FamilyView>, ProviderError> {
         let store = self.store();
         let rows = store.list(read_query::<family_todo_models::families::family::Model>(&query)?).await?;
         rows.iter().map(FamilyView::of).collect()
     }
 
     /// The row of families.Family with the key `pk`, if there is one the caller may see.
-    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = familyGet))]
-    pub async fn family_get(&self, pk: i64) -> Result<Option<FamilyView>, ProviderError> {
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = getFamily))]
+    pub async fn get_family(&self, pk: i64) -> Result<Option<FamilyView>, ProviderError> {
         let pk = key::<family_todo_models::families::family::Model, _>(&pk)?;
         let store = self.store();
         let Some(row) = store.get::<family_todo_models::families::family::Model>(pk).await? else {
@@ -493,24 +654,24 @@ impl DataSession {
     }
 
     /// How many rows of families.Family a query has.
-    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = familyCount))]
-    pub async fn family_count(&self, query: String) -> Result<i64, ProviderError> {
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = countFamily))]
+    pub async fn count_family(&self, query: String) -> Result<i64, ProviderError> {
         let store = self.store();
         let count = store.count(read_query::<family_todo_models::families::family::Model>(&query)?).await?;
         Ok(i64::try_from(count).unwrap_or(i64::MAX))
     }
 
     /// Inserts a row of families.Family; the row as stored.
-    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = familyInsert))]
-    pub async fn family_insert(&self, row: FamilyNew) -> Result<FamilyView, ProviderError> {
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = insertFamily))]
+    pub async fn insert_family(&self, row: FamilyNew) -> Result<FamilyView, ProviderError> {
         let store = self.store();
         let row = store.insert::<family_todo_models::families::family::Model>(row.try_into()?).await?;
         FamilyView::of(&row).map_err(written)
     }
 
     /// Changes fields of the row of families.Family with the key `pk`; the row as stored.
-    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = familyUpdate))]
-    pub async fn family_update(
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = updateFamily))]
+    pub async fn update_family(
         &self,
         pk: i64,
         changes: FamilyChanges,
@@ -523,8 +684,8 @@ impl DataSession {
 
     /// Deletes the row of families.Family with the key `pk`, as Django does (its `on_delete`
     /// rules): how many rows went in all, 0 when there is no such row.
-    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = familyDelete))]
-    pub async fn family_delete(&self, pk: i64) -> Result<i64, ProviderError> {
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = deleteFamily))]
+    pub async fn delete_family(&self, pk: i64) -> Result<i64, ProviderError> {
         let pk = key::<family_todo_models::families::family::Model, _>(&pk)?;
         let store = self.store();
         let deleted = store.delete::<family_todo_models::families::family::Model>(pk).await?;
@@ -533,8 +694,8 @@ impl DataSession {
 
     /// The rows of families.Invitation a query gives, in its order: `query` is the JSON form of a
     /// query (`{}` is every row, in the model's ordering).
-    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = invitationList))]
-    pub async fn invitation_list(
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = listInvitation))]
+    pub async fn list_invitation(
         &self,
         query: String,
     ) -> Result<Vec<InvitationView>, ProviderError> {
@@ -544,8 +705,8 @@ impl DataSession {
     }
 
     /// The row of families.Invitation with the key `pk`, if there is one the caller may see.
-    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = invitationGet))]
-    pub async fn invitation_get(&self, pk: i64) -> Result<Option<InvitationView>, ProviderError> {
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = getInvitation))]
+    pub async fn get_invitation(&self, pk: i64) -> Result<Option<InvitationView>, ProviderError> {
         let pk = key::<family_todo_models::families::invitation::Model, _>(&pk)?;
         let store = self.store();
         let Some(row) = store.get::<family_todo_models::families::invitation::Model>(pk).await? else {
@@ -555,16 +716,16 @@ impl DataSession {
     }
 
     /// How many rows of families.Invitation a query has.
-    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = invitationCount))]
-    pub async fn invitation_count(&self, query: String) -> Result<i64, ProviderError> {
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = countInvitation))]
+    pub async fn count_invitation(&self, query: String) -> Result<i64, ProviderError> {
         let store = self.store();
         let count = store.count(read_query::<family_todo_models::families::invitation::Model>(&query)?).await?;
         Ok(i64::try_from(count).unwrap_or(i64::MAX))
     }
 
     /// Changes fields of the row of families.Invitation with the key `pk`; the row as stored.
-    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = invitationUpdate))]
-    pub async fn invitation_update(
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = updateInvitation))]
+    pub async fn update_invitation(
         &self,
         pk: i64,
         changes: InvitationChanges,
@@ -577,8 +738,8 @@ impl DataSession {
 
     /// Deletes the row of families.Invitation with the key `pk`, as Django does (its `on_delete`
     /// rules): how many rows went in all, 0 when there is no such row.
-    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = invitationDelete))]
-    pub async fn invitation_delete(&self, pk: i64) -> Result<i64, ProviderError> {
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = deleteInvitation))]
+    pub async fn delete_invitation(&self, pk: i64) -> Result<i64, ProviderError> {
         let pk = key::<family_todo_models::families::invitation::Model, _>(&pk)?;
         let store = self.store();
         let deleted = store.delete::<family_todo_models::families::invitation::Model>(pk).await?;
@@ -587,8 +748,8 @@ impl DataSession {
 
     /// The rows of families.Membership a query gives, in its order: `query` is the JSON form of a
     /// query (`{}` is every row, in the model's ordering).
-    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = membershipList))]
-    pub async fn membership_list(
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = listMembership))]
+    pub async fn list_membership(
         &self,
         query: String,
     ) -> Result<Vec<MembershipView>, ProviderError> {
@@ -598,8 +759,8 @@ impl DataSession {
     }
 
     /// The row of families.Membership with the key `pk`, if there is one the caller may see.
-    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = membershipGet))]
-    pub async fn membership_get(&self, pk: i64) -> Result<Option<MembershipView>, ProviderError> {
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = getMembership))]
+    pub async fn get_membership(&self, pk: i64) -> Result<Option<MembershipView>, ProviderError> {
         let pk = key::<family_todo_models::families::membership::Model, _>(&pk)?;
         let store = self.store();
         let Some(row) = store.get::<family_todo_models::families::membership::Model>(pk).await? else {
@@ -609,16 +770,16 @@ impl DataSession {
     }
 
     /// How many rows of families.Membership a query has.
-    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = membershipCount))]
-    pub async fn membership_count(&self, query: String) -> Result<i64, ProviderError> {
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = countMembership))]
+    pub async fn count_membership(&self, query: String) -> Result<i64, ProviderError> {
         let store = self.store();
         let count = store.count(read_query::<family_todo_models::families::membership::Model>(&query)?).await?;
         Ok(i64::try_from(count).unwrap_or(i64::MAX))
     }
 
     /// Inserts a row of families.Membership; the row as stored.
-    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = membershipInsert))]
-    pub async fn membership_insert(
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = insertMembership))]
+    pub async fn insert_membership(
         &self,
         row: MembershipNew,
     ) -> Result<MembershipView, ProviderError> {
@@ -628,8 +789,8 @@ impl DataSession {
     }
 
     /// Changes fields of the row of families.Membership with the key `pk`; the row as stored.
-    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = membershipUpdate))]
-    pub async fn membership_update(
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = updateMembership))]
+    pub async fn update_membership(
         &self,
         pk: i64,
         changes: MembershipChanges,
@@ -642,8 +803,8 @@ impl DataSession {
 
     /// Deletes the row of families.Membership with the key `pk`, as Django does (its `on_delete`
     /// rules): how many rows went in all, 0 when there is no such row.
-    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = membershipDelete))]
-    pub async fn membership_delete(&self, pk: i64) -> Result<i64, ProviderError> {
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = deleteMembership))]
+    pub async fn delete_membership(&self, pk: i64) -> Result<i64, ProviderError> {
         let pk = key::<family_todo_models::families::membership::Model, _>(&pk)?;
         let store = self.store();
         let deleted = store.delete::<family_todo_models::families::membership::Model>(pk).await?;
@@ -652,16 +813,16 @@ impl DataSession {
 
     /// The rows of todos.Todo a query gives, in its order: `query` is the JSON form of a query
     /// (`{}` is every row, in the model's ordering).
-    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = todoList))]
-    pub async fn todo_list(&self, query: String) -> Result<Vec<TodoView>, ProviderError> {
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = listTodo))]
+    pub async fn list_todo(&self, query: String) -> Result<Vec<TodoView>, ProviderError> {
         let store = self.store();
         let rows = store.list(read_query::<family_todo_models::todos::todo::Model>(&query)?).await?;
         rows.iter().map(TodoView::of).collect()
     }
 
     /// The row of todos.Todo with the key `pk`, if there is one the caller may see.
-    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = todoGet))]
-    pub async fn todo_get(&self, pk: i64) -> Result<Option<TodoView>, ProviderError> {
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = getTodo))]
+    pub async fn get_todo(&self, pk: i64) -> Result<Option<TodoView>, ProviderError> {
         let pk = key::<family_todo_models::todos::todo::Model, _>(&pk)?;
         let store = self.store();
         let Some(row) = store.get::<family_todo_models::todos::todo::Model>(pk).await? else {
@@ -671,24 +832,24 @@ impl DataSession {
     }
 
     /// How many rows of todos.Todo a query has.
-    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = todoCount))]
-    pub async fn todo_count(&self, query: String) -> Result<i64, ProviderError> {
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = countTodo))]
+    pub async fn count_todo(&self, query: String) -> Result<i64, ProviderError> {
         let store = self.store();
         let count = store.count(read_query::<family_todo_models::todos::todo::Model>(&query)?).await?;
         Ok(i64::try_from(count).unwrap_or(i64::MAX))
     }
 
     /// Inserts a row of todos.Todo; the row as stored.
-    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = todoInsert))]
-    pub async fn todo_insert(&self, row: TodoNew) -> Result<TodoView, ProviderError> {
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = insertTodo))]
+    pub async fn insert_todo(&self, row: TodoNew) -> Result<TodoView, ProviderError> {
         let store = self.store();
         let row = store.insert::<family_todo_models::todos::todo::Model>(row.try_into()?).await?;
         TodoView::of(&row).map_err(written)
     }
 
     /// Changes fields of the row of todos.Todo with the key `pk`; the row as stored.
-    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = todoUpdate))]
-    pub async fn todo_update(
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = updateTodo))]
+    pub async fn update_todo(
         &self,
         pk: i64,
         changes: TodoChanges,
@@ -701,8 +862,8 @@ impl DataSession {
 
     /// Deletes the row of todos.Todo with the key `pk`, as Django does (its `on_delete` rules): how
     /// many rows went in all, 0 when there is no such row.
-    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = todoDelete))]
-    pub async fn todo_delete(&self, pk: i64) -> Result<i64, ProviderError> {
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = deleteTodo))]
+    pub async fn delete_todo(&self, pk: i64) -> Result<i64, ProviderError> {
         let pk = key::<family_todo_models::todos::todo::Model, _>(&pk)?;
         let store = self.store();
         let deleted = store.delete::<family_todo_models::todos::todo::Model>(pk).await?;
@@ -711,16 +872,16 @@ impl DataSession {
 
     /// The rows of todos.TodoList a query gives, in its order: `query` is the JSON form of a query
     /// (`{}` is every row, in the model's ordering).
-    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = todoListList))]
-    pub async fn todo_list_list(&self, query: String) -> Result<Vec<TodoListView>, ProviderError> {
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = listTodoList))]
+    pub async fn list_todo_list(&self, query: String) -> Result<Vec<TodoListView>, ProviderError> {
         let store = self.store();
         let rows = store.list(read_query::<family_todo_models::todos::todo_list::Model>(&query)?).await?;
         self.shared.todo_list_views(&store, rows).await
     }
 
     /// The row of todos.TodoList with the key `pk`, if there is one the caller may see.
-    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = todoListGet))]
-    pub async fn todo_list_get(&self, pk: i64) -> Result<Option<TodoListView>, ProviderError> {
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = getTodoList))]
+    pub async fn get_todo_list(&self, pk: i64) -> Result<Option<TodoListView>, ProviderError> {
         let pk = key::<family_todo_models::todos::todo_list::Model, _>(&pk)?;
         let store = self.store();
         let Some(row) = store.get::<family_todo_models::todos::todo_list::Model>(pk).await? else {
@@ -730,16 +891,16 @@ impl DataSession {
     }
 
     /// How many rows of todos.TodoList a query has.
-    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = todoListCount))]
-    pub async fn todo_list_count(&self, query: String) -> Result<i64, ProviderError> {
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = countTodoList))]
+    pub async fn count_todo_list(&self, query: String) -> Result<i64, ProviderError> {
         let store = self.store();
         let count = store.count(read_query::<family_todo_models::todos::todo_list::Model>(&query)?).await?;
         Ok(i64::try_from(count).unwrap_or(i64::MAX))
     }
 
     /// Inserts a row of todos.TodoList; the row as stored.
-    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = todoListInsert))]
-    pub async fn todo_list_insert(&self, row: TodoListNew) -> Result<TodoListView, ProviderError> {
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = insertTodoList))]
+    pub async fn insert_todo_list(&self, row: TodoListNew) -> Result<TodoListView, ProviderError> {
         let store = self.store();
         let members = self.shared.new_row_members("todos.TodoList")?;
         let row = store.insert::<family_todo_models::todos::todo_list::Model>(row.try_into()?).await?;
@@ -750,8 +911,8 @@ impl DataSession {
     }
 
     /// Changes fields of the row of todos.TodoList with the key `pk`; the row as stored.
-    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = todoListUpdate))]
-    pub async fn todo_list_update(
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = updateTodoList))]
+    pub async fn update_todo_list(
         &self,
         pk: i64,
         changes: TodoListChanges,
@@ -764,8 +925,8 @@ impl DataSession {
 
     /// Deletes the row of todos.TodoList with the key `pk`, as Django does (its `on_delete` rules):
     /// how many rows went in all, 0 when there is no such row.
-    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = todoListDelete))]
-    pub async fn todo_list_delete(&self, pk: i64) -> Result<i64, ProviderError> {
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = deleteTodoList))]
+    pub async fn delete_todo_list(&self, pk: i64) -> Result<i64, ProviderError> {
         let pk = key::<family_todo_models::todos::todo_list::Model, _>(&pk)?;
         let store = self.store();
         let deleted = store.delete::<family_todo_models::todos::todo_list::Model>(pk).await?;

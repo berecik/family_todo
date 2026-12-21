@@ -37,6 +37,7 @@ ProviderError providerError(Object thrown) {
     kind: ErrorKind.internal,
     message: 'Something went wrong.',
     detail: thrown.toString(),
+    sessionEnded: false,
   );
 }
 
@@ -47,6 +48,7 @@ ProviderError _superseded([ProviderError? error]) => ProviderError(
   retryAfterSecs: error?.retryAfterSecs,
   detail: error?.detail,
   code: error?.code,
+  sessionEnded: false,
 );
 
 /// The `superseded` errors of a read whose session the provider itself left (`data.start` or
@@ -136,8 +138,8 @@ class SessionState extends _Notifier {
   ///
   /// An answer of an earlier session (the provider says `superseded`, or the session here
   /// changed while it was on its way) says nothing about the session there is now: no
-  /// sign-out, no notice. It is passed on as `superseded`, which nobody shows. Only a refusal
-  /// in the session it was asked in ends that session. So `call` asks on the session it is
+  /// sign-out, no notice. It is passed on as `superseded`, which nobody shows. Only the end of
+  /// the session it was asked in (`sessionEnded`) ends that session. So `call` asks on the session it is
   /// given and on no other: an `unauthorized` it throws from a `DataSession` kept from before
   /// a sign-in (which is `unauthorized` by design) would be taken for this session's, and sign
   /// the user out.
@@ -156,7 +158,10 @@ class SessionState extends _Notifier {
         if (asked == _id && !data.isCurrent(session: handed)) _behind[over] = true;
         throw over;
       }
-      if (error.kind == ErrorKind.unauthorized && _phase == Phase.in_ && !_disposed) {
+      // the session it was asked in is over (the provider's own end of it, or an own
+      // function's `ProviderError::session_end`): an own function's `unauthorized` for a
+      // reason of its own (`sessionEnded` false) ends nothing
+      if (error.sessionEnded && _phase == Phase.in_ && !_disposed) {
         data.end();
         _set(Phase.out, error);
       }

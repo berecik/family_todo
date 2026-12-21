@@ -380,6 +380,23 @@ mod changes_serde {
     }
 }
 
+/// The `@shared` members of todos.TodoList asked of a row before it is inserted (what a front's
+/// form holds): those that read only fields a `New` must give, with the same generated bodies
+/// as the stored row's.
+impl New {
+    fn title(&self) -> &str {
+        &self.title
+    }
+
+    pub fn cleaned_title(&self) -> String {
+        django_orm_bridge::__private::py_strip(self.title()).to_string()
+    }
+
+    pub fn title_problem(&self) -> Option<String> {
+        if django_orm_bridge::pattern::search("\\A[\\x{9}-\\x{d}\\x{1c}-\\x{20}\\x{85}\\x{a0}\\x{1680}\\x{2000}-\\x{200a}\\x{2028}\\x{2029}\\x{202f}\\x{205f}\\x{3000}]|[\\x{9}-\\x{d}\\x{1c}-\\x{20}\\x{85}\\x{a0}\\x{1680}\\x{2000}-\\x{200a}\\x{2028}\\x{2029}\\x{202f}\\x{205f}\\x{3000}]\\z", self.title()) { Some("title: no space at its ends".to_string()) } else if !django_orm_bridge::pattern::search("[^\\x{9}-\\x{d}\\x{1c}-\\x{20}\\x{85}\\x{a0}\\x{1680}\\x{2000}-\\x{200a}\\x{2028}\\x{2029}\\x{202f}\\x{205f}\\x{3000}\\x{ad}\\x{34f}\\x{61c}\\x{180e}\\x{200b}-\\x{200f}\\x{202a}-\\x{202e}\\x{2060}-\\x{2064}\\x{2066}-\\x{206f}\\x{feff}]", self.title()) || (self.title().chars().count() as i64) > 200i64 { Some(format!("title: 1 to {} characters, not counting spaces at the ends", 200i64)) } else if self.title().contains("\u{0}") || django_orm_bridge::pattern::search("[\\x{1}-\\x{1f}\\x{7f}-\\x{9f}]", self.title()) { Some("title: control characters are not allowed".to_string()) } else { None }
+    }
+}
+
 /// Typed handles on the `@expression` members of todos.TodoList, for queries: `expressions::OPEN_COUNT`.
 pub mod expressions {
     use django_orm_bridge::Expression;

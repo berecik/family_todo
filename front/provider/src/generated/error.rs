@@ -67,6 +67,12 @@ pub struct ProviderError {
     pub detail: Option<String>,
     /// For [`ErrorKind::App`]: the code the application's own function gave.
     pub code: Option<String>,
+    /// The session is over (or there is none): the store said so (the service ended the session
+    /// with 4401, or refused its token), or an own function said so with
+    /// [`ProviderError::session_end`]. The generated hooks and notifiers sign out on it, and on
+    /// nothing else: an own function's `Unauthorized` for a reason of its own ends no session.
+    /// In JavaScript and Dart `sessionEnded`.
+    pub session_ended: bool,
 }
 
 impl ErrorKind {
@@ -96,6 +102,17 @@ impl ProviderError {
             retry_after_secs: None,
             detail: Some(detail.into()),
             code: None,
+            session_ended: false,
+        }
+    }
+
+    /// The session is over, as an own function learnt it (its endpoint refused the session's
+    /// token, say): `Unauthorized`, and the hooks and notifiers end the session on it, as on the
+    /// store's own end. Any other error of an own function ends no session.
+    pub fn session_end(detail: impl Into<String>) -> ProviderError {
+        ProviderError {
+            session_ended: true,
+            ..ProviderError::new(ErrorKind::Unauthorized, detail)
         }
     }
 
@@ -185,6 +202,8 @@ impl From<StoreError> for ProviderError {
             },
             detail: Some(error.to_string()),
             code: None,
+            // the store's own end of the session (or none to begin with)
+            session_ended: matches!(error, StoreError::NotAuthenticated),
         }
     }
 }

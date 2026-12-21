@@ -38,16 +38,16 @@ abstract final class User {
   /// The provider's functions of the model: what the notifiers take.
   static final model = Model<UserView, int, Never, UserChanges>(
     label: label,
-    list: (session, query) => session.userList(query: query),
+    list: (session, query) => session.listUser(query: query),
     count: (session, query) async =>
-        (await session.userCount(query: query)).toInt(),
-    get: (session, pk) => session.userGet(pk: pk),
+        (await session.countUser(query: query)).toInt(),
+    get: (session, pk) => session.getUser(pk: pk),
     remove: (session, pk) async =>
-        (await session.userDelete(pk: pk)).toInt(),
+        (await session.deleteUser(pk: pk)).toInt(),
     insert: (session, row) =>
         throw StateError('auth.User has a secret field: a front cannot insert a row of it'),
     update: (session, pk, changes) =>
-        session.userUpdate(pk: pk, changes: changes),
+        session.updateUser(pk: pk, changes: changes),
   );
 
   /// Every row: `User.objects.filter(...)`.
@@ -78,15 +78,15 @@ abstract final class Family {
   /// The provider's functions of the model: what the notifiers take.
   static final model = Model<FamilyView, PlatformInt64, FamilyNew, FamilyChanges>(
     label: label,
-    list: (session, query) => session.familyList(query: query),
+    list: (session, query) => session.listFamily(query: query),
     count: (session, query) async =>
-        (await session.familyCount(query: query)).toInt(),
-    get: (session, pk) => session.familyGet(pk: pk),
+        (await session.countFamily(query: query)).toInt(),
+    get: (session, pk) => session.getFamily(pk: pk),
     remove: (session, pk) async =>
-        (await session.familyDelete(pk: pk)).toInt(),
-    insert: (session, row) => session.familyInsert(row: row),
+        (await session.deleteFamily(pk: pk)).toInt(),
+    insert: (session, row) => session.insertFamily(row: row),
     update: (session, pk, changes) =>
-        session.familyUpdate(pk: pk, changes: changes),
+        session.updateFamily(pk: pk, changes: changes),
   );
 
   /// Every row: `Family.objects.filter(...)`.
@@ -115,16 +115,16 @@ abstract final class Invitation {
   /// The provider's functions of the model: what the notifiers take.
   static final model = Model<InvitationView, PlatformInt64, Never, InvitationChanges>(
     label: label,
-    list: (session, query) => session.invitationList(query: query),
+    list: (session, query) => session.listInvitation(query: query),
     count: (session, query) async =>
-        (await session.invitationCount(query: query)).toInt(),
-    get: (session, pk) => session.invitationGet(pk: pk),
+        (await session.countInvitation(query: query)).toInt(),
+    get: (session, pk) => session.getInvitation(pk: pk),
     remove: (session, pk) async =>
-        (await session.invitationDelete(pk: pk)).toInt(),
+        (await session.deleteInvitation(pk: pk)).toInt(),
     insert: (session, row) =>
         throw StateError('families.Invitation has a secret field: a front cannot insert a row of it'),
     update: (session, pk, changes) =>
-        session.invitationUpdate(pk: pk, changes: changes),
+        session.updateInvitation(pk: pk, changes: changes),
   );
 
   /// Every row: `Invitation.objects.filter(...)`.
@@ -162,15 +162,15 @@ abstract final class Membership {
   /// The provider's functions of the model: what the notifiers take.
   static final model = Model<MembershipView, PlatformInt64, MembershipNew, MembershipChanges>(
     label: label,
-    list: (session, query) => session.membershipList(query: query),
+    list: (session, query) => session.listMembership(query: query),
     count: (session, query) async =>
-        (await session.membershipCount(query: query)).toInt(),
-    get: (session, pk) => session.membershipGet(pk: pk),
+        (await session.countMembership(query: query)).toInt(),
+    get: (session, pk) => session.getMembership(pk: pk),
     remove: (session, pk) async =>
-        (await session.membershipDelete(pk: pk)).toInt(),
-    insert: (session, row) => session.membershipInsert(row: row),
+        (await session.deleteMembership(pk: pk)).toInt(),
+    insert: (session, row) => session.insertMembership(row: row),
     update: (session, pk, changes) =>
-        session.membershipUpdate(pk: pk, changes: changes),
+        session.updateMembership(pk: pk, changes: changes),
   );
 
   /// Every row: `Membership.objects.filter(...)`.
@@ -200,15 +200,15 @@ abstract final class Todo {
   /// The provider's functions of the model: what the notifiers take.
   static final model = Model<TodoView, PlatformInt64, TodoNew, TodoChanges>(
     label: label,
-    list: (session, query) => session.todoList(query: query),
+    list: (session, query) => session.listTodo(query: query),
     count: (session, query) async =>
-        (await session.todoCount(query: query)).toInt(),
-    get: (session, pk) => session.todoGet(pk: pk),
+        (await session.countTodo(query: query)).toInt(),
+    get: (session, pk) => session.getTodo(pk: pk),
     remove: (session, pk) async =>
-        (await session.todoDelete(pk: pk)).toInt(),
-    insert: (session, row) => session.todoInsert(row: row),
+        (await session.deleteTodo(pk: pk)).toInt(),
+    insert: (session, row) => session.insertTodo(row: row),
     update: (session, pk, changes) =>
-        session.todoUpdate(pk: pk, changes: changes),
+        session.updateTodo(pk: pk, changes: changes),
   );
 
   /// Every row: `Todo.objects.filter(...)`.
@@ -244,15 +244,15 @@ abstract final class TodoList {
   /// The provider's functions of the model: what the notifiers take.
   static final model = Model<TodoListView, PlatformInt64, TodoListNew, TodoListChanges>(
     label: label,
-    list: (session, query) => session.todoListList(query: query),
+    list: (session, query) => session.listTodoList(query: query),
     count: (session, query) async =>
-        (await session.todoListCount(query: query)).toInt(),
-    get: (session, pk) => session.todoListGet(pk: pk),
+        (await session.countTodoList(query: query)).toInt(),
+    get: (session, pk) => session.getTodoList(pk: pk),
     remove: (session, pk) async =>
-        (await session.todoListDelete(pk: pk)).toInt(),
-    insert: (session, row) => session.todoListInsert(row: row),
+        (await session.deleteTodoList(pk: pk)).toInt(),
+    insert: (session, row) => session.insertTodoList(row: row),
     update: (session, pk, changes) =>
-        session.todoListUpdate(pk: pk, changes: changes),
+        session.updateTodoList(pk: pk, changes: changes),
   );
 
   /// Every row: `TodoList.objects.filter(...)`.

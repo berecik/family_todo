@@ -269,6 +269,19 @@ pub struct Changes {
     pub role: Option<String>,
 }
 
+/// The `@shared` members of families.Membership asked of a row before it is inserted (what a front's
+/// form holds): those that read only fields a `New` must give, with the same generated bodies
+/// as the stored row's.
+impl New {
+    fn role(&self) -> &str {
+        &self.role
+    }
+
+    pub fn is_organiser(&self) -> bool {
+        self.role() == "parent"
+    }
+}
+
 // With the `seaorm` feature: the entity's relations, and the writes and deletes as Django does them.
 #[cfg(feature = "seaorm")]
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]

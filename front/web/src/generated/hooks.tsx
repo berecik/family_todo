@@ -51,6 +51,7 @@ export function providerError(thrown: unknown): ProviderError {
     retryAfterSecs: undefined,
     detail: thrown instanceof Error ? thrown.message : String(thrown),
     code: undefined,
+    sessionEnded: false,
   };
 }
 
@@ -63,6 +64,7 @@ function superseded(error?: ProviderError): ProviderError {
     code: undefined,
     ...error,
     kind: "Superseded",
+    sessionEnded: false,
   };
 }
 
@@ -155,8 +157,10 @@ export function DataRoot({ data, children }: { data: Data; children: ReactNode }
           if (asked === now.current.id && !data.isCurrent(handed)) BEHIND.add(over);
           throw over;
         }
-        // refused in the session it was asked in: that session is over
-        if (error.kind === "Unauthorized" && now.current.phase === "in") {
+        // the session it was asked in is over (the provider's own end of it, or an own
+        // function's `ProviderError::session_end`): an own function's `Unauthorized` for a
+        // reason of its own (`sessionEnded` false) ends nothing
+        if (error.sessionEnded && now.current.phase === "in") {
           data.end();
           now.current = { phase: "out", notice: error, id: now.current.id + 1 };
           setSession(now.current);

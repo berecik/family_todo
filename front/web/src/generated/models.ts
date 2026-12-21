@@ -94,14 +94,14 @@ export interface Shapes {
 
 const userModel: Model<"auth.User"> = {
   label: "auth.User",
-  list: (session, query) => session.userList(query),
-  get: (session, pk) => session.userGet(pk),
-  count: (session, query) => session.userCount(query),
+  list: (session, query) => session.listUser(query),
+  get: (session, pk) => session.getUser(pk),
+  count: (session, query) => session.countUser(query),
   insert: () => {
     throw new Error("auth.User has a secret field: a front cannot insert a row of it");
   },
-  update: (session, pk, changes) => session.userUpdate(pk, changes),
-  remove: (session, pk) => session.userDelete(pk),
+  update: (session, pk, changes) => session.updateUser(pk, changes),
+  remove: (session, pk) => session.deleteUser(pk),
 };
 
 /** auth.User. */
@@ -123,12 +123,12 @@ export const User = {
 
 const familyModel: Model<"families.Family"> = {
   label: "families.Family",
-  list: (session, query) => session.familyList(query),
-  get: (session, pk) => session.familyGet(pk),
-  count: (session, query) => session.familyCount(query),
-  insert: (session, row) => session.familyInsert(row),
-  update: (session, pk, changes) => session.familyUpdate(pk, changes),
-  remove: (session, pk) => session.familyDelete(pk),
+  list: (session, query) => session.listFamily(query),
+  get: (session, pk) => session.getFamily(pk),
+  count: (session, query) => session.countFamily(query),
+  insert: (session, row) => session.insertFamily(row),
+  update: (session, pk, changes) => session.updateFamily(pk, changes),
+  remove: (session, pk) => session.deleteFamily(pk),
 };
 
 /** families.Family. */
@@ -148,14 +148,14 @@ export const Family = {
 
 const invitationModel: Model<"families.Invitation"> = {
   label: "families.Invitation",
-  list: (session, query) => session.invitationList(query),
-  get: (session, pk) => session.invitationGet(pk),
-  count: (session, query) => session.invitationCount(query),
+  list: (session, query) => session.listInvitation(query),
+  get: (session, pk) => session.getInvitation(pk),
+  count: (session, query) => session.countInvitation(query),
   insert: () => {
     throw new Error("families.Invitation has a secret field: a front cannot insert a row of it");
   },
-  update: (session, pk, changes) => session.invitationUpdate(pk, changes),
-  remove: (session, pk) => session.invitationDelete(pk),
+  update: (session, pk, changes) => session.updateInvitation(pk, changes),
+  remove: (session, pk) => session.deleteInvitation(pk),
 };
 
 /** families.Invitation. */
@@ -184,12 +184,12 @@ export const Invitation = {
 
 const membershipModel: Model<"families.Membership"> = {
   label: "families.Membership",
-  list: (session, query) => session.membershipList(query),
-  get: (session, pk) => session.membershipGet(pk),
-  count: (session, query) => session.membershipCount(query),
-  insert: (session, row) => session.membershipInsert(row),
-  update: (session, pk, changes) => session.membershipUpdate(pk, changes),
-  remove: (session, pk) => session.membershipDelete(pk),
+  list: (session, query) => session.listMembership(query),
+  get: (session, pk) => session.getMembership(pk),
+  count: (session, query) => session.countMembership(query),
+  insert: (session, row) => session.insertMembership(row),
+  update: (session, pk, changes) => session.updateMembership(pk, changes),
+  remove: (session, pk) => session.deleteMembership(pk),
 };
 
 /** families.Membership. */
@@ -210,12 +210,12 @@ export const Membership = {
 
 const todoModel: Model<"todos.Todo"> = {
   label: "todos.Todo",
-  list: (session, query) => session.todoList(query),
-  get: (session, pk) => session.todoGet(pk),
-  count: (session, query) => session.todoCount(query),
-  insert: (session, row) => session.todoInsert(row),
-  update: (session, pk, changes) => session.todoUpdate(pk, changes),
-  remove: (session, pk) => session.todoDelete(pk),
+  list: (session, query) => session.listTodo(query),
+  get: (session, pk) => session.getTodo(pk),
+  count: (session, query) => session.countTodo(query),
+  insert: (session, row) => session.insertTodo(row),
+  update: (session, pk, changes) => session.updateTodo(pk, changes),
+  remove: (session, pk) => session.deleteTodo(pk),
 };
 
 /** todos.Todo. */
@@ -242,12 +242,12 @@ export const Todo = {
 
 const todoListModel: Model<"todos.TodoList"> = {
   label: "todos.TodoList",
-  list: (session, query) => session.todoListList(query),
-  get: (session, pk) => session.todoListGet(pk),
-  count: (session, query) => session.todoListCount(query),
-  insert: (session, row) => session.todoListInsert(row),
-  update: (session, pk, changes) => session.todoListUpdate(pk, changes),
-  remove: (session, pk) => session.todoListDelete(pk),
+  list: (session, query) => session.listTodoList(query),
+  get: (session, pk) => session.getTodoList(pk),
+  count: (session, query) => session.countTodoList(query),
+  insert: (session, row) => session.insertTodoList(row),
+  update: (session, pk, changes) => session.updateTodoList(pk, changes),
+  remove: (session, pk) => session.deleteTodoList(pk),
 };
 
 /** todos.TodoList. */
