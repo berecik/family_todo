@@ -280,9 +280,53 @@ pub async fn connect_counted(
     Ok((SeaOrmStore::new(db), statements))
 }
 
+/// The service's log levels: `RUST_LOG` when given (`env`), else `family_todo_api=info,
+/// tower_http=info`. **Whatever is asked, the WebSocket library (`tungstenite`,
+/// `tokio_tungstenite`) logs at most `debug`**: at `trace` it logs whole frames, the rows and
+/// titles of the data API.
+pub fn log_filter(env: Option<&str>) -> tracing_subscriber::EnvFilter {
+    use tracing_subscriber::EnvFilter;
+    let filter = env
+        .and_then(|text| EnvFilter::try_new(text).ok())
+        .unwrap_or_else(|| EnvFilter::new("family_todo_api=info,tower_http=info"));
+    ["tungstenite=debug", "tokio_tungstenite=debug"]
+        .into_iter()
+        .filter_map(|cap| cap.parse().ok())
+        .fold(filter, |filter, cap| filter.add_directive(cap))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Review of Task 18 (M3): at `trace` the WebSocket library logs whole frames (rows, titles):
+    /// whatever `RUST_LOG` asks, tungstenite and tokio_tungstenite log at most `debug`.
+    #[test]
+    fn the_websocket_library_never_logs_frames() {
+        use tracing_subscriber::layer::SubscriberExt;
+        // `enabled!` takes a constant target: one per library
+        let enabled_at_trace = |target: &str| match target {
+            "tokio_tungstenite" => {
+                tracing::enabled!(target: "tokio_tungstenite", tracing::Level::TRACE)
+            }
+            _ => tracing::enabled!(target: "tungstenite::protocol", tracing::Level::TRACE),
+        };
+        for asked in [
+            Some("trace"),
+            Some("tungstenite=trace,tokio_tungstenite=trace"),
+            None,
+        ] {
+            let subscriber = tracing_subscriber::registry().with(log_filter(asked));
+            tracing::subscriber::with_default(subscriber, || {
+                for target in ["tungstenite::protocol", "tokio_tungstenite"] {
+                    assert!(!enabled_at_trace(target), "{asked:?}: {target} at trace");
+                }
+                if asked == Some("trace") {
+                    assert!(tracing::enabled!(target: "family_todo_api", tracing::Level::TRACE));
+                }
+            });
+        }
+    }
 
     /// Review, Minor 10: an upgrade sent with `?token=...` is refused, and its token is not in
     /// the request's log line either.

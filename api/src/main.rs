@@ -4,16 +4,12 @@
 use std::net::SocketAddr;
 use std::process::ExitCode;
 
-use family_todo_api::{AppState, Config, app, connect};
-use tracing_subscriber::EnvFilter;
+use family_todo_api::{AppState, Config, app, connect, log_filter};
 
 #[tokio::main]
 async fn main() -> ExitCode {
     tracing_subscriber::fmt()
-        .with_env_filter(
-            EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| EnvFilter::new("family_todo_api=info,tower_http=info")),
-        )
+        .with_env_filter(log_filter(std::env::var("RUST_LOG").ok().as_deref()))
         .init();
 
     let config = match Config::from_env() {

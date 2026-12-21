@@ -118,6 +118,12 @@ most 64 at once, and over that a page gets the status. The fronts keep the sessi
 1013. Then the handshake compares the schema hash of the generated crate: a front built from
 other models is refused, with both hashes named.
 
+A page that offers the token's entry **without** the data API's subprotocol is answered with no
+subprotocol selected, and a browser fails such a connection (1006) before it reads the close
+code: its refusal (4401, 4429, 1013) is not readable. That is left as it is: a page that does not
+offer `DATA_SUBPROTOCOL` does not speak the data API, and is no front of this service (the
+generated fronts always offer both).
+
 **What a caller may do** is `policy::data()` (`src/policy.rs`), the bridge's `Policy`; nothing is
 allowed that it does not name:
 
@@ -197,7 +203,7 @@ From the environment; **nothing reads a `.env` file** (see [../.env.example](../
 | `BIND` | `127.0.0.1:8088` | address and port to listen on |
 | `TOKEN_TTL_DAYS` | `30` | 1 to 365 |
 | `ALLOWED_ORIGINS` | empty: no CORS | origins separated by commas, for the web app (`front/web`) served from another origin than the API (built with `VITE_API_URL`) |
-| `RUST_LOG` | `family_todo_api=info,tower_http=info` | log levels |
+| `RUST_LOG` | `family_todo_api=info,tower_http=info` | log levels. Whatever it asks, `tungstenite` and `tokio_tungstenite` log at most `debug` (`log_filter`): at `trace` the WebSocket library logs whole frames, the data API's rows and titles. Never give it a level above that in a deployment |
 | `TRUSTED_PROXY_HEADER` | empty: the connection's peer | behind a reverse proxy: the header it writes the client address in (such as `X-Real-IP`) |
 | `PASSWORD_LOGIN` | `staff` | who `POST /auth/login` lets in: `staff` (only `is_staff` users) or `all` (every active user with a usable password; only with `DEBUG=1`, else the service refuses to start) |
 | `DEBUG` | off | `1`: a development service. It changes nothing by itself; `PASSWORD_LOGIN=all` needs it |
