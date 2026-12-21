@@ -7,12 +7,11 @@
 //! **The data** (the models, through the bridge's data API, `GET /ws`) is ruled by [`data`], the
 //! bridge's `Policy`: it allows nothing by default, and every line of it names what a member may
 //! do. It is evaluated for a [`Member`], what the service knows about the user of a connection
-//! (their families, who is in them, their lists), read again before every request the connection
-//! carries out ([`crate::data`]). What a change may make of a todo is the policy's too: an
-//! update rule on the stored row, and an after rule (`update_after`) on the row as written; but
-//! whether a todo stays in its family when it moves to another list is asked of the lists as
-//! they are inside the write's unit ([`Ruled`], the store the data API serves), never of the
-//! lists the check read before the request.
+//! (their families, who is in them), read again before every request the connection carries
+//! out ([`crate::data`]). What a write may make of a todo (it stays in its family; a new
+//! assignee is a member of it) is not a condition of the policy: it is asked inside the write's
+//! unit, of the database as it is then ([`Ruled`], the store the data API serves), never of
+//! what the check read before the request.
 //!
 //! **The endpoints that are not data** (invitations, leaving a family) ask the functions below:
 //! an organiser of a family is a member whose role is `parent` ([`organised_family`]); another
@@ -42,8 +41,6 @@ pub struct MemberFamily {
     pub organiser: bool,
     /// The users who are members of it, the caller included.
     pub members: Vec<i32>,
-    /// Its lists: which family a stored todo is in, for the rule of what a change may make of it.
-    pub lists: Vec<i64>,
 }
 
 /// The caller of the data API as the policy reads it: read from `Membership` (and, for an
@@ -114,50 +111,55 @@ fn inserted_todos(m: &Member) -> Option<Q<todo::Model, Joined>> {
         .reduce(|any, one| any | one)
 }
 
-/// What a CHANGE may make of the todo `before` (the stored row), asked of the row as written
-/// (`update_after`): it is assigned to nobody, to a member of its family, or to the assignee it
-/// has: the assignee it has may stay, member or not, whatever else changes.
-///
-/// A rule about a change cannot be the update rule itself: that one is asked of the stored row
-/// too, so "assigned to a member" would freeze a todo whose assignee is no member (made where
-/// nothing looked, or left by a membership that ended before the database unassigned): it could
-/// then not be completed, renamed or even unassigned. The update rule is therefore the read
-/// rule, and this one says what the write may leave. Its refusal is the bridge's own,
-/// `todos.Todo: not allowed`, and it holds for every update (`update`, `save`, `update_where`).
-///
-/// The family of `before` is the one whose lists the caller's check read before this request
-/// held its list (a condition of the bridge crosses one relation, so "the family of the stored
-/// list" is not one). Whether the todo moves into another family's list is not this rule's: it
-/// is [`Ruled`]'s, inside the write's unit.
-fn written_todos(m: &Member, before: &todo::Model) -> Option<Q<todo::Model>> {
-    let members = m
-        .families
-        .iter()
-        .find(|f| f.lists.contains(&before.list_id))
-        .map(|family| family.members.clone())
-        .unwrap_or_default();
-    let may_have = members.into_iter().chain(before.assigned_to_id);
-    Some(todo::fields::ASSIGNED_TO_ID.isnull(true) | todo::fields::ASSIGNED_TO_ID.is_in(may_have))
-}
-
 fn not_allowed(label: &str) -> StoreError {
     // the bridge's own refusal, word for word: a refused change tells no more than it does
     StoreError::Refused(format!("{label}: not allowed"))
 }
 
-/// The store the data API serves: the service's store, which refuses one thing the policy
-/// cannot say safely, inside the unit of the write: **a todo moved into a list of another
-/// family** (a user of both families could carry it over, an admin could have moved the list
-/// since the caller's check: who it is assigned to, who made it and who reads it would go
-/// stray). Between lists of one family it moves.
+/// The store the data API serves: the service's store, which refuses, inside the unit of the
+/// write, what a todo may not become and the policy cannot say safely (its conditions are
+/// built from the check before the request, and the families may change in between: an admin
+/// moves a list, a member leaves):
 ///
-/// The stored list and the new one are read locked (`select_for_update`, in the order of their
-/// keys) in the write's own transaction, so a list moved to another family meanwhile is seen
-/// as moved, and one moved later waits for the write. The refusal is the policy's own
-/// (`todos.Todo: not allowed`), also for a list that does not exist. A todo that is not found
-/// is left to the bridge. Everything else goes to the store as it is.
+/// - **a todo moved into a list of another family** (a user of both families could carry it
+///   over; who it is assigned to, who made it and who reads it would go stray). Between lists
+///   of one family it moves;
+/// - **a NEW assignee who is no member of the todo's family** (insert, update, save,
+///   `update_where`). The assignee a todo has may stay, member or not, whatever else changes
+///   (a todo whose assignee left is still the family's to complete, rename and unassign).
+///
+/// Both read the database inside the write's own transaction, locked (`select_for_update`): the
+/// two lists in the order of their keys, then the membership. A list moved to another family
+/// meanwhile is seen as moved, a membership that ended meanwhile as ended, and a move or a
+/// leave that comes later waits for the write (a leave then unassigns, as the database does for
+/// every leave: `todos.0005`). The refusal is the policy's own (`todos.Todo: not allowed`), also
+/// for a list that does not exist. A todo that is not found is left to the bridge, which answers
+/// for it as for a missing one. Everything else goes to the store as it is.
 pub struct Ruled<'a, S> {
     store: &'a S,
+}
+
+/// What a write of a todo names: its list, and its assignee (`Some(None)`: set to nobody).
+#[derive(Clone, Copy, Default)]
+struct TodoWrite {
+    list_id: Option<i64>,
+    assigned_to_id: Option<Option<i32>>,
+}
+
+impl TodoWrite {
+    /// From a write in its JSON form (`Changes`, `New`, or a whole row).
+    fn of(written: &Value) -> TodoWrite {
+        TodoWrite {
+            list_id: written.get("list_id").and_then(Value::as_i64),
+            assigned_to_id: written
+                .get("assigned_to_id")
+                .map(|user| user.as_i64().and_then(|user| i32::try_from(user).ok())),
+        }
+    }
+
+    fn concerns_the_rule(&self) -> bool {
+        self.list_id.is_some() || matches!(self.assigned_to_id, Some(Some(_)))
+    }
 }
 
 impl<'a, S: Store> Ruled<'a, S> {
@@ -165,36 +167,81 @@ impl<'a, S: Store> Ruled<'a, S> {
         Ruled { store }
     }
 
-    /// Refused when the todo `pk`, written with `list_id`, would leave its family.
-    async fn stays_in_its_family(&self, pk: Option<i64>, list_id: i64) -> Result<(), StoreError> {
-        let Some(pk) = pk else { return Ok(()) };
-        let Some(stored) = self.store.get::<todo::Model>(pk).await? else {
-            return Ok(());
-        };
-        if stored.list_id == list_id {
-            return Ok(());
-        }
+    /// The families of the lists `ids`, read locked in the order of their keys.
+    async fn families_of(&self, ids: &[i64]) -> Result<Vec<(i64, i64)>, StoreError> {
         let lists = self
             .store
             .list(
                 Query::<todo_list::Model>::all()
-                    .filter(todo_list::fields::ID.is_in([stored.list_id, list_id]))?
+                    .filter(todo_list::fields::ID.is_in(ids.iter().copied()))?
                     .order_by([todo_list::fields::ID.asc()])?
                     .select_for_update(),
             )
             .await?;
-        let family = |id: i64| lists.iter().find(|l| l.id == id).map(|l| l.family_id);
+        Ok(lists.iter().map(|l| (l.id, l.family_id)).collect())
+    }
+
+    /// Refused when `user` is no member of `family` now; the membership is read locked, so it
+    /// cannot end before the write is committed.
+    async fn a_member(&self, family: i64, user: i32) -> Result<(), StoreError> {
+        let memberships = self
+            .store
+            .list(
+                Query::<membership::Model>::all()
+                    .filter(
+                        membership::fields::FAMILY_ID.exact(family)
+                            & membership::fields::USER_ID.exact(user),
+                    )?
+                    .select_for_update(),
+            )
+            .await?;
+        if memberships.is_empty() {
+            return Err(not_allowed(todo::Model::LABEL));
+        }
+        Ok(())
+    }
+
+    /// A new todo: its assignee, if it has one, is a member of its list's family.
+    async fn inserted(&self, write: TodoWrite) -> Result<(), StoreError> {
+        let (Some(list_id), Some(Some(user))) = (write.list_id, write.assigned_to_id) else {
+            return Ok(());
+        };
+        match self.families_of(&[list_id]).await?.first() {
+            Some((_, family)) => self.a_member(*family, user).await,
+            // no such list: the bridge and the database answer for it
+            None => Ok(()),
+        }
+    }
+
+    /// A change of the todo `pk`: it stays in its family, and an assignee it did not have is a
+    /// member of that family.
+    async fn changed(&self, pk: Option<i64>, write: TodoWrite) -> Result<(), StoreError> {
+        if !write.concerns_the_rule() {
+            return Ok(());
+        }
+        let Some(pk) = pk else { return Ok(()) };
+        let Some(stored) = self.store.get::<todo::Model>(pk).await? else {
+            return Ok(());
+        };
+        let target = write.list_id.unwrap_or(stored.list_id);
+        let mut ids = vec![stored.list_id, target];
+        ids.dedup();
+        let families = self.families_of(&ids).await?;
+        let family = |id: i64| families.iter().find(|(l, _)| *l == id).map(|(_, f)| *f);
+        let Some(from) = family(stored.list_id) else {
+            return Ok(());
+        };
         // a list that is none is no list of the todo's family either
-        match family(stored.list_id) {
-            Some(from) if family(list_id) != Some(from) => Err(not_allowed(todo::Model::LABEL)),
+        if family(target) != Some(from) {
+            return Err(not_allowed(todo::Model::LABEL));
+        }
+        match write.assigned_to_id {
+            Some(Some(user)) if Some(user) != stored.assigned_to_id => {
+                self.a_member(from, user).await
+            }
             _ => Ok(()),
         }
     }
-}
-
-/// The list a write of a todo names, in its JSON form (`Changes`, or a whole row).
-fn named_list(written: &Value) -> Option<i64> {
-    written.get("list_id").and_then(Value::as_i64)
 }
 
 fn json<V: serde::Serialize>(value: &V) -> Value {
@@ -215,6 +262,9 @@ impl<S: Store> Store for Ruled<'_, S> {
     }
 
     async fn insert<M: BridgeModel>(&self, new: M::New) -> Result<M, StoreError> {
+        if M::LABEL == todo::Model::LABEL {
+            self.inserted(TodoWrite::of(&json(&new))).await?;
+        }
         self.store.insert::<M>(new).await
     }
 
@@ -223,10 +273,8 @@ impl<S: Store> Store for Ruled<'_, S> {
         pk: M::Pk,
         changes: M::Changes,
     ) -> Result<M, StoreError> {
-        if M::LABEL == todo::Model::LABEL
-            && let Some(list_id) = named_list(&json(&changes))
-        {
-            self.stays_in_its_family(json(&pk).as_i64(), list_id)
+        if M::LABEL == todo::Model::LABEL {
+            self.changed(json(&pk).as_i64(), TodoWrite::of(&json(&changes)))
                 .await?;
         }
         self.store.update::<M>(pk, changes).await
@@ -235,10 +283,8 @@ impl<S: Store> Store for Ruled<'_, S> {
     async fn save<M: BridgeModel>(&self, row: M) -> Result<M, StoreError> {
         if M::LABEL == todo::Model::LABEL {
             let written = json(&row);
-            if let Some(list_id) = named_list(&written) {
-                self.stays_in_its_family(written["id"].as_i64(), list_id)
-                    .await?;
-            }
+            self.changed(written["id"].as_i64(), TodoWrite::of(&written))
+                .await?;
         }
         self.store.save(row).await
     }
@@ -260,12 +306,12 @@ impl<S: Store> Store for Ruled<'_, S> {
         query: Query<M>,
         changes: M::Changes,
     ) -> Result<u64, StoreError> {
-        if M::LABEL == todo::Model::LABEL
-            && let Some(list_id) = named_list(&json(&changes))
-        {
-            for row in self.store.list(query.clone()).await? {
-                self.stays_in_its_family(json(&row)["id"].as_i64(), list_id)
-                    .await?;
+        if M::LABEL == todo::Model::LABEL {
+            let write = TodoWrite::of(&json(&changes));
+            if write.concerns_the_rule() {
+                for row in self.store.list(query.clone()).await? {
+                    self.changed(json(&row)["id"].as_i64(), write).await?;
+                }
             }
         }
         self.store.update_where(query, changes).await
@@ -302,7 +348,7 @@ impl<U: AtomicUnit> AtomicUnit for RuledUnit<U> {
 /// | `auth.User` | the caller, their co-members, who joined by an invitation of a family they organise | no | no | no |
 /// | `families.Invitation` | of the families the caller organises | no (the endpoints: they mail, and accept once) | no | no |
 /// | `todos.TodoList` | of the caller's families | into them; `created_by` is the caller | no (the app has no such function) | yes, with its todos |
-/// | `todos.Todo` | of those lists | into them; `created_by` is the caller; assigned to a member of the list's family or nobody | any of them; as written: a NEW assignee is a member of its family ([`written_todos`]), and it moves only between lists of one family, asked inside the write's unit ([`Ruled`]) | yes |
+/// | `todos.Todo` | of those lists | into them; `created_by` is the caller; assigned to a member of the list's family or nobody (also asked in the unit: [`Ruled`]) | any of them; a NEW assignee is a member of its family, and it moves only between lists of one family, both asked inside the write's unit ([`Ruled`]) | yes |
 /// | `accounts.AuthToken`, `accounts.OutgoingEmail` | not served | | | |
 ///
 /// `TodoList.open_count` (the `@expression` member) may be read, filtered and ordered by: it
@@ -329,10 +375,9 @@ pub fn data() -> Policy<Member> {
         .readonly_fields::<todo_list::Model>(["created"])
         .read::<todo::Model, _>(own_todos)
         .insert::<todo::Model, _>(inserted_todos)
-        // the stored row: any todo of the caller's families, also one whose assignee has left
+        // the stored row: any todo of the caller's families, also one whose assignee has left;
+        // what the write may make of it (its family, a new assignee) is `Ruled`'s, in the unit
         .update::<todo::Model, _>(own_todos)
-        // the row as written: assigned to nobody, a member or as it was (its family: `Ruled`)
-        .update_after::<todo::Model, _>(written_todos)
         .delete::<todo::Model, _>(own_todos)
         .set_on_insert(todo::fields::CREATED_BY_ID, |m: &Member| Some(m.user))
         .readonly_fields::<todo::Model>(["created", "updated"])

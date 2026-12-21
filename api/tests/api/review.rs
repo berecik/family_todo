@@ -780,48 +780,16 @@ async fn a_session_that_cannot_be_checked_is_not_ended() {
     assert_eq!(open.ask("count", count).await.unwrap(), json!({"count": 1}));
 }
 
-/// Review of Task 18: the check before a request reads the caller's families and their lists,
-/// and the write comes after it. An admin who moves a list to another family in between (Django
-/// admin; the data API cannot) must not let a todo be moved into that list, now another
-/// family's: whether a move stays in its family is asked inside the write's unit, of the lists
-/// as they are then, never of the lists the check read.
-#[tokio::test]
-async fn a_list_moved_after_the_check_takes_no_todo_across_families() {
+/// A connection of the data API whose caller is `checked`, fixed: what the check before a
+/// request read, served after the database changed (a loopback, the service's own serving).
+async fn served_as(
+    app: &TestApp,
+    checked: family_todo_api::policy::Member,
+) -> django_orm_bridge::remote::RemoteStore {
     use django_orm_bridge::remote::transport::loopback;
     use django_orm_bridge::remote::{Fixed, Limits, RemoteStore};
-    use django_orm_bridge::{Query, Store};
     use family_todo_api::data::serve_connection;
-    use family_todo_api::policy::{Member, MemberFamily};
-    use family_todo_models::todos::todo_list;
     use std::sync::Arc;
-
-    let app = TestApp::start().await;
-    let (anna, ben) = (app.world.user("anna"), app.world.user("ben"));
-    let (smiths, joneses) = (app.world.family("Smiths"), app.world.family("Joneses"));
-    let (groceries, chores) = (app.world.list("Groceries"), app.world.list("Chores"));
-    let milk = app.world.todo("Milk");
-    // what anna's check read before her request: Chores is one of the Smiths' lists
-    let checked = Member {
-        user: anna,
-        families: vec![MemberFamily {
-            id: smiths,
-            organiser: true,
-            members: vec![anna, ben],
-            lists: vec![groceries, chores],
-        }],
-        joined_by_invitation: Vec::new(),
-    };
-    // ... and then, before her write, an admin gives Chores to the Joneses
-    app.store()
-        .update::<todo_list::Model>(
-            chores,
-            todo_list::Changes {
-                family_id: Some(joneses),
-                ..Default::default()
-            },
-        )
-        .await
-        .unwrap();
 
     let (client, server) = loopback();
     let caller = Fixed(Arc::new(checked));
@@ -833,35 +801,124 @@ async fn a_list_moved_after_the_check_takes_no_todo_across_families() {
         .await
         .unwrap();
     tokio::spawn(driver);
-    let store = store.with_timeout(Duration::from_secs(10));
+    store.with_timeout(Duration::from_secs(10))
+}
+
+/// What anna's check read before her request: the Smiths, anna and ben.
+fn annas_check(app: &TestApp) -> family_todo_api::policy::Member {
+    use family_todo_api::policy::{Member, MemberFamily};
+    let (anna, ben) = (app.world.user("anna"), app.world.user("ben"));
+    Member {
+        user: anna,
+        families: vec![MemberFamily {
+            id: app.world.family("Smiths"),
+            organiser: true,
+            members: vec![anna, ben],
+        }],
+        joined_by_invitation: Vec::new(),
+    }
+}
+
+fn refused_as_not_allowed<T: std::fmt::Debug>(
+    what: &str,
+    answer: Result<T, django_orm_bridge::StoreError>,
+) {
+    assert!(
+        matches!(&answer, Err(django_orm_bridge::StoreError::Refused(t)) if t == "todos.Todo: not allowed"),
+        "{what}: {answer:?}"
+    );
+}
+
+/// Review of Task 18: the check before a request reads the caller's families and their lists,
+/// and the write comes after it. An admin who moves a list to another family in between (Django
+/// admin; the data API cannot) must not let a todo be moved into that list, now another
+/// family's: whether a move stays in its family is asked inside the write's unit, of the lists
+/// as they are then, never of the lists the check read.
+#[tokio::test]
+async fn a_list_moved_after_the_check_takes_no_todo_across_families() {
+    use django_orm_bridge::{Query, Store};
+    use family_todo_models::todos::todo_list;
+
+    let app = TestApp::start().await;
+    let (groceries, chores) = (app.world.list("Groceries"), app.world.list("Chores"));
+    let milk = app.world.todo("Milk");
+    // ... and then, before her write, an admin gives Chores to the Joneses
+    app.store()
+        .update::<todo_list::Model>(
+            chores,
+            todo_list::Changes {
+                family_id: Some(app.world.family("Joneses")),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    let store = served_as(&app, annas_check(&app)).await;
 
     let moved = todo::Changes {
         list_id: Some(chores),
         ..Default::default()
     };
-    let refused = store.update::<todo::Model>(milk, moved.clone()).await;
-    assert!(
-        matches!(&refused, Err(django_orm_bridge::StoreError::Refused(t)) if t == "todos.Todo: not allowed"),
-        "update: {refused:?}"
+    refused_as_not_allowed(
+        "update",
+        store.update::<todo::Model>(milk, moved.clone()).await,
     );
     let mut row = stored(&app, milk).await;
     row.list_id = chores;
-    let refused = store.save(row).await;
-    assert!(
-        matches!(&refused, Err(django_orm_bridge::StoreError::Refused(t)) if t == "todos.Todo: not allowed"),
-        "save: {refused:?}"
-    );
-    let refused = store
-        .update_where(
-            Query::<todo::Model>::all()
-                .filter(todo::fields::ID.exact(milk))
-                .unwrap(),
-            moved,
-        )
-        .await;
-    assert!(
-        matches!(&refused, Err(django_orm_bridge::StoreError::Refused(t)) if t == "todos.Todo: not allowed"),
-        "update_where: {refused:?}"
-    );
+    refused_as_not_allowed("save", store.save(row).await);
+    let one = Query::<todo::Model>::all()
+        .filter(todo::fields::ID.exact(milk))
+        .unwrap();
+    refused_as_not_allowed("update_where", store.update_where(one, moved).await);
     assert_eq!(stored(&app, milk).await.list_id, groceries);
+}
+
+/// Review of Task 18 (I-2): the same window for an assignee. Ben leaves the Smiths after anna's
+/// check read him as a member (the database unassigns his todos as his membership ends), and
+/// anna's write then gives him a todo: refused, because whether the new assignee is a member is
+/// asked inside the write's unit, of the memberships as they are then.
+#[tokio::test]
+async fn a_member_who_left_after_the_check_is_assigned_nothing() {
+    use django_orm_bridge::{Query, Store};
+    use family_todo_models::families::membership;
+
+    let app = TestApp::start().await;
+    let (ben, bread) = (app.world.user("ben"), app.world.todo("Bread"));
+    let store = served_as(&app, annas_check(&app)).await;
+    // ben leaves, after the check
+    let left = app
+        .store()
+        .delete_where(
+            Query::<membership::Model>::all()
+                .filter(membership::fields::USER_ID.exact(ben))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(left.total, 1);
+
+    let assigned = todo::Changes {
+        assigned_to_id: Some(Some(ben)),
+        ..Default::default()
+    };
+    refused_as_not_allowed(
+        "update",
+        store.update::<todo::Model>(bread, assigned.clone()).await,
+    );
+    let mut row = stored(&app, bread).await;
+    row.assigned_to_id = Some(ben);
+    refused_as_not_allowed("save", store.save(row).await);
+    let one = Query::<todo::Model>::all()
+        .filter(todo::fields::ID.exact(bread))
+        .unwrap();
+    refused_as_not_allowed("update_where", store.update_where(one, assigned).await);
+    assert_eq!(stored(&app, bread).await.assigned_to_id, None);
+    let new =
+        todo::New::new(app.world.list("Groceries"), "Eggs".to_owned()).with_assigned_to_id(ben);
+    refused_as_not_allowed("insert", store.insert::<todo::Model>(new).await);
+    // nor does a todo keep him: the database unassigned Milk when he left
+    assert_eq!(
+        stored(&app, app.world.todo("Milk")).await.assigned_to_id,
+        None
+    );
 }

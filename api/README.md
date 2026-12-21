@@ -145,11 +145,10 @@ for lists and todos.
 a write GIVES is a member of the todo's family (the one it has may stay, and be sent back, also
 when that user is no member: such a todo is completed, renamed and unassigned like any other);
 and a todo does not move into a list of another family. The update rule is the read rule (asked
-of the stored row, so a todo can always be repaired); the first is the policy's after rule
-(`update_after`, `policy::written_todos`), asked of the row as written, for every update. The
-second is asked inside the write's unit, of the two lists read locked (`policy::Ruled`, the store
-the data API serves): the after rule is built from the families the check before the request
-read, and a list moved to another family in between (by an admin) must not take a todo across. When a
+of the stored row, so a todo can always be repaired); both are asked inside the write's unit, of
+the database as it is then (`policy::Ruled`, the store the data API serves: the two lists and the
+membership read locked), not of what the check before the request read: a list moved to another
+family or a member who left in between must not take a todo across or leave a stranger on it. When a
 membership ends, the database unassigns that member's todos in that family (Django's migration
 `todos.0005`), whoever ended it.
 

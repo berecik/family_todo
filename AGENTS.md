@@ -85,15 +85,14 @@ Instructions for coding agents working in this repository.
 - **A migration that adds a constraint cleans or names the rows first** (`todos.0003`): the Rust
   service does not start without the migrations, so one that fails with a bare `IntegrityError`
   blocks a deployment with nothing to act on.
-- **A rule about a CHANGE is the policy's after rule** (`update_after`, `policy::written_todos`):
-  the update rule is asked of the stored row and stays as wide as the read rule, so a row that
-  breaks an invariant stays repairable through the data API; the after rule, built from the
-  caller and the stored row, says what the write may leave (the new assignee is a member). One
-  rule is not the after rule: **a todo stays in its family when it moves to another list**, asked
-  inside the write's unit of the lists as they are then, locked (`policy::Ruled`, the store the
-  data API serves): the after rule is built from the check before the request, and a list an
-  admin moves to another family in between would let a todo cross. Do not wrap the store for
-  any other rule.
+- **A rule about what a write may make of a todo is asked inside the write's unit**
+  (`policy::Ruled`, the store the data API serves): a todo stays in its family when it moves to
+  another list, and a NEW assignee is a member of its family, both read locked from the database
+  in the write's transaction. Not the policy's conditions: those are built from the check before
+  the request, and a list an admin moves or a member who leaves in between would let a todo
+  cross families or keep a stranger. The update rule is asked of the stored row and stays as
+  wide as the read rule, so a row that breaks an invariant stays repairable through the data
+  API. Do not wrap the store for any other rule.
 - **The data API's limits** (`DATA_*`, `api/src/config.rs`) are the bridge's: `Limits` for `serve`
   (rate, idle) and `Connections` per user. `serve` takes the rate per frame before the caller or
   the store is asked. Do not count frames or connections by hand.

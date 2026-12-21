@@ -68,7 +68,6 @@ use family_todo_models::auth::user;
 use family_todo_models::families::invitation;
 use family_todo_models::families::membership::{self, MembershipShared};
 use family_todo_models::remote::Models;
-use family_todo_models::todos::todo_list;
 use sea_orm::{ConnectionTrait, DatabaseBackend, Statement};
 use serde_json::Value;
 use tokio::time::Instant;
@@ -369,8 +368,7 @@ struct Checked {
 /// The session of the token whose SHA-256 is `token_hash`, as it is NOW, and the caller the
 /// policy rules for: what [`auth::session`] checks (the token's row, its expiry, that the user
 /// is active, that the token was issued under the user's current password; any refusal is
-/// `Ok(None)`) and what the policy's [`Member`] is (the user's families, who is in them, their
-/// lists, who joined one they organise by an invitation), in ONE statement, because a connection
+/// `Ok(None)`) and what the policy's [`Member`] is (the user's families, who is in them, who joined one they organise by an invitation), in ONE statement, because a connection
 /// asks before every request it carries out. Nothing of the answer is kept for the next request.
 /// `Err(Unchecked)` when that could not be found out: never `Ok(None)` for a check that failed,
 /// or a database away for a second would sign every user out.
@@ -386,8 +384,6 @@ async fn check(state: &AppState, token_hash: &str) -> Result<Option<Checked>, Un
                     'id', m.family_id, 'role', m.role, \
                     'members', (SELECT json_agg(o.user_id) FROM {memberships} o \
                                  WHERE o.family_id = m.family_id), \
-                    'lists', (SELECT json_agg(l.id) FROM {lists} l \
-                               WHERE l.family_id = m.family_id), \
                     'joined', (SELECT json_agg(i.accepted_by_id) FROM {invitations} i \
                                 WHERE i.family_id = m.family_id AND i.accepted_by_id IS NOT NULL))) \
                   FROM {memberships} m WHERE m.user_id = u.id), '[]'::json) AS families \
@@ -396,7 +392,6 @@ async fn check(state: &AppState, token_hash: &str) -> Result<Option<Checked>, Un
         tokens = auth_token::Model::META.table,
         users = user::Model::META.table,
         memberships = membership::Model::META.table,
-        lists = todo_list::Model::META.table,
         invitations = invitation::Model::META.table,
     );
     let statement =
@@ -487,7 +482,6 @@ async fn check(state: &AppState, token_hash: &str) -> Result<Option<Checked>, Un
             id,
             organiser,
             members: users(&family["members"]),
-            lists: ids(&family["lists"]),
         });
     }
     Ok(Some(Checked { member, expires }))
