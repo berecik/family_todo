@@ -132,7 +132,7 @@ impl Data {
     /// `sign_in_with` the `nonce` with the ID token.
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen(js_name = newNonce))]
     #[cfg_attr(not(target_arch = "wasm32"), flutter_rust_bridge::frb(sync))]
-    pub fn new_nonce() -> Result<SignInNonce, ProviderError> {
+    pub fn new_nonce(&self) -> Result<SignInNonce, ProviderError> {
         crate::session::new_nonce()
     }
 

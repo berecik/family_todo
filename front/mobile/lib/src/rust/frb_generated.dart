@@ -338,7 +338,7 @@ abstract class RustLibApi extends BaseApi {
     required MembershipNew row,
   });
 
-  SignInNonce crateGeneratedDataDataNewNonce();
+  SignInNonce crateGeneratedDataDataNewNonce({required Data that});
 
   String crateGeneratedDataDataNewTodoCleanedTitle({required TodoNew row});
 
@@ -2349,11 +2349,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
-  SignInNonce crateGeneratedDataDataNewNonce() {
+  SignInNonce crateGeneratedDataDataNewNonce({required Data that}) {
     return handler.executeSync(
       SyncTask(
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerData(
+            that,
+            serializer,
+          );
           return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 54)!;
         },
         codec: SseCodec(
@@ -2361,14 +2365,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_provider_error,
         ),
         constMeta: kCrateGeneratedDataDataNewNonceConstMeta,
-        argValues: [],
+        argValues: [that],
         apiImpl: this,
       ),
     );
   }
 
   TaskConstMeta get kCrateGeneratedDataDataNewNonceConstMeta =>
-      const TaskConstMeta(debugName: "Data_new_nonce", argNames: []);
+      const TaskConstMeta(debugName: "Data_new_nonce", argNames: ["that"]);
 
   @override
   String crateGeneratedDataDataNewTodoCleanedTitle({required TodoNew row}) {
@@ -5493,6 +5497,11 @@ class DataImpl extends RustOpaque implements Data {
     username: username,
     password: password,
   );
+
+  /// A nonce for one sign-in with a provider: give the provider's SDK `hashed`, and
+  /// `sign_in_with` the `nonce` with the ID token.
+  SignInNonce newNonce() =>
+      RustLib.instance.api.crateGeneratedDataDataNewNonce(that: this);
 
   /// The session there is now, taken at once: what a call is made on
   /// (`data.session().list_todo(query)`). It waits for nothing and asks nothing (in Dart it

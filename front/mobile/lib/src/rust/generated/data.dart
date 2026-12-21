@@ -73,8 +73,7 @@ abstract class Data implements RustOpaqueInterface {
 
   /// A nonce for one sign-in with a provider: give the provider's SDK `hashed`, and
   /// `sign_in_with` the `nonce` with the ID token.
-  static SignInNonce newNonce() =>
-      RustLib.instance.api.crateGeneratedDataDataNewNonce();
+  SignInNonce newNonce();
 
   /// `@shared` cleaned_title of a row of todos.Todo to insert (what a form holds), as the stored
   /// row's view gives it: `row` is what `insert_todo` takes. `Refused` when a value is not in the

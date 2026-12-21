@@ -101,7 +101,7 @@ impl Provider {
     }
 
     fn new_nonce(&self) -> Answer<SignInNonce> {
-        Data::new_nonce()
+        self.data.new_nonce()
     }
 
     async fn families(&self) -> Answer<Vec<FamilyView>> {

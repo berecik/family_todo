@@ -3137,9 +3137,26 @@ fn wire__crate__generated__data__Data_new_nonce_impl(
             };
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<Data>,
+            >>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, crate::generated::error::ProviderError>((move || {
-                let output_ok = crate::generated::data::Data::new_nonce()?;
+                let mut api_that_guard = None;
+                let decode_indices_ =
+                    flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                        flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                            &api_that, 0, false,
+                        ),
+                    ]);
+                for i in decode_indices_ {
+                    match i {
+                        0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                        _ => unreachable!(),
+                    }
+                }
+                let api_that_guard = api_that_guard.unwrap();
+                let output_ok = crate::generated::data::Data::new_nonce(&*api_that_guard)?;
                 Ok(output_ok)
             })())
         },
