@@ -11,6 +11,7 @@ mod identity;
 mod invitations;
 mod limiter;
 mod login;
+mod logs;
 mod passwords;
 mod review;
 mod schema;
