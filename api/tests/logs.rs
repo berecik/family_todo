@@ -1,6 +1,17 @@
 //! Review of Task 18 (M2): what the service logs carries no token, no token's hash, no password,
 //! no value of a row, and no text of the database: its lines are captured while it refuses
 //! tokens, a password and a value, and serves a request.
+//!
+//! A test binary of its own (review of Task 19, M2): the capture is the process's global
+//! subscriber, which no other test shares, so the test does not depend on which tests run
+//! beside it or in what order.
+
+#[path = "api/idp.rs"]
+#[allow(dead_code)]
+mod idp;
+#[path = "api/support.rs"]
+#[allow(dead_code)]
+mod support;
 
 use std::io::Write;
 use std::sync::{Arc, Mutex};
@@ -37,8 +48,7 @@ impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for Captured {
 #[tokio::test]
 async fn the_logs_carry_no_token_no_password_no_row_and_no_database_text() {
     let captured = Captured::default();
-    // the service's own lines and its libraries', at their most talkative (a test's runtime has
-    // one thread: the server's tasks log into this subscriber)
+    // the service's own lines and its libraries', at their most talkative, from every thread
     use tracing_subscriber::layer::SubscriberExt;
     use tracing_subscriber::{Layer, fmt};
     let layer = fmt::layer()
@@ -47,7 +57,8 @@ async fn the_logs_carry_no_token_no_password_no_row_and_no_database_text() {
         .with_filter(family_todo_api::log_filter(Some(
             "family_todo_api=trace,tower_http=trace,django_orm_bridge=trace",
         )));
-    let _logging = tracing::subscriber::set_default(tracing_subscriber::registry().with(layer));
+    tracing::subscriber::set_global_default(tracing_subscriber::registry().with(layer))
+        .expect("the only subscriber of this test binary");
 
     let app = TestApp::start().await;
     let wrong_password = "WRONG-pass-of-tests-logs-rs";
