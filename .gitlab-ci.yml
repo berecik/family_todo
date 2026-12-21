@@ -76,6 +76,10 @@ bridge_generated:
     - uv run python manage.py migrate --no-input
     - uv run python manage.py orm_bridge export --output ../contract/models.json --check
     - uv run python manage.py orm_bridge generate --target rust --out ../models_rs --check
+    # the fronts' generated code (`make front-provider`): the provider's src/generated/, the Dart
+    # and the TypeScript over it
+    - uv run python manage.py orm_bridge generate --target dart --provider ../front/provider --out ../front/mobile/lib/generated --check
+    - uv run python manage.py orm_bridge generate --target typescript --provider ../front/provider --out ../front/web/src/generated --wasm-module ../wasm/family_todo_front --check
     # rows for the crate's serde and parity tests: the demo data, with a password made up here
     - DEMO_PASSWORD="ci-$(head -c 18 /dev/urandom | base64 | tr -d '/+=')" uv run python manage.py seed_demo
     - uv run python manage.py orm_bridge parity --out "$CI_PROJECT_DIR/parity.json" --rows "$CI_PROJECT_DIR/rows.json"
