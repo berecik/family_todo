@@ -1640,7 +1640,8 @@ async fn a_frame_the_service_will_not_read_is_answered_with_a_close_code() {
             json!({"hello": {"protocol": PROTOCOL, "schema": family_todo_models::remote::SCHEMA}});
         stream.send(Message::text(hello.to_string())).await.unwrap();
         assert!(stream.next().await.unwrap().unwrap().is_text());
-        stream.send(frame).await.unwrap();
+        let far_over = matches!(&frame, Message::Text(text) if text.len() > 2 * limit);
+        let sent = stream.send(frame).await;
         let closed = loop {
             match tokio::time::timeout(Duration::from_secs(30), stream.next())
                 .await
@@ -1648,10 +1649,15 @@ async fn a_frame_the_service_will_not_read_is_answered_with_a_close_code() {
             {
                 Some(Ok(Message::Close(frame))) => break frame,
                 Some(Ok(Message::Text(_))) => continue, // serve's `closing` message
+                // a frame far over the limit: the service ended while it was still being sent
+                Some(Err(_)) | None if far_over => break None,
                 other => panic!("{code}: not a close frame: {other:?}"),
             }
         };
-        assert_eq!(closed.map(|f| u16::from(f.code)), Some(code));
+        match closed {
+            Some(frame) => assert_eq!(u16::from(frame.code), code),
+            None => assert!(far_over && sent.is_err(), "{code}: no close frame"),
+        }
     }
 }
 

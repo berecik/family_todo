@@ -34,16 +34,14 @@
 use std::sync::{Arc, Mutex};
 
 use axum::extract::State;
-use axum::extract::ws::{
-    CloseFrame, Message, WebSocket, WebSocketUpgrade, rejection::WebSocketUpgradeRejection,
-};
+use axum::extract::ws::{WebSocketUpgrade, rejection::WebSocketUpgradeRejection};
 use axum::http::HeaderMap;
 use axum::http::header::{AUTHORIZATION, SEC_WEBSOCKET_PROTOCOL};
 use axum::response::{IntoResponse, Response};
 use chrono::Utc;
+use django_orm_bridge::remote::axum::{Axum, upgrade};
 use django_orm_bridge::remote::close::SESSION_ENDED;
-use django_orm_bridge::remote::transport::{Transport, TransportError};
-use django_orm_bridge::remote::{Caller, Ending, ErrorEvent, Verdict, serve_with};
+use django_orm_bridge::remote::{Caller, Ending, ErrorEvent, ServeError, Verdict, serve_with};
 use django_orm_bridge::types::DateTime;
 use django_orm_bridge::{BridgeModel, StoreError};
 use family_todo_models::accounts::auth_token;
@@ -65,14 +63,9 @@ use crate::policy::{Member, MemberFamily};
 pub const PROTOCOL: &str = "family-todo.data.v1";
 /// Before the token, in the subprotocol a browser offers it as.
 pub const TOKEN_PROTOCOL_PREFIX: &str = "family-todo.token.";
-/// The close code of a connection that sent a binary frame (RFC 6455: unsupported data).
-const UNSUPPORTED_DATA: u16 = 1003;
-/// The close code of a connection that sent a message over the WebSocket's limit (RFC 6455).
-const MESSAGE_TOO_BIG: u16 = 1009;
 /// What a request of an open connection is answered while its session cannot be checked.
 pub const UNCHECKED: &str = "the session could not be checked: try again";
-/// How long a close waits for the peer's own close frame.
-const CLOSE_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
+
 /// The token of the upgrade request, if it holds something that can be one.
 fn presented(headers: &HeaderMap) -> Option<&str> {
     let bearer = headers
@@ -97,7 +90,7 @@ fn presented(headers: &HeaderMap) -> Option<&str> {
 pub async fn ws(
     State(state): State<AppState>,
     headers: HeaderMap,
-    upgrade: Result<WebSocketUpgrade, WebSocketUpgradeRejection>,
+    ws: Result<WebSocketUpgrade, WebSocketUpgradeRejection>,
 ) -> Result<Response, ApiError> {
     // the token first: without one, the answer is the 401 of every route, whatever else is asked
     let token_hash = token::token_hash(presented(&headers).ok_or(ApiError::Unauthorized)?);
@@ -113,22 +106,37 @@ pub async fn ws(
         tracing::info!(user_id, "a data connection refused: too many are open");
         ApiError::TooManyConnections
     })?;
-    let upgrade = upgrade.map_err(|_| {
+    let ws = ws.map_err(|_| {
         ApiError::Validation("GET /ws is a WebSocket: ask for it with an upgrade request".into())
     })?;
     let session = Session::new(state.clone(), token_hash, checked.expires);
-    let served = state.config.data.served;
-    Ok(upgrade
-        .protocols([PROTOCOL])
-        .max_message_size(2 * served.message_bytes)
+    let limits = state.config.data.served;
+    // the library's transport on axum's WebSocket: it bounds a frame at twice the limit of
+    // `serve`, and ends a binary frame (1003) and one far over the limit (1009) with a close code
+    Ok(upgrade(ws.protocols([PROTOCOL]), &limits)
         .on_upgrade(move |socket| async move {
             let _open = open;
-            let guarded = Guarded { socket };
             let store = &*state.store;
-            match serve_with(guarded, store, &Models, &*state.data, &session, served).await {
+            let served = serve_with(Axum(socket), store, &Models, &*state.data, &session, limits);
+            // The reason is the protocol's (a limit, a handshake, a session ended), never a row or
+            // a token. It may quote what the client sent (the schema text of its hello):
+            // `ServeError` prints such text with control characters escaped and cut short.
+            match served.await {
                 Ok(()) => tracing::debug!(user_id, "a data connection ended"),
-                // the reason is the protocol's (a limit, a handshake, a session ended), never a
-                // row's value
+                // The WebSocket itself failed: told by the error's kind, in the service's words
+                // (its text can be what the front sent). A front that is gone without a close
+                // frame (a closed laptop, a lost network) is no event of the service.
+                Err(ServeError::Transport(error)) => {
+                    if let Some(code) = error.violation_code() {
+                        tracing::info!(
+                            user_id,
+                            code,
+                            "a data connection ended: the front broke the WebSocket protocol"
+                        );
+                    } else if !error.is_disconnect() {
+                        tracing::info!(user_id, "a data connection ended: the connection failed");
+                    }
+                }
                 Err(error) => tracing::info!(user_id, %error, "a data connection ended"),
             }
         })
@@ -342,60 +350,6 @@ async fn check(state: &AppState, token_hash: &str) -> Result<Option<Checked>, Un
         });
     }
     Ok(Some(Checked { member, expires }))
-}
-
-/// axum's WebSocket as the bridge's `Transport`.
-struct Guarded {
-    socket: WebSocket,
-}
-
-impl Transport for Guarded {
-    async fn send(&mut self, text: String) -> Result<(), TransportError> {
-        let sent = self.socket.send(Message::Text(text.into())).await;
-        sent.map_err(|e| TransportError::new(e.to_string()))
-    }
-
-    async fn recv(&mut self) -> Result<Option<String>, TransportError> {
-        loop {
-            return match self.socket.recv().await {
-                None | Some(Ok(Message::Close(_))) => Ok(None),
-                Some(Ok(Message::Text(text))) => Ok(Some(text.to_string())),
-                Some(Ok(Message::Binary(_))) => {
-                    self.close_with(UNSUPPORTED_DATA, "a binary message").await;
-                    Err(TransportError::new("a binary message"))
-                }
-                Some(Ok(_)) => continue, // ping, pong
-                Some(Err(e)) => {
-                    // over the WebSocket's own limit (twice `serve`'s): the peer is told why
-                    if e.to_string().contains("too long") {
-                        self.close_with(MESSAGE_TOO_BIG, "message too large").await;
-                    }
-                    Err(TransportError::new(e.to_string()))
-                }
-            };
-        }
-    }
-
-    async fn close(&mut self) {
-        let _ = self.socket.send(Message::Close(None)).await;
-    }
-
-    /// A close frame with the code and the reason (what a client reads back with
-    /// `RemoteStore::closed_with`), then the peer's own close, at most [`CLOSE_WAIT`], so that
-    /// the connection ends by the closing handshake and not by a reset. `serve` calls it with
-    /// its own ends (1000 `idle`, 1008, 1009, and 4401 when the session ended); this connection
-    /// with 1003 and 1009.
-    async fn close_with(&mut self, code: u16, reason: &str) {
-        let reason: String = reason.chars().take(100).collect();
-        let frame = CloseFrame {
-            code,
-            reason: reason.into(),
-        };
-        if self.socket.send(Message::Close(Some(frame))).await.is_ok() {
-            let closed = async { while let Some(Ok(_)) = self.socket.recv().await {} };
-            let _ = tokio::time::timeout(CLOSE_WAIT, closed).await;
-        }
-    }
 }
 
 /// The operator's hook of the data API (`Limits::on_error`): every error of a request, before it
