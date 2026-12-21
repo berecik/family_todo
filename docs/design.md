@@ -13,7 +13,8 @@ by itself: a family shares todo lists.
 - **The first application on the bridge's data API**: the service serves the models with the
   bridge's `serve`, and both fronts hold its `RemoteStore`, through one Rust provider crate of
   the app's (`front/provider`). What the app had to work around went into the library
-  (django_orm_bridge 0.5.1).
+  (django_orm_bridge 0.5.1, then 0.6: the caller read before each request, the limits, the
+  upgrade contract, the update rule after, rules of patterns written once).
 
 ## The layers
 
@@ -58,13 +59,14 @@ The app's models derive from the bridge's `SharedModel` (bridge 0.4; no migratio
 secret fields: never in the JSON form of the Rust models, nor in their `Debug` output. So is
 everything of `auth.User` but the id and the names (`email`, `is_staff`, `is_superuser`,
 `is_active`, `date_joined`): the data API shows a user to the members of their families, and a
-secret field is how a field stays in the service (`last_login` is nullable, which a secret field
-cannot be, and is shown).
+secret field is how a field stays in the service. `last_login`, which the service never reads, is
+left out at export (`EXCLUDE_FIELDS`): no struct has it.
 
 What a row may be is said in Django too, for every writer (a front writes rows directly): a title
 has no space at its ends, shows something and has no control character (`todos/titles.py`: THE
-rule, from which the check constraints and `clean()` are made, and which the generated crate's
-custom file repeats for the fronts' words; a test runs both on the same titles), a due date is one
+rule: its `@shared` members `cleaned_title` and `title_problem` are generated into the Rust
+models for the service and the fronts, and the check constraints and `clean()` are made from the
+same patterns; a test runs the generated members and Django's on the same titles), a due date is one
 Django reads back; an assignee is a member of the todo's family: a write is refused that GIVES
 another one (the Rust policy for the data API, `Todo.clean()` for the admin), a todo that already
 has one stays changeable, and when a membership ends the database unassigns (a trigger, made by a
@@ -133,32 +135,36 @@ are `{"error": {"code": ..., "message": ..., "request_id": ...}}` with stable co
 
 **The data is the models themselves**, served by the bridge: `GET /ws` is a WebSocket on which a
 front's `RemoteStore` asks what a store is asked (`get`, `list`, `count`, `insert`, `update`,
-`delete`, `expression_values`: protocol 1 of django_orm_bridge), and the service answers through
-`serve(transport, &store, &Models, &policy, caller, limits)`. No endpoint is written per model.
+`delete`, `expression_values`: protocol 2 of django_orm_bridge), and the service answers through
+`serve_with(Axum(socket), &store, &Models, &policy, &session, limits)`. No endpoint is written per
+model.
 The lists and todos endpoints of the first version are gone.
 
-- **The token is on the upgrade request, never in the address**, and is checked there exactly as
-  on every request: the `Authorization` header (a native client), or, as a browser's WebSocket
-  sets no header, a subprotocol (`family-todo.token.<token>`, offered beside
-  `family-todo.data.v1`, which the service takes; it never echoes the token). A refused token is
-  the same 401, before any WebSocket exists.
-- **A session that ends, ends the connection.** Before every request it carries out, a connection
-  checks its session again, as a request does: a logout, an expired token, a changed password or
-  a deactivated user refuse that request and close the connection (close code 4401). A connection
-  is also closed when its token expires. The caller's families are read again for every request
-  too: an invitation accepted, or a family left, holds from the next request on.
+- **The token is on the upgrade request, never in the address**, and the upgrade is the
+  library's contract with the fronts (django_orm_bridge's `new-layer rust-api`): the
+  `Authorization` header (a native client), or, as a browser's WebSocket sets no header, the
+  token's subprotocol entry (`orm-bridge.token.` and the token in base64url, offered beside
+  `orm-bridge.data.2`, which the service selects; it never echoes the token); the header wins. A
+  refused token is the 401 of every route for a native client, and for a page an accepted upgrade
+  closed with 4401; too many connections 429 or 4429; a token that could not be checked 503 or
+  1013.
+- **A session that ends, ends the connection.** Before every request, the connection's caller
+  (`data::Session`, the bridge's `remote::Caller`) checks the session again, as a request does: a
+  logout, an expired token, a changed password or a deactivated user end the connection with
+  close code 4401 before that request. A connection is also closed when its token expires. The
+  caller's families are read again for every request too: an invitation accepted, or a family
+  left, holds from the next request on. A check that cannot be made refuses that request
+  `unavailable` and keeps the session.
 - **What one user may take**: at most 8 open connections, an idle one closed after 5 minutes,
   100 frames at once and 50 a second on one connection, each configurable
   ([api/README.md](../api/README.md#the-limits-of-the-data-api)).
 - **The handshake** compares the schema hash of the generated crate: the service and the fronts
   are built from the same `models_rs/`.
 - **A front tells "session over" from "offline"** by the close code its connection ended with
-  (`RemoteStore::closed_with`): 4401 is the first; another code (1003, 1009: a frame the
-  service would not read; 1008: over the rate, and the frame has no request id) is about the
-  connection only. A connection that ended without a close
-  frame (the network; also an idle connection, which the bridge's `serve` 0.5.1 ends with its
-  `closing` message and no close frame), or did not open (a browser cannot see why a WebSocket
-  did not open), makes it ask `GET /me`: a 401 is "session over".
+  (`RemoteStore::closed_with`): 4401 is the first; another code (1000 `idle`; 1003, 1009: a frame
+  the service would not read; 1008: over the rate, and the frame has no request id) is about the
+  connection only. A connection that ended without a close frame (the network) makes it ask
+  `GET /me`: a 401 is "session over".
 
 ## Order of delivery
 
@@ -167,7 +173,7 @@ The lists and todos endpoints of the first version are gone.
 | 1 | `backend/`: the Django project, models, migrations, admin, the token model, tests | bridge 0.2 (decorators) |
 | 2 | `models_rs/` generated; `api/`: authentication and the todo API on `SeaOrmStore`, tests against a throw-away PostgreSQL; `make` targets; CI | bridge 0.3 released |
 | 3 | The models become `SharedModel`s; logic that the API duplicates moves into shared members | bridge 0.4 |
-| 4 | The API serves the models through the bridge's data API (`serve`) with the policy above; the lists and todos endpoints are removed | bridge 0.5 |
+| 4 | The API serves the models through the bridge's data API (`serve`) with the policy above; the lists and todos endpoints are removed. On 0.6: `serve_with`, the library's limits, upgrade contract and after rule | bridge 0.5, 0.6 |
 | 5 | `front/`: one Rust provider crate, the React web app (WebAssembly) and the Flutter app (login, lists, todos, members and invitations), on the remote store of step 4; offline later | bridge 0.5 |
 
 ## Invitations and sign-in with a provider (phase A of docs/product-design.md)

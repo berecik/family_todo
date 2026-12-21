@@ -66,25 +66,33 @@ Instructions for coding agents working in this repository.
   member gets nothing by a query, an insert, an update that moves a row, a delete and a condition
   across a relation. Endpoints are for what is not data (they send mail, use a link once, sign in).
   Never put a token in a URL: it is on the upgrade request (header, or subprotocol in a browser).
-- **A connection of the data API checks its session before every request** (`Guarded` in
-  `api/src/data.rs`): keep it so. The caller of `serve` is fixed for a connection, so without it a
-  logout, a changed password or a family left would hold only for the next connection.
+  The upgrade is the library's contract with the fronts (django_orm_bridge's `new-layer rust-api`
+  scaffold): `DATA_SUBPROTOCOL`, the token from `Authorization: Bearer` or the
+  `TOKEN_SUBPROTOCOL_PREFIX` entry (base64url), the header winning; a page's refusals are an
+  accepted upgrade closed with 4401, 4429 or 1013. Keep it the library's: the generated fronts
+  speak exactly that.
+- **A connection of the data API checks its session before every request** (`data::Session`, the
+  bridge's `remote::Caller` given to `serve_with`, one statement): keep it so, or a logout, a
+  changed password or a family left would hold only for the next connection. A check that cannot
+  be made (the database) refuses that request `unavailable` and never ends the session.
 - **What a row may be is Django's to say**, because a front writes rows directly: a rule about a
   value is not put in a Rust handler or in a front alone. The title's rule is
-  `backend/todos/titles.py` (the constraints and `clean()` are made from it);
-  `models_rs/src/custom/todos/todo.rs` (`clean_title`) repeats it by hand for the fronts' words,
-  and `api/tests/api/schema.rs` fails when the two differ: change them together, and add a
-  migration for the constraints.
+  `backend/todos/titles.py`: its `@shared` members (`Titled`: `cleaned_title`, `title_problem`)
+  are generated into `models_rs/` for the service and the fronts, and the constraints and
+  `clean()` are made from the same patterns; `api/tests/api/schema.rs` runs the generated members
+  against Django's. Never write the rule again by hand in Rust or in a front: change it in Django,
+  `make bridge`, and add a migration for the constraints. A pattern ends with `\Z`, never `$`.
 - **A migration that adds a constraint cleans or names the rows first** (`todos.0003`): the Rust
   service does not start without the migrations, so one that fails with a bare `IntegrityError`
   blocks a deployment with nothing to act on.
-- **A rule about a CHANGE is not a condition of the policy.** The bridge checks an update rule on
-  the row before and after, so a condition such as "assigned to a member" would freeze every row
-  that does not meet it already. Such rules are `policy::Ruled` (the store the data API serves):
-  the new assignee is a member, a todo stays in its family. A row that breaks an invariant must
-  stay repairable through the data API.
-- **The data API's limits** (`DATA_*`, `api/src/config.rs`) are taken per frame, before anything
-  is asked of the database: a frame over the rate is never handed to `serve`.
+- **A rule about a CHANGE is the policy's after rule** (`update_after`, `policy::written_todos`):
+  the update rule is asked of the stored row and stays as wide as the read rule, so a row that
+  breaks an invariant stays repairable through the data API; the after rule, built from the
+  caller and the stored row, says what the write may leave (the new assignee is a member, a todo
+  stays in its family). Do not wrap the store for such a rule.
+- **The data API's limits** (`DATA_*`, `api/src/config.rs`) are the bridge's: `Limits` for `serve`
+  (rate, idle) and `Connections` per user. `serve` takes the rate per frame before the caller or
+  the store is asked. Do not count frames or connections by hand.
 - **The service and both fronts are built from the same `models_rs/`**: the data API's handshake
   compares its schema hash. After `make bridge`, rebuild all three (`make front-wasm`, the mobile
   app); a deployment updates them together.

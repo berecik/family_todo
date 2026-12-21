@@ -76,10 +76,10 @@ runs only with `DEBUG` on, and keeps the password of demo users that exist alrea
 | --- | --- | --- |
 | `families.Family` | `name` | |
 | `families.Membership` | `family`, `user`, `role` (`parent` / `child`); unique per family and user | `is_organiser` (shared): the role is `parent` |
-| `todos.TodoList` | `family`, `title`, `created_by`, `created` | `open_count` (expression): todos not done |
-| `todos.Todo` | `list`, `title`, `done`, `due`, `assigned_to`, `created_by`, `created`, `updated` | `label` (shared): title, with "✓ " when done; `is_assigned` (shared) |
+| `todos.TodoList` | `family`, `title`, `created_by`, `created` | `open_count` (expression): todos not done; `cleaned_title`, `title_problem` (shared: the title rule, `todos/titles.py`) |
+| `todos.Todo` | `list`, `title`, `done`, `due`, `assigned_to`, `created_by`, `created`, `updated` | `label` (shared): title, with "✓ " when done; `is_assigned` (shared); `cleaned_title`, `title_problem` (shared: the title rule, `todos/titles.py`) |
 | `accounts.AuthToken` | `user`, `token_hash` (unique), `password_fingerprint`, `created`, `expires`, `last_used` | |
-| `families.Invitation` | `family`, `email`, `role`, `invited_by`, `token_hash` (unique, secret), `created`, `expires` (7 days, a database default), `accepted_by`, `accepted_at`, `revoked_at` | `is_pending` (shared): neither accepted nor revoked. `is_open(now)` is a plain method on it (bridge 0.5.1 translates no member with a parameter; the Rust line is in `models_rs/src/custom/families/invitation.rs`) |
+| `families.Invitation` | `family`, `email`, `role`, `invited_by`, `token_hash` (unique, secret), `created`, `expires` (7 days, a database default), `accepted_by`, `accepted_at`, `revoked_at` | `is_pending` (shared): neither accepted nor revoked. `is_open(now)` is a plain method on it (the bridge, 0.6 too, translates no member with a parameter; the Rust line is in `models_rs/src/custom/families/invitation.rs`) |
 | `accounts.OutgoingEmail` | `kind`, `to`, `invitation`, `token` (secret, emptied when sent), `created`, `sent_at`, `attempts`, `retry_at`, `last_error` | |
 
 The models derive from django_orm_bridge's `SharedModel` (an abstract model without fields).
@@ -88,18 +88,24 @@ The models derive from django_orm_bridge's `SharedModel` (an abstract model with
 exported, and the samples of the generated smoke test, are in `ORM_BRIDGE` in
 `family_todo/settings.py`. So are the secret fields of `auth.User` beyond its password (`email`,
 `is_staff`, `is_superuser`, `is_active`, `date_joined`): the Rust service's data API shows a
-user's row to the members of their families, and of a user that is the id and the names (and
-`last_login`: it is nullable, which a secret field cannot be).
+user's row to the members of their families, and of a user that is the id and the names.
+`last_login` is left out at export (`EXCLUDE_FIELDS`: the Rust service never reads it).
+`ORM_BRIDGE["FRONT"]` names the models a generated front gets a view of.
 
 **The rules of a row are the database's.** The fronts write rows through the Rust service's data
 API, so what a value may be is a constraint here, for every writer. A title (`TodoList`, `Todo`):
 `todos/titles.py` is the one rule (no space at either end, a no-break space being one; something
-to show, not only zero-width characters; no control character), from which the constraints and
-the models' `clean()` are made. `Todo.due` is a date Django reads back (years 1 to 9999).
+to show, not only zero-width characters; no control character; at most `MAX_LENGTH`): its
+`@shared` members (`Titled`: `cleaned_title`, what was typed as it is stored, and
+`title_problem`, why a title cannot be stored) are generated into the Rust models for the
+service and the fronts, and the constraints and the models' `clean()` are made from the same
+patterns (which end with `\Z`, never `$`). `Todo.due` is a date Django reads back (years 1 to
+9999).
 
 The migrations that brought them: `todos.0003_clean_titles` trims the titles that only need
 trimming and stops, changing nothing, with the table and the ids of the rows it cannot make
-right; `0004` adds the constraints; `0005` makes the database unassign (below).
+right; `0004` adds the constraints; `0005` makes the database unassign (below); `0006` writes the
+end of a title `\Z` where it was `$` (the same constraint in PostgreSQL).
 
 ## Invitations and their email
 

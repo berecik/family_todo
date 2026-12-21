@@ -24,9 +24,11 @@ The design is in [docs/design.md](docs/design.md). Status: steps 1 to 3 of "Orde
 delivery" are done: `backend/` (models, admin, tests; [backend/README.md](backend/README.md)),
 `models_rs/` (the Rust models generated from the Django models, with `contract/models.json`, their
 description; `make bridge` regenerates both) and `api/` (authentication, the data API and its
-policy, tests; [api/README.md](api/README.md)), on django_orm_bridge 0.5.1 (`SharedModel`, secret
-fields, the data API). Step 4 is done too: the service serves the models through the bridge's
-`serve`, and the fronts (`front/`, step 5) read and write them through its `RemoteStore`.
+policy, tests; [api/README.md](api/README.md)), on django_orm_bridge 0.6 (`SharedModel`, secret
+fields, the data API with its policy, limits and upgrade contract, rules written once with
+`@shared` patterns). Step 4 is done too: the service serves the models through the bridge's
+`serve_with`, and the fronts (`front/`, step 5) read and write them through its `RemoteStore`.
+(The fronts still speak the upgrade of 0.5 until they move onto 0.6's generated provider.)
 
 ## Try it
 
@@ -260,9 +262,9 @@ environment ([api/README.md](api/README.md#configuration)):
 
 | Limit | Variable | Default | Over it |
 | --- | --- | --- | --- |
-| Data connections one user has open | `DATA_CONNECTIONS_PER_USER` | 8 | the upgrade is refused: 429 `too_many_connections`. No older connection is closed for it. A connection the service closes with a code (4401, 1003, 1008, 1009) keeps its place until the peer answers the close, at most 5 s |
-| A connection that asks nothing | `DATA_IDLE_TIMEOUT_SECS` | 300 | closed, with the reason. A front opens another at its next call, and nobody sees an error |
-| Frames of one connection at once | `DATA_REQUESTS_BURST` | 100 | a request over the rate is answered `unavailable` ("too many requests on this connection: try again in a moment"), is not carried out, and the connection stays. A frame over the rate that has no request id to be answered under closes the connection (close code 1008) |
+| Data connections one user has open | `DATA_CONNECTIONS_PER_USER` | 8 | the upgrade is refused: 429 `too_many_connections` (a page's: accepted and closed with 4429). No older connection is closed for it. A connection the service closes with a code (4401, 1003, 1008, 1009) keeps its place until the peer answers the close, at most 5 s |
+| A connection that asks nothing | `DATA_IDLE_TIMEOUT_SECS` | 300 | closed, close code 1000 `idle`. A front opens another at its next call, and nobody sees an error |
+| Frames of one connection at once | `DATA_REQUESTS_BURST` | 100 | a request over the rate is answered `rate_limited` with `retry_after_ms`, is not carried out, and the connection stays. A frame over the rate that has no request id to be answered under closes the connection (close code 1008 `over the rate`) |
 | ... and how fast that comes back | `DATA_REQUESTS_PER_SECOND` | 50 | the same |
 | A connection that never greets | (the bridge's) | 30 s | closed |
 | One message | (the bridge's) | 1 MiB | closed, with the reason (close code 1009) |
