@@ -134,12 +134,14 @@ Instructions for coding agents working in this repository.
   `make front-provider` from the same description as `models_rs/` (never edit it; `--check` in
   `make bridge-check` fails on a drift), and `src/custom/` is Family Todo's: how it reaches the
   service (`connect.rs`), its error texts (`messages.rs`), its own functions (`app.rs`:
-  `Account`, the title rule of typed text, adding and renaming a todo). What the app does with
-  the data beyond a model's operations is written once in `front/provider/src/app.rs`, against
-  the generated models and a `Store`. The web and mobile apps call the provider through their
-  one layer (`front/web/src/hooks.tsx`, `front/mobile/lib/state.dart`) and never declare a
-  model, compute a decorated member's value (the title rule too: `Data::todo_title` asks the
-  generated members), or make a request (the providers' sign-in SDKs are the one exception:
+  `Data::connect`, the sign-in and the invitations, adding and renaming a todo with the title
+  rule). What the app does with the data beyond a model's operations is written once in
+  `front/provider/src/app.rs`, against the generated models and a `Store`. The web and mobile
+  apps read and write through the generated hooks and notifiers only (`front/web/src/generated/`,
+  `front/mobile/lib/generated/`; who is signed in: `front/web/src/account.tsx`,
+  `front/mobile/lib/account.dart`) and never declare a model, compute a decorated member's value
+  (the title rule too: the generated `@shared` members of a row to insert,
+  `Data::new_todo_title_problem`), or make a request (the providers' sign-in SDKs are the one exception:
   `front/web/src/signin/sdk.ts`, `front/mobile/lib/signin.dart`; what they give goes straight to
   the provider crate). Their types are generated (`front/web/src/generated/`,
   `front/web/src/wasm/`, `front/mobile/lib/generated/`, `front/mobile/lib/src/rust/`,
@@ -151,8 +153,9 @@ Instructions for coding agents working in this repository.
   the generated `Data`: a call belongs to the session it was made in (`data.session()`, taken
   when the call is made), and is `Superseded` once another has begun. What is not data
   (`front/provider/src/account.rs`: sign-in, who am I, invitations, leaving) keeps the same rule:
-  it takes the `Data` and the `DataSession` of the call, sends only the token the session was
-  begun with (`Account::begin`, right after `start(token)`), and checks after every await that
-  the session is still the provider's and the one begun, so nothing of one user reaches the next
-  one. A write is never sent twice. The provider keeps no rows: do not add a cache there without
+  an own function that is a session's is a method of `DataSession`, sends that session's token
+  (`DataSession::token`, never one a front gives) and wraps each request in
+  `DataSession::in_session`, so nothing of one user reaches the next one. Only the service's 401
+  for that token ends the session (`ProviderError::session_end`); a front starts a session with
+  `start(token)` and then `welcome()` on it. A write is never sent twice. The provider keeps no rows: do not add a cache there without
   the rule above.

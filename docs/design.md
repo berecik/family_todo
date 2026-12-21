@@ -141,7 +141,8 @@ model.
 The lists and todos endpoints of the first version are gone.
 
 - **The token is on the upgrade request, never in the address**, and the upgrade is the
-  library's contract with the fronts (django_orm_bridge's `new-layer rust-api`): the
+  library's contract with the fronts, kept by the library itself
+  (`remote::axum::DataUpgrade`, which the service gives its check and its caller): the
   `Authorization` header (a native client), or, as a browser's WebSocket sets no header, the
   token's subprotocol entry (`orm-bridge.token.` and the token in base64url, offered beside
   `orm-bridge.data.2`, which the service selects; it never echoes the token); the header wins. A
@@ -165,6 +166,23 @@ The lists and todos endpoints of the first version are gone.
   the service would not read; 1008: over the rate, and the frame has no request id) is about the
   connection only. A connection that ended without a close frame (the network) makes it ask
   `GET /me`: a 401 is "session over".
+
+## The fronts on the generated code (django_orm_bridge 0.6)
+
+What a front of Family Todo writes itself, line by line, and where it goes:
+
+| What | In 0.6 | Next |
+| --- | --- | --- |
+| The models' types, queries, reads and writes | generated: the provider's `src/generated/`, `front/web/src/generated/` (hooks), `front/mobile/lib/generated/` (notifiers); `--check` fails on a drift or an extra file | |
+| A per-function hook or state layer | gone: screens use `useQuery`/`useCall`/`useWrite` and `QueryListing`/`Call`/`DataState.writes` | |
+| The upgrade contract in the service | the library's `DataUpgrade`; the service keeps its check, its caller and its error bodies | |
+| The token of an own call | the session's own (`DataSession::token`, `in_session`): no `Account::begin`, a front gives no token but to `start` | |
+| The title rule of typed text | the generated `@shared` members of a row to insert (`New`, `Data::new_todo_title_problem`) | |
+| Signing out on a session's end | the generated hooks and notifiers, on `sessionEnded` only (the service's 401 of an own call is `ProviderError::session_end`) | |
+| Who is signed in (the kept token, the sign-in, the link's question): `account.tsx`, `account.dart` | the app's | 0.7: sign-in and invitations in the library |
+| The account side in the provider (`account.rs`: endpoints, the link that waits) | the app's, held by `Data` (`Data::hold`) | 0.7 |
+| `people` (members and invitations of a family, `app.rs`) | the app's, on the generated models | 0.7: access rules in the library |
+| The tests' stand-ins | web: the provider itself on rows in memory, behind a stand-in of what rows in memory cannot give (the account side, `open_count`, a new row's defaults, a network's faults); Flutter: a stand-in of the generated `Data`, since the provider answers outside a widget test's clock | when the library's rows in memory give those |
 
 ## Order of delivery
 
