@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { AccountRoot, useAccount } from "./account";
 import { DataRoot, useQuery, useWrite } from "./generated/hooks";
 import { Todo, TodoList } from "./generated/models";
-import { PASSWORD, StandIn, TOKEN, failure } from "./testing/standIn";
+import { LINK, PASSWORD, StandIn, TOKEN, failure } from "./testing/standIn";
 import { tokenStore } from "./token";
 
 // The session as the app holds it (`useAccount`, over the generated `useSession`), and the
@@ -27,10 +27,10 @@ function useScreen() {
   };
 }
 
-function setup(provider = new StandIn()) {
+function setup(provider = new StandIn(), invitation: string | null = null) {
   const wrapper = ({ children }: { children: ReactNode }) => (
     <DataRoot data={provider.data}>
-      <AccountRoot data={provider.data}>{children}</AccountRoot>
+      <AccountRoot data={provider.data} invitation={invitation}>{children}</AccountRoot>
     </DataRoot>
   );
   const hooks = renderHook(useScreen, { wrapper });
@@ -204,5 +204,44 @@ describe("a late answer of an earlier session", () => {
     });
     expect(now().todos.error).toBeNull();
     expect(now().todos.rows).toHaveLength(4);
+  });
+});
+
+// Review of Task 20 (Minor 2): the question of an invitation link is asked in the session of the
+// welcome, and a 401 of it is the end of that session like any other 401.
+describe("the preview of an invitation link", () => {
+  const ended = failure("Unauthorized", "Your session has ended. Please sign in again.", { sessionEnded: true });
+
+  it("ends the session when the service says it is over", async () => {
+    tokenStore.write(TOKEN);
+    const provider = new StandIn();
+    const held = provider.hold("openInvitation");
+    const { now } = setup(provider, LINK);
+    await waitFor(() => expect(provider.calls).toContain("openInvitation"));
+    await act(async () => {
+      held.release(ended);
+    });
+    await waitFor(() => expect(now().session.phase).toBe("out"));
+    expect(now().session.notice?.message).toMatch(/session has ended/);
+    expect(tokenStore.read()).toBeNull();
+  });
+
+  it("of an earlier session shows nothing of its welcome in the next one", async () => {
+    tokenStore.write(TOKEN);
+    const provider = new StandIn();
+    const held = provider.hold("openInvitation");
+    const { now } = setup(provider, LINK);
+    await waitFor(() => expect(provider.calls).toContain("openInvitation"));
+    // the first session ends and another signs in while its preview is on the way
+    await act(() => now().session.logout());
+    await act(() => now().session.login("demo_mom", PASSWORD));
+    await waitFor(() => expect(now().session.phase).toBe("in"));
+    await act(async () => {
+      held.release();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(now().session.phase).toBe("in");
+    expect(now().session.offer).toBeNull();
+    expect(now().session.user?.username).toBe("demo_mom");
   });
 });

@@ -41,23 +41,29 @@ function useAccountState(data: Data, link: string | null) {
   // the link's token until the provider has it; never in state, storage or the address
   const waiting = useRef(link);
   const phase = useRef(session.phase);
+  // counts the sessions begun and ended here: an answer of an earlier one is nobody's to show
+  const epoch = useRef(0);
 
-  /** Gives the link's token to the provider, once: signed in, what it offers; signed out, kept. */
+  /**
+   * Gives the link's token to the provider, once: signed in, what it offers; signed out, kept.
+   * It is asked like any call of the session, so the service's end of the session (a 401) ends it.
+   */
   const openLink = useCallback(async (): Promise<Partial<Account>> => {
     const token = waiting.current;
     if (token === null) return { invited: data.hasPendingInvitation() };
     waiting.current = null;
     try {
-      const offer = await data.session().openInvitation(token);
+      const offer = await call((s) => s.openInvitation(token));
       return { invited: offer === undefined, offer: offer ?? null };
     } catch (thrown) {
       const error = shown(thrown);
       return error ? { invitation: { text: error.message, refused: true } } : {};
     }
-  }, [data]);
+  }, [data, call]);
 
   /** The session just started: who it is, and the question of the link that waited. */
   const welcome = useCallback(async () => {
+    const mine = (epoch.current += 1);
     let welcomed: Session;
     try {
       welcomed = await call((s) => s.welcome());
@@ -68,6 +74,8 @@ function useAccountState(data: Data, link: string | null) {
       return;
     }
     const linked = await openLink();
+    // the session was ended or another began while the link was asked: not this one's to show
+    if (mine !== epoch.current) return;
     const invitation = welcomed.invitation_error ? { text: welcomed.invitation_error, refused: true } : null;
     setAccount({ ...NOBODY, user: welcomed.user, offer: welcomed.offer ?? null, invitation, ...linked, invited: false });
   }, [call, openLink]);
@@ -89,6 +97,7 @@ function useAccountState(data: Data, link: string | null) {
 
   // The session ended (here, or the service ended it): its token and its screens go.
   useEffect(() => {
+    if (phase.current === "in" && session.phase !== "in") epoch.current += 1;
     if (phase.current === "in" && session.phase === "out") {
       tokenStore.clear();
       // the address of the list that was open is not the next user's
